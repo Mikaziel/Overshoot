@@ -61,6 +61,7 @@ class Projectile:
     vy: float
     damage: int
     age: float = 0
+    appearance: str = "acid"
 
 
 class GridLevel:
@@ -121,15 +122,19 @@ class GridLevel:
         return self.tile(math.floor(x), math.floor(y)) != "0"
 
     def can_stand(self, x, y, radius):
+        return self.blocking_tile(x, y, radius) is None
+
+    def blocking_tile(self, x, y, radius):
         for ty in range(math.floor(y - radius), math.floor(y + radius) + 1):
             for tx in range(math.floor(x - radius), math.floor(x + radius) + 1):
-                if self.tile(tx, ty) == "0":
+                tile = self.tile(tx, ty)
+                if tile == "0":
                     continue
                 nx = max(tx, min(x, tx + 1))
                 ny = max(ty, min(y, ty + 1))
                 if (x - nx) ** 2 + (y - ny) ** 2 < radius ** 2:
-                    return False
-        return True
+                    return tile
+        return None
 
     def move(self, x, y, dx, dy, radius):
         # Subpassos impedem que o dash ou uma queda de FPS atravessem paredes.

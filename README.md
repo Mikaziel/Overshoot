@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.2 — Campanha e Incursão**
+**Versão 0.3 — Sentinela do Subnível 03**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -9,6 +9,8 @@ Um FPS retrô pixelado em Python e Pygame.
   Depois, siga para o Subnível 03. No terminal perto do início, escolha entre
   iluminar a rota externa ou ligar o elevador para abrir o atalho central
   sob luz de emergência. Dá para voltar ao terminal e mudar o circuito.
+  Use o cartão depois de limpar o subnível, entre na arena e derrote a
+  Sentinela para liberar a extração.
 - **Incursão** — encare cinco ondas na Arena 07. Entre elas, escolha vida,
   cartuchos ou uma melhoria. O seu melhor resultado fica disponível no menu,
   ordenado por ondas completas e, em caso de empate, por pontuação.
@@ -85,6 +87,10 @@ Trocar de aplicativo pausa a partida e libera o cursor.
   na direção em que você estava. Use cobertura ou desvie para os lados.
 - **Tecelão:** sinaliza uma posição e cria uma barreira temporária. Dois disparos
   comuns ou a derrota do Tecelão removem a barreira.
+- **Sentinela:** use as colunas contra as rajadas. Quando ela preparar a
+  investida, fique entre o chefe e um pilar marcado e desvie para o lado.
+  O impacto expõe o núcleo por alguns segundos. Aproveite para usar a escopeta
+  ou a Sobrecarga. A Sentinela chama reforços uma vez durante a luta.
 - **Kit médico:** recupera até 30 pontos. Permanece no chão se a vida está cheia.
 
 Nas últimas três criaturas, as posições restantes aparecem no mapa para
@@ -98,6 +104,7 @@ overshoot/cli.py       Opções de execução
 overshoot/config.py    Resolução, armas, cores e balanceamento
 overshoot/world.py     Mapa, raios, navegação e colisões
 overshoot/stages.py    Subnível 03 e Arena 07
+overshoot/sentinel.py  Ataques e comportamento da Sentinela
 overshoot/records.py   Recorde local da incursão
 overshoot/art.py       Texturas, sprites, armas e fontes
 overshoot/audio.py     Efeitos sonoros sintetizados

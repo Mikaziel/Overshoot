@@ -2,14 +2,19 @@
 
 import math
 
+from .sentinel import Sentinel
 from .world import Enemy, GridLevel, Pickup
 
 
 class ReactorLevel(GridLevel):
     name = "SUBNIVEL 03"
     spawn = (14.5, 20.5, -math.pi / 2)
-    exit = (15.5, 2.4)
-    gate = ((15, 3),)
+    exit = (24.5, 22.45)
+    gate = ((24, 14), (25, 14))
+    pillars = ((22, 18), (26, 18))
+    reinforcement_positions = ((23.6, 21.3), (25.4, 21.3),
+                               (21.7, 20.8), (27.25, 20.8),
+                               (22.5, 16.5), (26.5, 16.5))
     power_station = (12.5, 19.0)
     mod_station = (24.5, 10.5)
     lift = ((14, 13), (15, 13))
@@ -17,12 +22,17 @@ class ReactorLevel(GridLevel):
     def __init__(self):
         super().__init__()
         self.power = None
+        self.sentinel = Sentinel(24.5, 20.25)
+        self.sentinel_started = False
         for room in ((9, 17, 20, 22), (2, 5, 6, 21), (5, 18, 10, 20),
                      (5, 6, 10, 8), (9, 5, 20, 10), (14, 9, 16, 18),
-                     (19, 6, 24, 9), (22, 5, 27, 14), (15, 2, 16, 6)):
+                     (19, 6, 24, 9), (22, 5, 27, 14), (24, 13, 26, 16),
+                     (21, 15, 28, 23)):
             self.carve(*room)
         for x, y in ((11, 7), (18, 8), (4, 11), (4, 15), (23, 8), (26, 10)):
             self.grid[y][x] = "2"
+        for x, y in self.pillars:
+            self.grid[y][x] = "C"
         for x, y in self.gate:
             self.grid[y][x] = "D"
         for x, y in self.lift:
@@ -34,6 +44,8 @@ class ReactorLevel(GridLevel):
             Pickup("shells", 13.5, 20.5),
             Pickup("shells", 12.5, 6.5),
             Pickup("shells", 24.5, 6.5),
+            Pickup("shells", 27.2, 16.5),
+            Pickup("health", 21.8, 16.5),
         ]
         self.populate((
             ("runner", 4.5, 17.5), ("spitter", 3.5, 11.5), ("runner", 5.5, 7.5),
@@ -41,6 +53,29 @@ class ReactorLevel(GridLevel):
             ("spitter", 22.5, 7.5), ("weaver", 25.5, 9.5), ("brute", 24.5, 12.5),
             ("runner", 15.5, 12.5), ("runner", 15.5, 15.5),
         ))
+
+        self.total_enemies += 1
+
+    def enter_sentinel_room(self, x, y):
+        if (self.sentinel_started or not self.gate_open or self.enemies
+                or not (21 < x < 28 and 15.65 < y < 23)):
+            return False
+        self.sentinel_started = True
+        self.enemies.append(self.sentinel)
+        for tx, ty in self.gate:
+            self.grid[ty][tx] = "L"
+        return True
+
+    def deploy_reinforcements(self, px, py):
+        spots = [point for point in self.reinforcement_positions
+                 if math.hypot(point[0] - px, point[1] - py) >= 1.8
+                 and math.hypot(point[0] - self.sentinel.x, point[1] - self.sentinel.y) >= 1.0]
+        if len(spots) < 2:
+            return False
+        for x, y in spots[:2]:
+            self.enemies.append(Enemy("runner", x, y, alert=True))
+        self.total_enemies += 2
+        return True
 
     def set_power(self, route, actors):
         if route == "lights":

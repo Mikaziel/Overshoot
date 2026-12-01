@@ -4,7 +4,7 @@ import random
 
 import pygame
 
-from .config import CYAN, HEIGHT, INK, ORANGE, PAPER, VIOLET, WIDTH
+from .config import CYAN, HEIGHT, INK, ORANGE, PAPER, PULSE, VIOLET, WIDTH
 
 
 def surface(size):
@@ -15,7 +15,7 @@ class Art:
     def __init__(self):
         self.fonts = {}
         self.wall_columns = {}
-        for tile in ("1", "2", "S", "D", "L", "B"):
+        for tile in ("1", "2", "S", "D", "L", "B", "C"):
             texture = self.wall_texture(tile)
             shades = []
             for shade in range(16):
@@ -26,6 +26,8 @@ class Art:
             self.wall_columns[tile] = shades
         self.monsters = {kind: [self.monster(kind, frame) for frame in range(4)]
                          for kind in ("runner", "spitter", "brute", "weaver")}
+        self.sentinel_sprites = {state: self.sentinel_sprite(state) for state in (
+            "patrol", "aim_volley", "aim_charge", "charge", "recover", "exposed")}
         self.pickups = {kind: self.pickup(kind) for kind in ("health", "shells", "key")}
         self.terminal = self.console(CYAN, "ENERGIA")
         self.mod_station = self.console(VIOLET, "MOD")
@@ -50,6 +52,11 @@ class Art:
         for radius, color in ((10, (59, 75, 26, 70)), (7, (112, 175, 41)),
                               (4, (199, 244, 92)), (2, (255, 255, 206))):
             pygame.draw.circle(self.projectile, color, (12, 12), radius)
+        self.plasma = surface((24, 24))
+        pygame.draw.circle(self.plasma, (236, 98, 47, 75), (12, 12), 10)
+        pygame.draw.circle(self.plasma, ORANGE, (12, 12), 7)
+        pygame.draw.circle(self.plasma, (255, 206, 101), (12, 12), 4)
+        pygame.draw.circle(self.plasma, PAPER, (12, 12), 2)
         self.exit_sign = surface((64, 35))
         pygame.draw.rect(self.exit_sign, (13, 37, 37), (0, 0, 64, 35))
         pygame.draw.rect(self.exit_sign, CYAN, (0, 0, 64, 35), 2)
@@ -115,6 +122,15 @@ class Art:
                 pygame.draw.polygon(image, (169, 121, 56), ((x, 9), (x + 7, 9),
                                     (x + 35, 38), (x + 28, 38)))
             pygame.draw.rect(image, (32, 35, 35), (6, 7, 52, 33), 2)
+        if tile == "C":
+            pygame.draw.rect(image, (45, 38, 35), (6, 7, 52, 46))
+            pygame.draw.rect(image, (247, 177, 89), (6, 7, 52, 46), 2)
+            for x in (12, 50):
+                pygame.draw.line(image, (248, 186, 98), (x, 13), (x, 47), 3)
+            for y in (15, 22):
+                pygame.draw.polygon(image, (230, 141, 66), ((22, y), (32, y + 6),
+                                    (42, y), (42, y + 3), (32, y + 9), (22, y + 3)))
+            self.text(image, "PILAR", (32, 36), 9, (249, 209, 132), "center")
         if tile == "S":
             for y in range(17, 38, 5):
                 pygame.draw.line(image, (159, 109, 68), (43, y), (38, y + 6))
@@ -124,6 +140,60 @@ class Art:
                 pygame.draw.line(image, (108, 61, 61), (x, 7), (x, 56), 3)
             pygame.draw.rect(image, (214, 75, 62), (10, 20, 44, 21), 2)
             self.text(image, "LIFT" if tile == "L" else "LOCK", (32, 24), 12, (255, 144, 91), "center")
+        return image
+
+    def sentinel_sprite(self, state):
+        image = surface((76, 84))
+        d = pygame.draw
+        outline = (16, 21, 27)
+        steel, edge, shade = (89, 111, 122), (147, 177, 174), (47, 57, 69)
+        exposed = state == "exposed"
+        warning = state in ("aim_charge", "charge", "aim_volley")
+        light = PULSE if exposed else (ORANGE if warning else VIOLET)
+        lean = 4 if state == "charge" else 0
+        d.ellipse(image, (10, 13, 19, 135), (11, 73, 54, 8))
+        for side in (-1, 1):
+            mid = 38 + side * 14
+            foot = mid + side * (6 + lean)
+            d.line(image, outline, (mid, 54), (foot, 75), 12)
+            d.line(image, steel, (mid, 55), (foot, 74), 7)
+            d.line(image, edge, (mid - 2, 59), (foot - 2, 71), 2)
+            d.rect(image, outline, (foot - 7, 72, 14, 7))
+            d.rect(image, shade, (foot - 5, 72, 11, 3))
+            d.rect(image, light, (foot - 3, 73, 5, 2))
+        d.polygon(image, outline, ((13, 25), (24, 17), (52, 17), (63, 25), (59, 52),
+                                   (49, 65), (27, 65), (17, 52)))
+        d.polygon(image, steel, ((17, 27), (26, 21), (50, 21), (59, 27), (55, 50),
+                                 (47, 61), (29, 61), (21, 50)))
+        d.polygon(image, shade, ((20, 44), (56, 44), (53, 53), (47, 61), (29, 61), (23, 53)))
+        d.lines(image, edge, False, ((18, 28), (27, 22), (49, 22), (58, 28)), 2)
+        for side in (-1, 1):
+            x = 38 + side * 27
+            d.polygon(image, outline, ((x - 7, 24), (x + 7, 24), (x + 10, 33),
+                                       (x + 8, 49), (x - 8, 49), (x - 10, 33)))
+            d.rect(image, shade, (x - 6, 27, 12, 18))
+            d.rect(image, edge, (x - 5, 27, 10, 3))
+            d.rect(image, outline, (x - 4, 39, 8, 5))
+            if state == "aim_volley":
+                d.rect(image, ORANGE, (x - 3, 39, 6, 4))
+        d.rect(image, outline, (25, 9, 26, 16))
+        d.rect(image, steel, (27, 11, 22, 11))
+        d.rect(image, edge, (28, 11, 20, 2))
+        d.rect(image, outline, (30, 16, 16, 4))
+        d.rect(image, light, (32, 17, 12, 2))
+        if exposed:
+            d.circle(image, outline, (38, 41), 13)
+            d.circle(image, (39, 120, 114), (38, 41), 10)
+            d.circle(image, PULSE, (38, 41), 7)
+            d.circle(image, PAPER, (38, 41), 3)
+            d.line(image, PULSE, (35, 40), (27, 33))
+            d.line(image, PULSE, (41, 43), (49, 52))
+        else:
+            d.polygon(image, outline, ((23, 30), (53, 30), (52, 46), (46, 53), (30, 53), (24, 46)))
+            d.polygon(image, (71, 79, 92), ((26, 33), (50, 33), (49, 45), (45, 50), (31, 50), (27, 45)))
+            d.line(image, edge, (26, 33), (50, 33), 2)
+            for y in (39, 44):
+                d.rect(image, light, (33, y, 10, 2))
         return image
 
     def monster(self, kind, frame):

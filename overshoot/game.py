@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pygame
 
+from . import __version__
 from .art import Art
 from .audio import Audio
 from .config import (CYAN, ENEMIES, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
@@ -38,7 +39,7 @@ class Game:
         pygame.init()
         self.headless = headless
         self.window = pygame.display.set_mode((1152, 648), pygame.RESIZABLE)
-        pygame.display.set_caption("OVERSHOOT | 0.2")
+        pygame.display.set_caption(f"OVERSHOOT | {__version__}")
         icon = pygame.Surface((32, 32))
         icon.fill(INK)
         pygame.draw.rect(icon, ORANGE, (6, 5, 20, 22), 5)
@@ -359,6 +360,8 @@ class Game:
                 return "no_power", "ATIVE O TERMINAL DE ENERGIA"
             if not self.has_key:
                 return "no_key", "REQUER CARTAO VERMELHO"
+            if self.stage and self.level.enemies:
+                return "guarded", "ELIMINE AS CRIATURAS ANTES DE ABRIR A ARENA"
             return "gate", "[E] USAR CARTAO"
         if self.is_near(self.level.power_station, 1.2):
             return "power", "[E] REDIRECIONAR ENERGIA" if self.level.power else "[E] ATIVAR TERMINAL"
@@ -366,13 +369,15 @@ class Game:
             if self.is_near(self.level.mod_station, 1.15):
                 return "mod", "[E] ESCOLHER MOD DE ARMA"
         if self.is_near(self.level.exit, 1.6) and self.level.gate_open:
+            if self.stage and self.level.sentinel.hp > 0:
+                return "locked_exit", "DERROTE A SENTINELA PARA EXTRAIR"
             if self.kills < self.level.total_enemies:
                 return "locked_exit", "ELIMINE AS CRIATURAS RESTANTES"
             return "exit", "[E] EXTRAIR"
         return None, ""
 
     def interact(self):
-        action, _ = self.interaction()
+        action, hint = self.interaction()
         if action == "secret":
             self.level.open_secret()
             self.score += 500
@@ -382,16 +387,19 @@ class Game:
         elif action == "gate":
             self.level.open_gate()
             self.audio.play("door")
-            self.notify("ACESSO LIBERADO. A saida fica ao norte.")
+            self.notify("ARENA ABERTA. Entre para enfrentar a Sentinela." if self.stage
+                        else "ACESSO LIBERADO. A saida fica ao norte.")
             self.flow_timer = 0
         elif action == "no_key":
             self.notify("ACESSO BLOQUEADO. Encontre o cartao vermelho.")
         elif action == "no_power":
             self.notify("SEM ENERGIA. Ative o terminal perto do ponto inicial.")
+        elif action == "guarded":
+            self.notify("ARENA BLOQUEADA. Elimine as criaturas do Subnivel.")
         elif action in ("power", "mod"):
             self.open_choice(action)
         elif action == "locked_exit":
-            self.notify("CONTENCAO ATIVA. Elimine as criaturas restantes.")
+            self.notify(hint)
         elif action == "exit":
             self.finish("win")
 
@@ -414,7 +422,7 @@ class Game:
             return targets[0], None
         if wall.distance >= max_distance:
             return None, None
-        if can_bounce and wall.tile == "2":
+        if can_bounce and wall.tile in ("2", "C"):
             bounce_x = x + dx * (wall.distance - .025)
             bounce_y = y + dy * (wall.distance - .025)
             self.spark(bounce_x, bounce_y, PULSE, 5)
@@ -429,6 +437,19 @@ class Game:
         return None, wall.cell if wall.tile == "B" else None
 
     def damage_enemy(self, enemy, amount, color, sparks):
+        if enemy.kind == "sentinel":
+            if enemy.exposed:
+                amount *= 1.25
+                color = PULSE
+            else:
+                enemy.hp -= amount * .08
+                if enemy.shield_feedback == 0:
+                    self.spark(enemy.x, enemy.y, VIOLET, 5)
+                    self.audio.play("ricochet", .32)
+                    enemy.shield_feedback = .18
+                if enemy.hp <= 0:
+                    self.kill(enemy)
+                return
         enemy.hp -= amount
         enemy.flash, enemy.alert = .14, True
         self.spark(enemy.x, enemy.y, color, sparks)
@@ -499,6 +520,8 @@ class Game:
         self.finish_shot(bool(impacted), charge=True)
 
     def shotgun_impact(self, enemy):
+        if enemy.kind == "sentinel":
+            return
         dx, dy = enemy.x - self.px, enemy.y - self.py
         distance = math.hypot(dx, dy)
         if distance < .01 or distance > 4:
@@ -533,7 +556,8 @@ class Game:
             distance = step / 3
             self.spark(self.px + dx * distance, self.py + dy * distance, PULSE, 2)
         self.finish_shot(bool(targets))
-        if self.mode == "arena" or self.kills < self.level.total_enemies:
+        sentinel_defeated = any(enemy.kind == "sentinel" and enemy.hp <= 0 for _, enemy in targets)
+        if not sentinel_defeated and (self.mode == "arena" or self.kills < self.level.total_enemies):
             self.notify(f"PULSO | {len(targets)} atingida(s) | Resfriando...", 1.6)
 
     def kill(self, enemy):
@@ -541,6 +565,15 @@ class Game:
         self.score += ENEMIES[enemy.kind]["score"]
         self.audio.play("kill", .22)
         self.corpses.append((enemy.x, enemy.y, enemy.kind))
+        if enemy.kind == "sentinel":
+            self.level.open_gate()
+            self.flow_timer = 0
+            self.projectiles[:] = [p for p in self.projectiles if p.appearance != "plasma"]
+            self.spark(enemy.x, enemy.y, PULSE, 28)
+            self.audio.play("sentinel_crash", .58)
+            self.notify("SENTINELA DESATIVADA. Alcance a saida da arena." if self.kills == self.level.total_enemies
+                        else "SENTINELA DESATIVADA. Elimine os reforcos.", 5)
+            return
         self.spark(enemy.x, enemy.y, (206, 88, 55), 9)
         for cell in [cell for cell, barrier in self.level.barriers.items() if barrier.owner is enemy]:
             del self.level.barriers[cell]
@@ -550,8 +583,11 @@ class Game:
         if self.mode == "arena":
             return
         if self.kills == self.level.total_enemies:
-            self.notify("SETOR LIMPO! Use o cartao e alcance a saida.", 6)
+            self.notify("SETOR LIMPO! Use a saida da arena." if self.stage
+                        else "SETOR LIMPO! Use o cartao e alcance a saida.", 6)
             self.audio.play("key", .35)
+        elif self.stage and len(self.level.enemies) == 1 and not self.level.sentinel_started:
+            self.notify("ACESSO A ARENA LIBERADO. Use o cartao no portao.", 5)
         elif self.level.total_enemies - self.kills <= 3:
             self.notify("Ultimas criaturas marcadas no mapa [TAB].", 3)
 
@@ -636,6 +672,10 @@ class Game:
                 else:
                     nx, ny = self.px, self.py
         self.px, self.py = nx, ny
+        if self.stage and self.level.enter_sentinel_room(nx, ny):
+            self.flow_timer = 0
+            self.audio.play("sentinel_aim", .65)
+            self.notify("SENTINELA ATIVA. Use as colunas e desvie com o dash.", 4)
         self.walk_phase += dt * (12 if self.moving else 2)
         self.flow_timer -= dt
         if self.flow_timer <= 0:
@@ -670,6 +710,9 @@ class Game:
                 break
             enemy.cooldown -= dt
             enemy.flash = max(0, enemy.flash - dt)
+            if enemy.kind == "sentinel":
+                enemy.update(self, dt)
+                continue
             enemy.phase += dt * (7 if enemy.kind == "runner" else 4)
             dx, dy = self.px - enemy.x, self.py - enemy.y
             distance = max(.001, math.hypot(dx, dy))
@@ -860,6 +903,10 @@ class Game:
             self.screen.blit(strip, (column * 2, top))
         sprites = []
         for enemy in self.level.enemies:
+            if enemy.kind == "sentinel":
+                image = self.art.sentinel_sprites[enemy.pattern]
+                sprites.append((enemy.x, enemy.y, image, 1.38, 0, enemy.flash > 0))
+                continue
             frame = int(enemy.phase) % 4 if enemy.alert else 0
             image = self.art.monsters[enemy.kind][frame]
             tall = 1.04 if enemy.kind == "brute" else .87
@@ -870,9 +917,12 @@ class Game:
                 bob = .025 + math.sin(self.elapsed * 3 + item.x) * .018
                 sprites.append((item.x, item.y, self.art.pickups[item.kind], .28, bob, False))
         for p in self.projectiles:
-            sprites.append((p.x, p.y, self.art.projectile, .22, .43, False))
+            plasma = p.appearance == "plasma"
+            image = self.art.plasma if plasma else self.art.projectile
+            sprites.append((p.x, p.y, image, .20 if plasma else .22, .43, plasma))
         for x, y, kind in self.corpses:
-            corpse = pygame.transform.scale(self.art.monsters[kind][0], (48, 12))
+            flattened = self.art.sentinel_sprites["patrol"] if kind == "sentinel" else self.art.monsters[kind][0]
+            corpse = pygame.transform.scale(flattened, (48, 12))
             corpse.fill((120, 75, 68), special_flags=pygame.BLEND_RGB_MULT)
             sprites.append((x, y, corpse, .13, 0, False))
         if self.level.exit is not None:
@@ -992,6 +1042,10 @@ class Game:
             objective = "ATIVE O TERMINAL DE ENERGIA"
         elif not self.has_key:
             objective = "ENCONTRE O CARTAO"
+        elif self.stage and self.level.sentinel_started and self.level.sentinel.hp > 0:
+            objective = "DERROTE A SENTINELA"
+        elif self.stage and not self.level.sentinel_started and not self.level.enemies:
+            objective = "ENTRE NA ARENA DA SENTINELA"
         elif self.kills < self.level.total_enemies:
             objective = "ELIMINE AS CRIATURAS"
         else:
@@ -1018,11 +1072,14 @@ class Game:
         if self.hitmarker:
             for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
                 d.line(self.screen, ORANGE, (cx + sx * 7, cy + sy * 7), (cx + sx * 10, cy + sy * 10))
+        active_sentinel = self.stage and self.level.sentinel_started and self.level.sentinel.hp > 0
         if self.message_time > 0:
             font_image = self.art.font(9).render(self.message, False, PAPER)
-            rect = font_image.get_rect(midtop=(WIDTH // 2, 48))
+            rect = font_image.get_rect(midtop=(WIDTH // 2, 65 if active_sentinel else 48))
             d.rect(self.screen, INK, rect.inflate(12, 6))
             self.screen.blit(font_image, rect)
+        if active_sentinel:
+            self.draw_sentinel_hud(self.level.sentinel)
         _, hint = self.interaction()
         if hint:
             text(self.screen, hint, (WIDTH // 2, 204), 10, CYAN, "center", True)
@@ -1035,6 +1092,24 @@ class Game:
             self.screen.blit(layer, (0, 0))
         elif self.pickup_flash > 0:
             d.rect(self.screen, CYAN, (0, 0, WIDTH, HEIGHT - 35), 1)
+
+    def draw_sentinel_hud(self, sentinel):
+        labels = {
+            "aim_volley": "RAJADA | USE COBERTURA",
+            "aim_charge": "INVESTIDA | DESVIE COM O DASH",
+            "charge": "INVESTIDA",
+            "exposed": "NUCLEO EXPOSTO | ATAQUE AGORA",
+        }
+        label = labels.get(sentinel.pattern, "BLINDAGEM ATIVA")
+        color = PULSE if sentinel.exposed else ORANGE
+        rect = pygame.Rect(114, 38, 252, 22)
+        self.screen.fill(INK, rect)
+        pygame.draw.rect(self.screen, (57, 63, 69), (122, 51, 236, 4))
+        fraction = max(0, sentinel.hp / sentinel.stats["hp"])
+        pygame.draw.rect(self.screen, color, (122, 51, int(236 * fraction), 4))
+        text = self.art.text
+        text(self.screen, "SENTINELA", (122, 40), 9, PAPER)
+        text(self.screen, label, (358, 41), 7, color, "right")
 
     def draw_map(self):
         layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -1052,6 +1127,8 @@ class Game:
                     color = (85, 107, 108) if tile != "0" else (34, 51, 57)
                 if tile in ("D", "L") and known:
                     color = ORANGE
+                if tile == "C" and known:
+                    color = (222, 170, 87)
                 if tile == "B" and known:
                     color = VIOLET
                 pygame.draw.rect(self.screen, color, (ox + x * size, oy + y * size, size - 1, size - 1))
@@ -1102,7 +1179,7 @@ class Game:
         text(self.screen, "WASD MOVER / MOUSE MIRAR / CLIQUE ATIRAR", (WIDTH // 2, 221), 9, PAPER, "center")
         text(self.screen, "1/2 ARMAS   ESPACO DASH   Q PULSO   E INTERAGIR", (WIDTH // 2, 237), 8, MUTED, "center")
         text(self.screen, "M SOM " + ("OFF" if self.audio.muted else "ON"), (25, 256), 8, MUTED)
-        text(self.screen, "V0.2", (455, 256), 8, MUTED, "right")
+        text(self.screen, f"V{__version__}", (455, 256), 8, MUTED, "right")
 
     def draw_choice(self):
         d, text = pygame.draw, self.art.text
@@ -1142,7 +1219,8 @@ class Game:
         if self.state == "pause":
             title, color, button = "PAUSA", PAPER, "CONTINUAR  >"
         elif self.state == "win":
-            title, color = "SETOR SOB CONTROLE", CYAN
+            title = "SENTINELA DESATIVADA" if self.stage else "SETOR SOB CONTROLE"
+            color = CYAN
             button = "SEGUIR PARA SUBNIVEL 03  >" if next_stage else "JOGAR NOVAMENTE  >"
         else:
             title, color, button = "SINAL PERDIDO", ORANGE, "TENTAR NOVAMENTE  >"

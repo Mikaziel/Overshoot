@@ -26,6 +26,9 @@ class Audio:
                 ("pump", .17, 110, .7), ("pulse", .55, 195, .24),
                 ("ready", .24, 760, .02), ("ricochet", .145, 1050, .26),
                 ("weave", .27, 258, .20),
+                ("sentinel_aim", .52, 105, .12),
+                ("sentinel_volley", .19, 185, .48),
+                ("sentinel_crash", .39, 56, .72),
             ):
                 self.sounds[name] = self.synthesize(duration, frequency, noise, name)
         except (pygame.error, OSError):

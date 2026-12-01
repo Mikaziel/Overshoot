@@ -34,6 +34,8 @@ WEAPONS = (
 )
 
 ENEMIES = {
+    "sentinel": {"name": "SENTINELA", "hp": 350, "speed": 1.02,
+                 "radius": 0.39, "damage": 26, "score": 1000},
     "runner": {"name": "CORREDOR", "hp": 48, "speed": 1.05,
                "radius": 0.20, "damage": 9, "score": 100},
     "spitter": {"name": "CUSPIDOR", "hp": 72, "speed": 0.65,
