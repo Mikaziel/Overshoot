@@ -18,6 +18,8 @@ from .config import (CYAN, ENEMIES, ESCAPE_SECONDS, FOV, FPS, HEIGHT, INK, MAX_D
 from .contracts import CONTRACTS, ESCAPE_CONTRACT_TIME
 from .records import load_contracts, load_record, record_path, save_contracts, save_record
 from .stages import ArenaLevel, ReactorLevel, WAVES
+from .training import (ENCOUNTERS, KITS, TrainingRecord, TrainingSetup, format_time,
+                       load_training_records, save_training_records)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ray_circle
 
 
@@ -37,11 +39,17 @@ CHOICES = {
                ("CARTUCHOS", "Receba até 10 cartuchos para a escopeta."),
                ("MELHORIA", "Instale um mod ou recarregue a Sobrecarga.")),
 }
-MENU_CAMPAIGN = pygame.Rect(55, 151, 176, 38)
-MENU_ARENA = pygame.Rect(249, 151, 176, 38)
+MENU_CAMPAIGN = pygame.Rect(23, 151, 138, 38)
+MENU_ARENA = pygame.Rect(171, 151, 138, 38)
+MENU_TRAINING = pygame.Rect(319, 151, 138, 38)
 MENU_LOADOUT = pygame.Rect(55, 209, 176, 22)
 MENU_CONTRACTS = pygame.Rect(249, 209, 176, 22)
-MENU_NEW_CAMPAIGN = pygame.Rect(55, 191, 176, 17)
+MENU_NEW_CAMPAIGN = pygame.Rect(23, 191, 138, 17)
+TRAINING_ENCOUNTER_BUTTONS = (pygame.Rect(44, 59, 190, 33), pygame.Rect(246, 59, 190, 33))
+TRAINING_KIT_BUTTONS = tuple(pygame.Rect(44 + index * 133, 126, 126, 32) for index in range(3))
+TRAINING_VARIANT_BUTTON = pygame.Rect(44, 171, 392, 25)
+TRAINING_BACK_BUTTON = pygame.Rect(44, 221, 190, 30)
+TRAINING_START_BUTTON = pygame.Rect(246, 221, 190, 30)
 CONTRACT_BACK = pygame.Rect(158, 214, 164, 28)
 OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
@@ -82,6 +90,9 @@ class Game:
             self.score_path.with_name("campaign.json") if persist_campaign and self.score_path else None)
         self.checkpoint = load_checkpoint(self.campaign_path) if self.campaign_path else None
         self.checkpoint_write_failed = False
+        self.training_path = self.score_path.with_name("training.json") if self.score_path else None
+        self.training_records = load_training_records(self.training_path) if self.training_path else {}
+        self.training_setup = TrainingSetup()
         self.loadout = "fenda"
         self.reset()
         self.menu_time = 0.0
@@ -98,6 +109,8 @@ class Game:
         self.kills = 0
         self.score = 0
         self.medkits_used = 0
+        self.training_result = None
+        self.training_personal_best = False
         self.completed_contracts = set()
         self.escape_time = None
         self.evacuation_checkpoint_pending = False
@@ -153,13 +166,88 @@ class Game:
         if mode == "arena":
             self.start_wave()
 
+    def open_training_menu(self):
+        self.capture_mouse(False)
+        self.keys.clear()
+        self.fire_held = False
+        self.map_held = False
+        self.state = "training_menu"
+
+    def start_training(self):
+        self.start("training", stage=1)
+        setup = self.training_setup
+        kit = KITS[setup.kit]
+        self.health, self.shells, self.weapon, self.overload_charge = (
+            kit.health, kit.shells, kit.weapon, kit.charge)
+        self.overload_variant = setup.variant
+
+        level = self.level
+        level.enemies.clear()
+        level.pickups = [item for item in level.pickups if item.x > 21 and item.y >= 15.65]
+        level.set_power("lights", [])
+        level.open_gate()
+        self.has_key = True
+        self.discovered.clear()
+        if setup.encounter == "sentinel":
+            self.px, self.py, self.angle = level.arena_entry
+            level.total_enemies = 1
+            level.enter_sentinel_room(self.px, self.py)
+            self.discover()
+            self.notify("TREINO. Atraia a investida da Sentinela para um pilar.", 4)
+        else:
+            self.px, self.py = level.shutdown_console
+            self.angle = math.atan2(19.5 - self.py, 20.5 - self.px)
+            level.sentinel_started = True
+            level.sentinel.hp = 0
+            level.total_enemies = 0
+            self.discovered = {(x, y) for y in range(level.height) for x in range(level.width)}
+            self.start_escape()
+        self.flow = level.flow_field(self.px, self.py)
+        self.flow_timer = 0
+
+    def cycle_training_variant(self):
+        index = OVERLOAD_VARIANTS.index(self.training_setup.variant)
+        variant = OVERLOAD_VARIANTS[(index + 1) % len(OVERLOAD_VARIANTS)]
+        self.training_setup = self.training_setup._replace(variant=variant)
+
+    def training_menu_key(self, key):
+        if key in CHOICE_KEYS[:2]:
+            encounter = tuple(ENCOUNTERS)[CHOICE_KEYS.index(key)]
+            self.training_setup = self.training_setup._replace(encounter=encounter)
+        elif key == pygame.K_k:
+            kits = tuple(KITS)
+            index = kits.index(self.training_setup.kit)
+            self.training_setup = self.training_setup._replace(kit=kits[(index + 1) % len(kits)])
+        elif key == pygame.K_v:
+            self.cycle_training_variant()
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.start_training()
+
+    def training_menu_click(self, cursor):
+        for encounter, rect in zip(ENCOUNTERS, TRAINING_ENCOUNTER_BUTTONS):
+            if rect.collidepoint(cursor):
+                self.training_setup = self.training_setup._replace(encounter=encounter)
+                return
+        for kit, rect in zip(KITS, TRAINING_KIT_BUTTONS):
+            if rect.collidepoint(cursor):
+                self.training_setup = self.training_setup._replace(kit=kit)
+                return
+        if TRAINING_VARIANT_BUTTON.collidepoint(cursor):
+            self.cycle_training_variant()
+        elif TRAINING_START_BUTTON.collidepoint(cursor):
+            self.start_training()
+        elif TRAINING_BACK_BUTTON.collidepoint(cursor):
+            self.back_to_menu()
+
     def confirm_menu(self):
         if self.state == "pause":
             self.pause()
         elif self.state == "dead":
             self.retry()
         elif self.state == "win":
-            if self.mode == "campaign" and self.stage == 0 and self.checkpoint:
+            if self.mode == "training":
+                self.start_training()
+            elif self.mode == "campaign" and self.stage == 0 and self.checkpoint:
                 self.resume_checkpoint()
             else:
                 self.start(self.mode, self.stage)
@@ -170,7 +258,9 @@ class Game:
                 self.start()
 
     def retry(self):
-        if self.mode == "campaign" and self.stage == 1 and self.checkpoint:
+        if self.mode == "training":
+            self.start_training()
+        elif self.mode == "campaign" and self.stage == 1 and self.checkpoint:
             self.resume_checkpoint()
         else:
             self.start(self.mode, self.stage)
@@ -181,6 +271,8 @@ class Game:
             self.campaign_path and not write_checkpoint(self.campaign_path, checkpoint))
 
     def save_checkpoint(self, point):
+        if self.mode != "campaign":
+            return
         at_start = point == "sublevel"
         self.update_checkpoint(Checkpoint(
             point=point,
@@ -391,10 +483,17 @@ class Game:
                             self.state = "menu"
                         elif self.mode != "arena":
                             self.resume_play()
+                    elif self.mode == "training" and self.state in ("win", "dead"):
+                        self.open_training_menu()
                     else:
                         self.back_to_menu()
                 elif event.key == pygame.K_BACKSPACE and self.state == "pause":
-                    self.back_to_menu()
+                    if self.mode == "training":
+                        self.open_training_menu()
+                    else:
+                        self.back_to_menu()
+                elif self.state == "training_menu":
+                    self.training_menu_key(event.key)
                 elif self.state == "choice":
                     if event.key in CHOICE_KEYS:
                         self.choose(CHOICE_KEYS.index(event.key))
@@ -402,12 +501,17 @@ class Game:
                     self.confirm_menu()
                 elif event.key == pygame.K_i and self.state == "menu":
                     self.start("arena")
+                elif event.key == pygame.K_t and self.state == "menu":
+                    self.open_training_menu()
                 elif event.key == pygame.K_n and self.state == "menu":
                     self.select_new_campaign()
                 elif event.key == pygame.K_v and self.state == "menu":
                     self.open_choice("loadout")
                 elif event.key == pygame.K_c and self.state == "menu":
                     self.state = "contracts"
+                elif (event.key == pygame.K_r and self.mode == "training"
+                      and self.state in ("play", "pause", "win", "dead")):
+                    self.start_training()
                 elif event.key == pygame.K_r and self.state in ("win", "dead"):
                     if self.state == "dead":
                         self.retry()
@@ -440,10 +544,14 @@ class Game:
                             self.select_new_campaign()
                         elif MENU_ARENA.collidepoint(cursor):
                             self.start("arena")
+                        elif MENU_TRAINING.collidepoint(cursor):
+                            self.open_training_menu()
                         elif MENU_LOADOUT.collidepoint(cursor):
                             self.open_choice("loadout")
                         elif MENU_CONTRACTS.collidepoint(cursor):
                             self.state = "contracts"
+                    elif self.state == "training_menu":
+                        self.training_menu_click(self.virtual_mouse())
                     elif self.state == "contracts":
                         if CONTRACT_BACK.collidepoint(self.virtual_mouse()):
                             self.back_to_menu()
@@ -662,6 +770,9 @@ class Game:
         if self.evacuation_checkpoint_pending:
             self.save_checkpoint("evacuation")
             self.evacuation_checkpoint_pending = False
+        if (self.mode == "training" and self.training_setup.encounter == "sentinel"
+                and self.level.sentinel.hp <= 0):
+            self.finish("win")
 
     def shoot(self):
         if self.cooldown > 0 or self.overheat > 0 or self.state != "play":
@@ -788,13 +899,14 @@ class Game:
         self.audio.play("kill", .22)
         self.corpses.append((enemy.x, enemy.y, enemy.kind))
         if enemy.kind == "sentinel":
-            self.evacuation_checkpoint_pending = True
+            self.evacuation_checkpoint_pending = self.mode == "campaign"
             self.level.open_gate()
             self.flow_timer = 0
             self.projectiles[:] = [p for p in self.projectiles if p.appearance != "plasma"]
             self.spark(enemy.x, enemy.y, PULSE, 28)
             self.audio.play("sentinel_crash", .58)
-            self.notify("SENTINELA DESATIVADA. Desligue o reator no fundo da arena.", 5)
+            if self.mode == "campaign":
+                self.notify("SENTINELA DESATIVADA. Desligue o reator no fundo da arena.", 5)
             return
         self.spark(enemy.x, enemy.y, (206, 88, 55), 9)
         for cell in [cell for cell, barrier in self.level.barriers.items() if barrier.owner is enemy]:
@@ -802,7 +914,7 @@ class Game:
             self.flow_timer = 0
         if self.rng.random() < .3:
             self.level.pickups.append(Pickup("shells", enemy.x, enemy.y))
-        if self.mode == "arena":
+        if self.mode != "campaign":
             return
         if self.kills == self.level.total_enemies:
             self.notify("SETOR LIMPO! Desligue o reator na arena." if self.stage
@@ -863,12 +975,27 @@ class Game:
                     self.save_checkpoint("sublevel")
                 elif self.checkpoint:
                     self.update_checkpoint(None)
-        if self.mode == "arena":
+        if self.mode == "training":
+            self.complete_training_attempt(state)
+        elif self.mode == "arena":
             result = (self.waves_cleared, self.score)
             if result > self.best_run:
                 self.best_run = result
                 if self.score_path:
                     save_record(self.score_path, result)
+
+    def complete_training_attempt(self, state):
+        elapsed = ESCAPE_SECONDS - self.escape_time if self.escape_time is not None else self.elapsed
+        accuracy = round(self.shots_hit / max(1, self.shots_fired) * 100)
+        result = TrainingRecord(round(elapsed * 1000), accuracy)
+        self.training_result = result
+        key = self.training_setup.key
+        best = self.training_records.get(key)
+        if state == "win" and (best is None or result.ranking < best.ranking):
+            self.training_records[key] = result
+            self.training_personal_best = True
+            if self.training_path:
+                save_training_records(self.training_path, self.training_records)
 
     def discover(self):
         for y in range(max(0, int(self.py) - 4), min(self.level.height, int(self.py) + 5)):
@@ -935,7 +1062,7 @@ class Game:
             self.discover()
         if self.fire_held:
             self.shoot()
-        if self.check_wave_end():
+        if self.state != "play" or self.check_wave_end():
             return
         self.update_enemies(dt)
         if self.state != "play":
@@ -1303,8 +1430,14 @@ class Game:
         text(self.screen, ammo, (281, 248), 20, PAPER)
         text(self.screen, "INFINITA" if self.weapon == 0 else "CARTUCHOS", (320, 256), 8, MUTED)
         d.line(self.screen, (48, 62, 65), (386, 242), (386, 264))
-        text(self.screen, f"{self.score:05d}", (466, 247), 16, ORANGE, "right")
-        text(self.screen, "PONTOS", (466, 239), 8, MUTED, "right")
+        if self.mode == "training":
+            accuracy = round(self.shots_hit / self.shots_fired * 100) if self.shots_fired else None
+            text(self.screen, f"{accuracy}%" if accuracy is not None else "--",
+                 (466, 247), 16, PULSE, "right")
+            text(self.screen, "PRECISAO", (466, 239), 8, MUTED, "right")
+        else:
+            text(self.screen, f"{self.score:05d}", (466, 247), 16, ORANGE, "right")
+            text(self.screen, "PONTOS", (466, 239), 8, MUTED, "right")
         subtitle = self.level.name
         if self.mode == "arena":
             objective = f"{self.wave_label()}  |  {len(self.level.enemies)} RESTANTES"
@@ -1324,7 +1457,9 @@ class Game:
             objective = "ELIMINE AS CRIATURAS"
         else:
             objective = "ALCANCE A SAIDA"
-        if self.escape_time is not None:
+        if self.mode == "training":
+            subtitle = "TREINO / " + ENCOUNTERS[self.training_setup.encounter][0]
+        elif self.escape_time is not None:
             subtitle += " / EVACUACAO"
         elif self.stage and self.level.power:
             subtitle += " / " + ("ILUMINACAO" if self.level.power == "lights" else "ELEVADOR")
@@ -1483,12 +1618,71 @@ class Game:
         waves, score = self.best_run
         arena_label = f"RECORDE {waves} ONDAS | {score} PTS" if score else "CINCO ONDAS + EXTRAS"
         text(self.screen, arena_label, (MENU_ARENA.centerx, 196), 8, MUTED, "center")
+        self.menu_button("[T] TREINO", MENU_TRAINING, (177, 142, 204))
+        text(self.screen, "SENTINELA / FUGA", (MENU_TRAINING.centerx, 196), 8, MUTED, "center")
         self.menu_button("[V] SOBRECARGA", MENU_LOADOUT, (140, 185, 181))
         self.menu_button("[C] CONTRATOS", MENU_CONTRACTS, (177, 142, 204))
         text(self.screen, "WASD MOVER   MOUSE MIRAR   ESPACO DASH   Q PULSO   E USAR",
              (WIDTH // 2, 240), 8, MUTED, "center")
         text(self.screen, "M SOM " + ("OFF" if self.audio.muted else "ON"), (25, 256), 8, MUTED)
         text(self.screen, f"V{__version__}", (455, 256), 8, MUTED, "right")
+
+    def draw_training_menu(self):
+        self.screen.fill(INK)
+        text = self.art.text
+        setup = self.training_setup
+        accent, inactive = CYAN, (110, 127, 135)
+        text(self.screen, "TREINO DE ENCONTROS", (WIDTH // 2, 19), 23, PAPER, "center")
+        pygame.draw.line(self.screen, (60, 82, 89), (44, 48), (436, 48))
+
+        for index, (encounter, rect) in enumerate(zip(ENCOUNTERS, TRAINING_ENCOUNTER_BUTTONS)):
+            label = ENCOUNTERS[encounter][0]
+            mark = " >" if setup.encounter == encounter else ""
+            color = accent if mark else inactive
+            self.menu_button(f"[{index + 1}] {label}{mark}", rect, color)
+        text(self.screen, ENCOUNTERS[setup.encounter][1], (WIDTH // 2, 100), 9, PAPER, "center")
+
+        for kit, rect in zip(KITS, TRAINING_KIT_BUTTONS):
+            mark = " >" if setup.kit == kit else ""
+            self.menu_button(KITS[kit].label + mark, rect, accent if mark else inactive)
+        kit = KITS[setup.kit]
+        gear = f"[K] KIT  {kit.health} VIDA  |  {kit.shells} CARTUCHOS  |  {kit.charge}% CARGA"
+        text(self.screen, gear, (WIDTH // 2, 159), 8, MUTED, "center")
+        self.menu_button(f"[V] SOBRECARGA  {setup.variant.upper()}", TRAINING_VARIANT_BUTTON, (177, 142, 204))
+
+        record = self.training_records.get(setup.key)
+        time = f"RECORDE  {format_time(record.elapsed_ms)}  |  {record.accuracy}% PRECISAO" if record else (
+            "SEM RECORDE NESTE EQUIPAMENTO")
+        text(self.screen, time, (WIDTH // 2, 204), 9, PULSE if record else MUTED, "center")
+        self.menu_button("[ESC] VOLTAR", TRAINING_BACK_BUTTON, inactive)
+        self.menu_button("[ENTER] COMECAR", TRAINING_START_BUTTON, ORANGE)
+
+    def draw_training_result(self):
+        text = self.art.text
+        setup = self.training_setup
+        result = self.training_result
+        if self.state == "win":
+            title = "SENTINELA DERRUBADA" if setup.encounter == "sentinel" else "EVACUACAO CONCLUIDA"
+            color = PULSE
+        else:
+            title = "TEMPO ESGOTADO" if self.escape_time == 0 else "TENTATIVA ENCERRADA"
+            color = ORANGE
+        text(self.screen, "TREINO / " + ENCOUNTERS[setup.encounter][0],
+             (WIDTH // 2, 34), 10, MUTED, "center")
+        text(self.screen, title, (WIDTH // 2, 60), 24, color, "center")
+        accuracy = f"PRECISAO {result.accuracy}%" if self.shots_fired else "SEM DISPAROS"
+        text(self.screen, f"{format_time(result.elapsed_ms)}   |   {accuracy}",
+             (WIDTH // 2, 98), 14, PAPER, "center")
+
+        best = self.training_records.get(setup.key)
+        if best:
+            label = "NOVO RECORDE" if self.training_personal_best else "MELHOR TEMPO"
+            text(self.screen, f"{label}  {format_time(best.elapsed_ms)}",
+                 (WIDTH // 2, 128), 10, PULSE, "center")
+        self.menu_button("JOGAR NOVAMENTE  >", OVERLAY_BUTTON)
+        text(self.screen, f"KIT {KITS[setup.kit].label}   |   {setup.variant.upper()}",
+             (WIDTH // 2, 202), 9, MUTED, "center")
+        text(self.screen, "R REINICIAR   ESC TROCAR TREINO", (WIDTH // 2, 228), 9, MUTED, "center")
 
     def draw_choice(self):
         d, text = pygame.draw, self.art.text
@@ -1550,6 +1744,9 @@ class Game:
         if self.state == "choice":
             self.draw_choice()
             return
+        if self.mode == "training" and self.training_result is not None:
+            self.draw_training_result()
+            return
         text = self.art.text
         next_stage = self.mode == "campaign" and self.stage == 0 and self.state == "win"
         can_retry = (self.state == "dead" and self.mode == "campaign"
@@ -1585,7 +1782,9 @@ class Game:
         self.menu_button(button)
         if self.state == "pause":
             text(self.screen, "ESC OU ENTER PARA CONTINUAR", (WIDTH // 2, 202), 9, MUTED, "center")
-            text(self.screen, "BACKSPACE MENU   M SOM   F11 TELA CHEIA", (WIDTH // 2, 228), 9, MUTED, "center")
+            shortcuts = ("BACKSPACE TROCAR TREINO   R REINICIAR" if self.mode == "training"
+                         else "BACKSPACE MENU   M SOM   F11 TELA CHEIA")
+            text(self.screen, shortcuts, (WIDTH // 2, 228), 9, MUTED, "center")
         else:
             accuracy = round(self.shots_hit / max(1, self.shots_fired) * 100)
             detail = f"PRECISAO {accuracy}%"
@@ -1596,6 +1795,9 @@ class Game:
             text(self.screen, f"{shortcut}   ESC MENU", (WIDTH // 2, 228), 9, MUTED, "center")
 
     def render(self):
+        if self.state == "training_menu":
+            self.draw_training_menu()
+            return
         if self.state == "contracts":
             self.draw_contracts()
             return

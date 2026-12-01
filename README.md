@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.5 — Checkpoints da campanha**
+**Versão 0.6 — Treino de Encontros**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -20,6 +20,13 @@ Um FPS retrô pixelado em Python e Pygame.
   O recorde compara primeiro as ondas completas e depois os pontos.
 - **Contratos** — abra o painel com **C** no menu para ver três desafios da
   campanha. Eles valem pontos e o jogo guarda os que você já completou.
+
+O **Treino de Encontros** abre direto pelo menu com **T**. Escolha **Sentinela**
+para lutar na arena ou **Evacuação** para começar com os 30 segundos da fuga.
+No painel, escolha um kit de vida, cartuchos e carga inicial, e use **V** para
+alternar a Sobrecarga. Durante a tentativa, **R** reinicia com o mesmo kit e
+a mesma variante. O melhor tempo é salvo por combinação de encontro, kit e
+variante, com a precisão como desempate. Os treinos usam recordes próprios.
 
 A campanha salva automaticamente ao concluir o Setor 07, ao entrar na arena
 da Sentinela e ao derrotá-la. **Continuar** no menu retoma o último ponto salvo
@@ -64,6 +71,9 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | Enter ou botão do menu | Iniciar campanha ou retomar checkpoint |
 | N no menu | Começar uma nova campanha |
 | I ou botão Incursão | Iniciar o modo de ondas |
+| T ou botão Treino | Abrir Sentinela ou Evacuação para praticar |
+| 1 / 2, K e V no treino | Escolher encontro, kit e variante da Sobrecarga |
+| R durante o treino | Recomeçar a tentativa com a mesma configuração |
 | V no menu | Escolher a variante da Sobrecarga |
 | C no menu | Consultar contratos da campanha |
 | W, A, S, D | Mover |
@@ -127,6 +137,7 @@ overshoot/stages.py    Subnível 03 e Arena 07
 overshoot/sentinel.py  Ataques e comportamento da Sentinela
 overshoot/contracts.py Desafios e bônus da campanha
 overshoot/records.py   Recorde e contratos salvos no Mac
+overshoot/training.py  Kits e recordes do Treino de Encontros
 overshoot/checkpoints.py  Formato e leitura do progresso da campanha
 overshoot/art.py       Texturas, sprites, armas e fontes
 overshoot/audio.py     Efeitos sonoros sintetizados
@@ -148,7 +159,8 @@ Para iniciar sem som ou gerar um quadro de diagnóstico:
 .venv/bin/python main.py --scene play --screenshot /tmp/overshoot.png
 ```
 
-No macOS, `incursion.json`, `contracts.json` e `campaign.json` em
-`~/Library/Application Support/Overshoot/` guardam o recorde da Incursão,
-os contratos concluídos e o checkpoint da campanha, respectivamente.
+No macOS, os arquivos em `~/Library/Application Support/Overshoot/` guardam
+o recorde da Incursão (`incursion.json`), os contratos (`contracts.json`),
+o checkpoint da campanha (`campaign.json`) e os recordes de treino
+(`training.json`).
 A campanha mantém o inventário ao avançar de fase durante a partida.
