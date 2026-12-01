@@ -13,6 +13,8 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 
 import pygame
 
+from overshoot.config import (DASH_RECHARGE, FAST_DASH_RECHARGE, OVERLOAD_PER_HIT,
+                              UPGRADED_OVERLOAD_PER_HIT)
 from overshoot.game import Game, MENU_ARENA
 from overshoot.records import load_record, save_record
 from overshoot.stages import ArenaLevel, WarehouseArena, wave_roster
@@ -106,6 +108,34 @@ class WarehouseTests(unittest.TestCase):
                         self.assertEqual((west.kind, east.kind), ("flanker", "flanker"))
                         self.assertLess(west.x, game.level.spawn[0])
                         self.assertGreater(east.x, game.level.spawn[0])
+
+    def test_dash_and_capacitor_apply_for_one_run(self):
+        game = self.game
+        game.start("arena", arena=1)
+        game.level.enemies.clear()
+        game.update(0)
+        game.choose(2)
+        self.assertEqual(game.choice, "upgrade")
+        game.render()
+        self.press(pygame.K_ESCAPE)
+        self.assertEqual((game.choice, game.wave), ("reward", 1))
+        game.choose(2)
+        game.choose(game.available_arena_upgrades().index("dash"))
+        game.dash()
+        self.assertEqual(game.dash_cooldown, FAST_DASH_RECHARGE)
+        self.assertNotIn("dash", game.available_arena_upgrades())
+
+        game.level.enemies.clear()
+        game.update(0)
+        game.choose(2)
+        game.choose(game.available_arena_upgrades().index("capacitor"))
+        game.finish_shot(True, charge=True)
+        self.assertEqual(game.overload_charge, UPGRADED_OVERLOAD_PER_HIT)
+        self.assertNotIn("capacitor", game.available_arena_upgrades())
+
+        game.start("arena")
+        self.assertEqual((game.dash_recharge, game.overload_per_hit),
+                         (DASH_RECHARGE, OVERLOAD_PER_HIT))
 
 
 if __name__ == "__main__":

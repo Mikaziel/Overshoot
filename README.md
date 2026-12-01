@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.1 — Ondas variadas**
+**Versão 0.8.2 — Melhorias da Incursão**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -31,6 +31,9 @@ Um FPS retrô pixelado em Python e Pygame.
   A onda 3 de cada bloco de cinco acende a luz de emergência e muda a
   composição dos inimigos. A onda 4 traz Flanqueadores e entradas pelos
   dois lados. O aviso aparece na tela de recompensa antes da próxima onda.
+  Em **Melhoria**, escolha um mod ou um bônus para a partida. **Dash rápido**
+  reduz a recarga de 1,6 para 1,15 s. O **Capacitor** aumenta de 17 para 25
+  a carga por acerto. Cada bônus pode ser escolhido uma vez por incursão.
 - **Contratos** — abra o painel com **C** no menu para ver três desafios da
   campanha. Eles valem pontos e o jogo guarda os que você já completou.
 

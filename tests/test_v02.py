@@ -146,11 +146,14 @@ class V02Tests(unittest.TestCase):
                     self.assertEqual(g.health, 79)
                 elif wave == 2:
                     g.choose(2)
+                    self.assertEqual(g.choice, "upgrade")
+                    g.choose(0)
                     self.assertEqual(g.choice, "mod")
                     g.choose(0)
                     self.assertEqual(g.mod, "ricochet")
                 elif wave == 3:
                     g.choose(2)
+                    g.choose(0)
                     self.assertEqual(g.overload_charge, OVERLOAD_MAX)
                 else:
                     before = g.shells

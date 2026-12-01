@@ -13,9 +13,10 @@ from .audio import Audio
 from .cargo import CargoLevel, RailLevel, YardLevel
 from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
                           load_checkpoint, write_checkpoint)
-from .config import (CYAN, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
+from .config import (CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
+                     FAST_DASH_RECHARGE, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
                      MOD_NAMES, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
-                     OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS,
+                     OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS, UPGRADED_OVERLOAD_PER_HIT,
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
                      RAM_GAUNTLET, RED, SENTINEL_REWARDS, SHOTGUN,
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
@@ -42,10 +43,17 @@ CHOICES = {
                      ("NOVA CAMPANHA", "Substitua o checkpoint e comece no Setor 07.")),
     "endless": (("EXTRAIR", "Encerre a incursão e guarde o resultado."),
                 ("CONTINUAR", "Escolha um suprimento e encare outra onda.")),
-    "reward": (("PRIMEIROS SOCORROS", "Recupere até 35 pontos de vida."),
-               ("CARTUCHOS", "Receba até 10 cartuchos para a escopeta."),
-               ("MELHORIA", "Instale um mod ou recarregue a Sobrecarga.")),
 }
+ARENA_REWARDS = {
+    "health": ("PRIMEIROS SOCORROS", "Recupere até 35 pontos de vida."),
+    "shells": ("CARTUCHOS", "Receba até 10 cartuchos para a escopeta."),
+    "upgrade": ("MELHORIA", "Escolha um bônus para a incursão."),
+    "armament": ("MOD DE ARMA", "Instale um mod para esta incursão."),
+    "charge": ("RECARGA", "Encha a barra de Sobrecarga."),
+    "dash": ("DASH RAPIDO", "Recarga reduzida de 1,6 para 1,15 s."),
+    "capacitor": ("CAPACITOR", "Cada acerto carrega 25 da Sobrecarga."),
+}
+ARENA_SUPPLIES = ("health", "shells", "upgrade")
 MENU_CAMPAIGN = pygame.Rect(23, 151, 138, 38)
 MENU_ARENA = pygame.Rect(171, 151, 138, 38)
 MENU_TRAINING = pygame.Rect(319, 151, 138, 38)
@@ -162,6 +170,7 @@ class Game:
         self.elapsed = 0.0
         self.cooldown = 0.0
         self.overload_charge = 0
+        self.overload_per_hit = OVERLOAD_PER_HIT
         self.overload_variant = self.loadout
         self.overheat = 0.0
         self.pulse_time = 0.0
@@ -176,6 +185,7 @@ class Game:
         self.damage_flash = 0.0
         self.pickup_flash = 0.0
         self.dash_cooldown = 0.0
+        self.dash_recharge = DASH_RECHARGE
         self.dash_time = 0.0
         self.dash_direction = (0.0, 0.0)
         self.walk_phase = 0.0
@@ -535,8 +545,44 @@ class Game:
         self.state = "play"
         self.capture_mouse(True)
 
+    def available_arena_upgrades(self):
+        upgrades = ["charge" if self.mod else "armament"]
+        if self.dash_recharge == DASH_RECHARGE:
+            upgrades.append("dash")
+        if self.overload_per_hit == OVERLOAD_PER_HIT:
+            upgrades.append("capacitor")
+        return tuple(upgrades)
+
+    def choice_options(self):
+        if self.choice == "reward":
+            return tuple(ARENA_REWARDS[key] for key in ARENA_SUPPLIES)
+        if self.choice == "upgrade":
+            return tuple(ARENA_REWARDS[key] for key in self.available_arena_upgrades())
+        return CHOICES[self.choice]
+
+    def apply_arena_reward(self, reward):
+        if reward == "upgrade":
+            self.open_choice("upgrade")
+            return
+        if reward == "armament":
+            self.open_choice("mod")
+            return
+        if reward == "health":
+            self.health = min(100, self.health + 35)
+        elif reward == "shells":
+            self.shells = min(60, self.shells + 10)
+        elif reward == "dash":
+            self.dash_recharge = FAST_DASH_RECHARGE
+            self.dash_cooldown = min(self.dash_cooldown, self.dash_recharge)
+        elif reward == "capacitor":
+            self.overload_per_hit = UPGRADED_OVERLOAD_PER_HIT
+        elif reward == "charge":
+            self.overload_charge = OVERLOAD_MAX
+            self.overheat = 0
+        self.start_wave()
+
     def choose(self, index):
-        if self.state != "choice" or not 0 <= index < len(CHOICES[self.choice]):
+        if self.state != "choice" or not 0 <= index < len(self.choice_options()):
             return
         if self.choice == "arena_map":
             self.start("arena", arena=index)
@@ -573,18 +619,10 @@ class Game:
                 self.start_wave()
             else:
                 self.resume_play()
-        elif index == 0:
-            self.health = min(100, self.health + 35)
-            self.start_wave()
-        elif index == 1:
-            self.shells = min(60, self.shells + 10)
-            self.start_wave()
-        elif self.mod is None:
-            self.open_choice("mod")
-        else:
-            self.overload_charge = OVERLOAD_MAX
-            self.overheat = 0
-            self.start_wave()
+        elif self.choice == "reward":
+            self.apply_arena_reward(ARENA_SUPPLIES[index])
+        elif self.choice == "upgrade":
+            self.apply_arena_reward(self.available_arena_upgrades()[index])
 
     @staticmethod
     def choice_rect(index):
@@ -644,6 +682,10 @@ class Game:
                         if self.choice in ("loadout", "new_campaign", "arena_map"):
                             self.choice = None
                             self.state = "menu"
+                        elif self.choice == "upgrade":
+                            self.open_choice("reward")
+                        elif self.choice == "mod" and self.mode == "arena":
+                            self.open_choice("upgrade")
                         elif self.mode != "arena":
                             self.resume_play()
                     elif self.state in ("win", "dead"):
@@ -731,7 +773,7 @@ class Game:
                             self.back_to_menu()
                     elif self.state == "choice":
                         cursor = self.virtual_mouse()
-                        for index in range(len(CHOICES[self.choice])):
+                        for index in range(len(self.choice_options())):
                             if self.choice_rect(index).collidepoint(cursor):
                                 self.choose(index)
                                 break
@@ -777,7 +819,7 @@ class Game:
         self.dash_direction = self.movement_direction()
         if self.dash_direction == (0.0, 0.0):
             self.dash_direction = (math.cos(self.angle), math.sin(self.angle))
-        self.dash_time, self.dash_cooldown = .15, 1.6
+        self.dash_time, self.dash_cooldown = .15, self.dash_recharge
         self.audio.play("dash", .24)
 
     def actors(self):
@@ -984,7 +1026,7 @@ class Game:
             self.shots_hit += 1
             self.hitmarker = .16
             if charge and self.overload_charge < OVERLOAD_MAX:
-                self.overload_charge = min(OVERLOAD_MAX, self.overload_charge + OVERLOAD_PER_HIT)
+                self.overload_charge = min(OVERLOAD_MAX, self.overload_charge + self.overload_per_hit)
                 if self.overload_charge == OVERLOAD_MAX:
                     self.audio.play("ready", .4)
                     self.notify("SOBRECARGA PRONTA. Pressione [Q].", 3)
@@ -1760,7 +1802,7 @@ class Game:
         text(self.screen, "DASH", (140, 240), 8, MUTED)
         d.rect(self.screen, (33, 45, 49), (140, 253, 59, 5))
         d.rect(self.screen, CYAN if self.dash_cooldown == 0 else (87, 106, 108),
-               (140, 253, int(59 * (1 - self.dash_cooldown / 1.6)), 5))
+               (140, 253, int(59 * (1 - self.dash_cooldown / self.dash_recharge)), 5))
         text(self.screen, "[ESPACO]", (140, 261), 7, MUTED)
         pulse_ready = self.overload_charge == OVERLOAD_MAX
         pulse_color = ORANGE if self.overheat else (PULSE if pulse_ready else (76, 143, 143))
@@ -2131,6 +2173,7 @@ class Game:
             "mod": "ESCOLHA UM MOD",
             "power": "REDIRECIONE A ENERGIA",
             "reward": f"ONDA {self.waves_cleared} CONCLUIDA",
+            "upgrade": "ESCOLHA UMA MELHORIA",
             "endless": f"ONDA {self.waves_cleared} CONCLUIDA",
             "loadout": "SELECIONE A SOBRECARGA",
             "new_campaign": "INICIAR NOVA CAMPANHA",
@@ -2151,7 +2194,7 @@ class Game:
             text(self.screen, "VOCE JA TEM UM CHECKPOINT SALVO", (WIDTH // 2, 75), 9, ORANGE, "center")
         accent = VIOLET if self.choice == "mod" else CYAN
         cursor = self.virtual_mouse()
-        for index, (label, detail) in enumerate(CHOICES[self.choice]):
+        for index, (label, detail) in enumerate(self.choice_options()):
             rect = self.choice_rect(index)
             d.rect(self.screen, (31, 48, 57) if rect.collidepoint(cursor) else (18, 30, 39), rect)
             d.rect(self.screen, accent, (rect.x, rect.y, 2, rect.h))
@@ -2160,16 +2203,16 @@ class Game:
                 waves, points = self.arena_records[index]
                 record = f"{waves} ONDAS | {points} PTS" if waves or points else "SEM RECORDE"
                 text(self.screen, record, (rect.right - 13, rect.y + 7), 8, MUTED, "right")
-            if self.choice == "reward" and index == 2:
-                detail = "Encha a barra de Sobrecarga." if self.mod else "Escolha um mod para esta incursão."
             text(self.screen, detail, (rect.x + 13, rect.y + 21), 8, PAPER)
-        if self.choice in ("endless", "reward"):
+        if self.choice in ("endless", "reward", "upgrade"):
             next_extraction = (self.waves_cleared // EXTRACTION_INTERVAL + 1) * EXTRACTION_INTERVAL
             text(self.screen, f"PROXIMA EXTRACAO NA ONDA {next_extraction}",
                  (WIDTH // 2, 231), 9, MUTED, "center")
             alert = WAVE_ALERTS.get(wave_condition(self.waves_cleared + 1))
             if alert:
                 text(self.screen, f"PROXIMA ONDA | {alert}", (WIDTH // 2, 247), 9, ORANGE, "center")
+            if self.choice == "upgrade":
+                text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 262), 7, MUTED, "center")
         elif self.mode != "arena":
             text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 231), 9, MUTED, "center")
 
