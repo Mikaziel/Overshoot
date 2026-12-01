@@ -1,0 +1,166 @@
+"""Exercita o baú, as duas armas da Sentinela e o inventário da campanha."""
+
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+os.environ["SDL_AUDIODRIVER"] = "dummy"
+os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
+
+import pygame
+
+from overshoot.checkpoints import load_checkpoint
+from overshoot.config import (OVERLOAD_PER_HIT, PISTOL, PULSE, PULSE_RIFLE, RAM_GAUNTLET,
+                              SENTINEL_REWARDS, SHOTGUN, STARTER_WEAPONS, WEAPONS)
+from overshoot.game import Game
+from overshoot.world import Enemy
+
+
+class SentinelRewardTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.score_path = Path(folder.name) / "incursion.json"
+        self.game = Game(headless=True, mute=True, seed=42, score_path=self.score_path)
+        self.addCleanup(lambda: self.game.close())
+
+    def press(self, key):
+        pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
+        self.game.events()
+
+    def defeat_sentinel(self, reward):
+        game = self.game
+        game.start(stage=1)
+        game.level.set_power("lights", [])
+        game.level.enemies.clear()
+        game.level.open_gate()
+        game.px, game.py, game.angle = game.level.arena_entry
+        self.assertIsNone(game.reward_chest_position)
+        game.update(1 / 60)
+        sentinel = game.level.sentinel
+        sentinel.pattern = "exposed"
+        with patch.object(game.rng, "choice", return_value=reward) as roll:
+            game.damage_enemy(sentinel, 1000, PULSE, 0)
+            game.finish_shot(False)
+        roll.assert_called_once_with(SENTINEL_REWARDS)
+
+    def test_both_rewards_can_be_collected_and_equipped_in_either_slot(self):
+        game = self.game
+        for reward, slot in ((PULSE_RIFLE, 0), (RAM_GAUNTLET, 1)):
+            with self.subTest(reward=reward):
+                self.defeat_sentinel(reward)
+                self.assertEqual(game.owned_weapons, STARTER_WEAPONS)
+                game.back_to_menu()
+                with patch.object(game.rng, "choice") as roll:
+                    game.confirm_menu()
+                roll.assert_not_called()
+                self.assertEqual(game.sentinel_reward, reward)
+
+                game.px, game.py = game.level.reward_chest
+                self.press(pygame.K_e)
+                self.assertEqual((game.state, game.inventory_selection), ("inventory", reward))
+                self.assertIn(reward, game.owned_weapons)
+                self.assertIsNone(game.reward_chest_position)
+                self.press(pygame.K_1 + slot)
+                self.assertEqual(game.active_weapon, reward)
+                self.assertIn(STARTER_WEAPONS[slot], game.owned_weapons)
+                game.render()
+                self.press(pygame.K_ESCAPE)
+                game.render()
+                self.assertEqual(game.interaction()[0], None)
+                game.px, game.py = game.level.shutdown_console
+                game.interact()
+                game.px, game.py = game.level.exit
+                game.update(0)
+                self.assertEqual((game.state, game.checkpoint.point), ("win", "cargo"))
+
+                game.back_to_menu()
+                game.confirm_menu()
+                self.assertEqual((game.stage, game.active_weapon), (2, reward))
+                saved = load_checkpoint(game.campaign_path)
+                self.assertEqual(saved.weapon_slots, tuple(game.weapon_slots))
+                self.assertTrue(saved.reward_claimed)
+                self.press(pygame.K_i)
+                self.press(pygame.K_DOWN)
+                if slot == 1:
+                    self.press(pygame.K_DOWN)
+                self.press(pygame.K_1 + slot)
+                self.assertEqual(game.active_weapon, STARTER_WEAPONS[slot])
+                self.assertEqual(load_checkpoint(game.campaign_path).weapon_slots, STARTER_WEAPONS)
+                self.assertIn(reward, game.owned_weapons)
+
+    def test_checkpoint_before_update_can_still_claim_the_reward(self):
+        game = self.game
+        self.defeat_sentinel(PULSE_RIFLE)
+        data = json.loads(game.campaign_path.read_text(encoding="utf-8"))
+        for key in ("weapon_slots", "sentinel_reward", "reward_claimed"):
+            del data[key]
+        game.campaign_path.write_text(json.dumps(data), encoding="utf-8")
+
+        game.close()
+        self.game = game = Game(headless=True, mute=True, seed=42, score_path=self.score_path)
+        self.assertEqual(game.checkpoint.weapon_slots, STARTER_WEAPONS)
+        with patch.object(game.rng, "choice", return_value=RAM_GAUNTLET) as roll:
+            game.confirm_menu()
+        roll.assert_called_once_with(SENTINEL_REWARDS)
+        self.assertEqual(game.reward_chest_position, game.level.reward_chest)
+        self.assertEqual(load_checkpoint(game.campaign_path).sentinel_reward, RAM_GAUNTLET)
+
+    def start_with_weapon(self, reward):
+        game = self.game
+        game.start()
+        game.sentinel_reward = reward
+        game.reward_claimed = True
+        game.weapon_slots = [reward, SHOTGUN]
+        game.px, game.py, game.angle = 5.5, 20.5, 0
+        game.level.carve(4, 18, 11, 22)
+        return game
+
+    def test_rifle_fires_three_timed_pulses_and_charges_once(self):
+        game = self.start_with_weapon(PULSE_RIFLE)
+        enemy = Enemy("brute", 7.5, 20.5, hp=150)
+        game.level.enemies = [enemy]
+        game.shoot()
+        self.assertEqual((game.shots_fired, game.burst_remaining), (1, 2))
+        game.update_burst(.08)
+        self.assertEqual(game.shots_fired, 1)
+        game.update_burst(.12)
+        self.assertEqual((game.shots_fired, game.shots_hit, game.burst_remaining), (3, 3, 0))
+        self.assertEqual(enemy.hp, 150 - 3 * WEAPONS[PULSE_RIFLE]["damage"])
+        self.assertEqual(game.overload_charge, OVERLOAD_PER_HIT)
+        self.assertEqual(game.shells, 12)
+
+        game.cooldown = 0
+        game.shoot()
+        game.switch_weapon(1)
+        game.update_burst(.2)
+        self.assertEqual(game.shots_fired, 4)
+
+    def test_gauntlet_stops_at_first_contact_and_at_walls(self):
+        game = self.start_with_weapon(RAM_GAUNTLET)
+        near, far = Enemy("runner", 7.25, 20.5), Enemy("brute", 8.35, 20.5)
+        game.level.enemies = [near, far]
+        game.shoot()
+        game.update(.25)
+        self.assertGreater(game.px, 6.5)
+        self.assertLess(game.px, 7.25)
+        self.assertEqual((game.kills, game.shots_fired, game.shots_hit), (1, 1, 1))
+        self.assertEqual((game.level.enemies, far.hp), ([far], 190))
+        self.assertEqual(game.lunge_time, 0)
+
+        game = self.start_with_weapon(RAM_GAUNTLET)
+        game.level.grid[20][7] = "1"
+        enemy = Enemy("runner", 8, 20.5)
+        game.level.enemies = [enemy]
+        game.shoot()
+        game.update(.5)
+        self.assertLessEqual(game.px, 6.8)
+        self.assertEqual((enemy.hp, game.shots_hit, game.lunge_time), (48, 0, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

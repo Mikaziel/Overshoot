@@ -4,7 +4,7 @@ import random
 
 import pygame
 
-from .config import CYAN, HEIGHT, INK, ORANGE, PAPER, PULSE, VIOLET, WIDTH
+from .config import CYAN, HEIGHT, INK, ORANGE, PAPER, PISTOL, PULSE, PULSE_RIFLE, SHOTGUN, VIOLET, WEAPONS, WIDTH
 
 
 def surface(size):
@@ -38,7 +38,8 @@ class Art:
         pygame.draw.lines(self.web_warning, VIOLET, True, ((16, 0), (31, 9), (16, 18), (0, 9)), 2)
         pygame.draw.line(self.web_warning, PAPER, (16, 4), (16, 10), 2)
         pygame.draw.rect(self.web_warning, PAPER, (16, 13, 2, 2))
-        self.weapons = [self.weapon(0), self.weapon(1)]
+        self.weapons = [self.weapon(index) for index in range(len(WEAPONS))]
+        self.reward_chest = self.chest()
         self.background = pygame.Surface((WIDTH, HEIGHT))
         for y in range(HEIGHT):
             if y < HEIGHT * .45:
@@ -373,6 +374,21 @@ class Art:
                 draw.line(image, (255, 203, 147), (13, y), (19, y))
         return image
 
+    @staticmethod
+    def chest():
+        image = surface((40, 28))
+        d = pygame.draw
+        d.polygon(image, (15, 21, 28), ((0, 9), (7, 2), (34, 2), (39, 9), (39, 26), (0, 26)))
+        d.polygon(image, (127, 141, 153), ((3, 9), (8, 4), (33, 4), (36, 9)))
+        d.rect(image, (63, 75, 91), (2, 10, 36, 14))
+        d.line(image, VIOLET, (3, 11), (36, 11), 2)
+        for x in (6, 30):
+            d.rect(image, (35, 45, 57), (x, 9, 4, 15))
+        d.rect(image, (26, 31, 46), (15, 10, 10, 10))
+        d.rect(image, PULSE, (18, 12, 4, 6))
+        d.rect(image, PAPER, (19, 13, 2, 3))
+        return image
+
     def weapon(self, index):
         image = surface((144, 110))
         d = pygame.draw
@@ -382,7 +398,7 @@ class Art:
         d.polygon(image, (129, 101, 75), ((81, 69), (91, 70), (101, 91), (84, 86)))
         d.polygon(image, (33, 48, 51), ((88, 89), (113, 86), (136, 110), (86, 110)))
         d.line(image, (90, 117, 111), (90, 91), (113, 89), 2)
-        if index == 0:
+        if index == PISTOL:
             d.polygon(image, (12, 18, 24), ((54, 24), (75, 18), (100, 65), (85, 93), (62, 77)))
             d.polygon(image, (75, 91, 94), ((57, 25), (73, 22), (94, 63), (78, 74), (62, 60)))
             d.polygon(image, (132, 147, 140), ((57, 25), (72, 22), (78, 33), (62, 38)))
@@ -393,7 +409,7 @@ class Art:
             for y in (48, 52, 56):
                 d.line(image, (13, 24, 31), (76, y), (84, y - 3), 2)
             d.polygon(image, (27, 36, 39), ((79, 70), (91, 67), (96, 82), (88, 91), (79, 83)))
-        else:
+        elif index == SHOTGUN:
             d.polygon(image, (13, 19, 24), ((54, 14), (77, 10), (111, 75), (94, 100), (64, 75)))
             d.polygon(image, (91, 104, 105), ((57, 15), (75, 13), (102, 65), (80, 75), (64, 47)))
             d.polygon(image, (146, 155, 145), ((58, 15), (74, 13), (81, 28), (65, 33)))
@@ -405,6 +421,35 @@ class Art:
                 d.line(image, (48, 35, 30), (73 + offset * 3, 50 + offset * 4),
                        (87 + offset * 3, 45 + offset * 4), 2)
             d.polygon(image, (35, 44, 46), ((83, 78), (102, 70), (109, 87), (96, 100)))
+        elif index == PULSE_RIFLE:
+            d.polygon(image, (13, 21, 30), ((55, 10), (76, 4), (97, 46), (111, 68),
+                                           (105, 88), (81, 97), (62, 76), (60, 40)))
+            d.polygon(image, (69, 87, 103), ((58, 14), (74, 9), (93, 47), (102, 66),
+                                            (98, 83), (81, 89), (66, 74), (65, 39)))
+            d.polygon(image, (151, 174, 177), ((59, 14), (73, 10), (81, 27), (64, 33)))
+            d.polygon(image, (33, 45, 59), ((64, 32), (80, 27), (92, 50), (74, 56)))
+            d.line(image, CYAN, (67, 30), (77, 52), 2)
+            d.line(image, PULSE, (73, 28), (84, 51), 2)
+            d.rect(image, (21, 33, 43), (63, 12, 10, 8))
+            d.rect(image, CYAN, (66, 13, 4, 3))
+            d.polygon(image, (38, 46, 59), ((72, 57), (93, 51), (101, 69), (84, 79)))
+            for x, y in ((80, 59), (84, 63), (88, 67)):
+                d.rect(image, VIOLET, (x, y, 6, 2))
+        else:
+            d.polygon(image, (14, 22, 30), ((38, 37), (48, 18), (80, 15), (100, 35),
+                                           (110, 67), (98, 90), (70, 95), (47, 75)))
+            d.polygon(image, (81, 97, 114), ((42, 39), (51, 22), (78, 19), (95, 37),
+                                            (106, 66), (95, 84), (72, 90), (52, 73)))
+            d.polygon(image, (165, 177, 175), ((44, 39), (52, 24), (77, 21),
+                                              (89, 33), (80, 47), (53, 48)))
+            for x, y in ((48, 28), (58, 26), (68, 24), (78, 27)):
+                d.rect(image, (35, 48, 60), (x, y, 7, 12))
+                d.rect(image, VIOLET, (x + 1, y + 2, 5, 4))
+            d.polygon(image, (39, 51, 66), ((53, 50), (79, 48), (96, 56), (102, 67),
+                                            (92, 81), (73, 87), (56, 72)))
+            d.circle(image, (69, 119, 124), (74, 63), 12)
+            d.circle(image, PULSE, (74, 63), 8)
+            d.circle(image, PAPER, (74, 63), 3)
         return image
 
     def logo(self, target, x, y, scale=6):

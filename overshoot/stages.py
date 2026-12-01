@@ -12,6 +12,7 @@ class ReactorLevel(GridLevel):
     spawn = (14.5, 20.5, -math.pi / 2)
     exit = (10.75, 20.5)
     shutdown_console = (24.5, 22.38)
+    reward_chest = (26.25, 21.5)
     escape_doors = ((9, (20, 19)), (15, (20, 17)))
     escape_spawns = (("runner", 26.8, 21.6), ("runner", 24.6, 19.1),
                      ("runner", 22.2, 16.4), ("spitter", 15.5, 18.4))
@@ -119,7 +120,7 @@ class ReactorLevel(GridLevel):
     def protected_cells(self):
         return (super().protected_cells() | set(self.lift)
                 | {cell for _, cell in self.escape_doors}
-                | {tuple(map(math.floor, self.shutdown_console))})
+                | {tuple(map(math.floor, point)) for point in (self.shutdown_console, self.reward_chest)})
 
 
 WAVES = (

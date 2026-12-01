@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.7.1 — Seleção de Fases**
+**Versão 0.7.2 — Arsenal da Sentinela**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -10,8 +10,8 @@ Um FPS retrô pixelado em Python e Pygame.
   iluminar a rota externa ou ligar o elevador para abrir o atalho central
   sob luz de emergência. Dá para voltar ao terminal e mudar o circuito.
   Use o cartão depois de limpar o subnível, entre na arena e derrote a
-  Sentinela para liberar o terminal atrás dela. Desligue o reator e você terá
-  **30 segundos** para extrair perto do ponto inicial. Os atalhos ficam no
+  Sentinela para liberar o terminal e o baú ao lado do reator. Desligue o
+  reator e você terá **30 segundos** para extrair perto do ponto inicial. Os atalhos ficam no
   mapa e fecham aos poucos. A rota principal continua acessível. Dá para
   escapar com inimigos ainda vivos. Continue até a Estação de Carga, a
   terceira fase. Limpe cada setor, mire no vagão e pressione **E** para
@@ -33,6 +33,14 @@ Clique em uma fase, aperte **1–4** ou use as setas e **Enter**. Cada mapa
 abre desde o início com equipamento básico e funciona como partida avulsa,
 com progresso separado da campanha. Ao concluir, escolha **Voltar às fases**.
 Durante a pausa, o mesmo botão volta à lista.
+
+Depois de derrotar a **Sentinela** na campanha ou no Subnível 03 avulso,
+abra seu baú com **E**. Ele contém uma única arma, com **50% de chance**
+para a Carabina Sentinela e **50%** para a Manopla de Investida.
+O baú abre o inventário com a recompensa selecionada. Use **1** ou **2**
+para equipá-la no slot correspondente. Depois, **I** reabre o inventário
+para recuperar uma arma guardada ou reorganizar os slots. Na campanha,
+o sorteio, a coleta e os slots escolhidos ficam registrados no checkpoint.
 
 O **Treino de Encontros** abre direto pelo menu com **T**. Escolha **Sentinela**
 para lutar na arena ou **Evacuação** para começar com os 30 segundos da fuga.
@@ -98,11 +106,14 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | Mouse | Mirar na horizontal |
 | Setas esquerda / direita | Mirar sem mouse |
 | Clique esquerdo, mantido ou individual | Atirar |
-| 1 / 2 ou roda do mouse | Pistola / escopeta |
+| 1 / 2 ou roda do mouse | Alternar entre os dois slots de armas |
+| I durante a partida | Abrir ou fechar o inventário |
+| Setas ou clique no inventário | Selecionar uma arma |
+| 1 / 2 no inventário | Equipar a arma selecionada no slot correspondente |
 | Shift | Correr |
 | Espaço | Dash na direção do movimento; recarga de 1,6 s |
 | Q | Ativar a Sobrecarga quando a barra estiver cheia |
-| E | Interagir com portas, estações, terminais, vagão e saída |
+| E | Interagir com portas, estações, terminais, baú, vagão e saída |
 | 1 / 2 / 3 ou clique nas telas de escolha | Selecionar Sobrecarga, mod, circuito ou recompensa |
 | Tab, mantido | Consultar mapa; o combate continua |
 | Esc | Pausar ou continuar. Na tela de resultado, voltar ao menu |
@@ -120,6 +131,10 @@ Trocar de aplicativo pausa a partida e libera o cursor.
   para eliminar um corredor.
 - **Escopeta:** sete fragmentos por disparo, recuo mais forte e pequeno impacto
   nas criaturas próximas. Caixas dão seis cartuchos.
+- **Carabina Sentinela** — dispara três pulsos em sequência e recarrega a
+  energia entre rajadas. A Sobrecarga recebe carga uma vez por rajada que acerta.
+- **Manopla de Investida** — avança na direção da mira e acerta a primeira
+  criatura no caminho. Uma parede interrompe a investida.
 - **Sobrecarga:** cada disparo que acerta uma criatura enche parte da barra.
   Com a barra cheia, use **Q** para ativar a variante escolhida. As armas
   esfriam por 1,15 s e o dash continua disponível.

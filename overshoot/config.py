@@ -27,11 +27,20 @@ ESCAPE_SECONDS = 30.0
 MOD_NAMES = {"ricochet": "RICOCHETE", "impact": "IMPACTO"}
 
 
+PISTOL, SHOTGUN, PULSE_RIFLE, RAM_GAUNTLET = range(4)
+STARTER_WEAPONS = (PISTOL, SHOTGUN)
+SENTINEL_REWARDS = (PULSE_RIFLE, RAM_GAUNTLET)
+
 WEAPONS = (
     {"name": "PISTOLA", "interval": 0.28, "damage": 24, "pellets": 1,
-     "spread": 0.008, "range": 19.0},
+     "spread": 0.008, "range": 19.0, "detail": "Tiro preciso. Municao infinita."},
     {"name": "ESCOPETA", "interval": 0.85, "damage": 16, "pellets": 7,
-     "spread": 0.095, "range": 12.0},
+     "spread": 0.095, "range": 12.0, "detail": "Sete fragmentos por disparo. Usa cartuchos."},
+    {"name": "CARABINA SENTINELA", "interval": .64, "damage": 21, "pellets": 1,
+     "spread": .02, "range": 16.0, "burst": 3, "spacing": .09,
+     "detail": "Rajada de tres pulsos com recarga de energia."},
+    {"name": "MANOPLA DE INVESTIDA", "interval": 1.05, "damage": 100, "duration": .21, "speed": 11,
+     "detail": "Avanco curto. Causa dano no primeiro contato."},
 )
 
 ENEMIES = {

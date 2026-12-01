@@ -1,5 +1,6 @@
 """Jogo, renderização por raycasting e interface do piloto Overshoot."""
 
+from dataclasses import replace
 import math
 import random
 from pathlib import Path
@@ -15,7 +16,9 @@ from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
 from .config import (CYAN, ENEMIES, ESCAPE_SECONDS, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
                      MOD_NAMES, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS,
-                     PLAYER_SPEED, PROJECTION, PULSE, RED, VIOLET, WEAPONS, WIDTH)
+                     PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
+                     RAM_GAUNTLET, RED, SENTINEL_REWARDS, SHOTGUN,
+                     STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
 from .contracts import CONTRACTS, ESCAPE_CONTRACT_TIME
 from .records import load_contracts, load_record, record_path, save_contracts, save_record
 from .stages import ArenaLevel, ReactorLevel, WAVES
@@ -69,6 +72,9 @@ STAGE_ROWS = tuple(pygame.Rect(44, 53 + stage * 39, 392, 34) for stage in range(
 STAGE_KEYS = tuple(pygame.K_1 + stage for stage in range(len(CAMPAIGN_LEVELS)))
 STAGE_BACK_BUTTON = pygame.Rect(44, 219, 152, 28)
 STAGE_START_BUTTON = pygame.Rect(244, 219, 192, 28)
+INVENTORY_ROWS = tuple(pygame.Rect(44, 59 + row * 41, 392, 35) for row in range(3))
+INVENTORY_SLOTS = (pygame.Rect(44, 193, 190, 32), pygame.Rect(246, 193, 190, 32))
+INVENTORY_BACK = pygame.Rect(156, 233, 168, 24)
 
 
 class Game:
@@ -122,6 +128,15 @@ class Game:
         self.health = 100
         self.shells = 12
         self.weapon = 0
+        self.weapon_slots = list(STARTER_WEAPONS)
+        self.inventory_selection = PISTOL
+        self.sentinel_reward = None
+        self.reward_claimed = False
+        self.burst_remaining = 0
+        self.burst_timer = 0.0
+        self.burst_charged = False
+        self.lunge_time = 0.0
+        self.lunge_direction = (0.0, 0.0)
         self.has_key = False
         self.kills = 0
         self.score = 0
@@ -193,6 +208,55 @@ class Game:
         self.fire_held = False
         self.map_held = False
         self.state = state
+
+    @property
+    def active_weapon(self):
+        return self.weapon_slots[self.weapon]
+
+    @property
+    def owned_weapons(self):
+        if self.reward_claimed:
+            return (*STARTER_WEAPONS, self.sentinel_reward)
+        return STARTER_WEAPONS
+
+    def open_inventory(self, selected=None):
+        self.inventory_selection = self.active_weapon if selected is None else selected
+        self.open_submenu("inventory")
+
+    def equip_inventory_weapon(self, slot):
+        selected = self.inventory_selection
+        other = 1 - slot
+        if self.weapon_slots[other] == selected:
+            self.weapon_slots[other] = self.weapon_slots[slot]
+        self.weapon_slots[slot] = selected
+        self.switch_weapon(slot)
+        self.burst_remaining = 0
+        self.lunge_time = 0
+        self.muzzle = 0
+        self.save_equipment()
+
+    def inventory_key(self, key):
+        if key in CHOICE_KEYS[:2]:
+            self.equip_inventory_weapon(CHOICE_KEYS.index(key))
+        elif key in (pygame.K_UP, pygame.K_DOWN):
+            owned = self.owned_weapons
+            index = owned.index(self.inventory_selection)
+            step = 1 if key == pygame.K_DOWN else -1
+            self.inventory_selection = owned[(index + step) % len(owned)]
+        elif key == pygame.K_i:
+            self.resume_play()
+
+    def inventory_click(self, cursor):
+        for weapon, rect in zip(self.owned_weapons, INVENTORY_ROWS):
+            if rect.collidepoint(cursor):
+                self.inventory_selection = weapon
+                return
+        for slot, rect in enumerate(INVENTORY_SLOTS):
+            if rect.collidepoint(cursor):
+                self.equip_inventory_weapon(slot)
+                return
+        if INVENTORY_BACK.collidepoint(cursor):
+            self.resume_play()
 
     def play_selected_stage(self, stage):
         self.selected_stage = stage
@@ -329,6 +393,9 @@ class Game:
             health=max(self.health, 45 if at_start else 1),
             shells=max(self.shells, 8) if at_start else self.shells,
             weapon=self.weapon,
+            weapon_slots=tuple(self.weapon_slots),
+            sentinel_reward=self.sentinel_reward,
+            reward_claimed=self.reward_claimed,
             charge=self.overload_charge,
             variant=self.overload_variant,
             mod=self.mod,
@@ -351,6 +418,9 @@ class Game:
         saved = self.checkpoint
         self.start(stage=ENTRY_STAGES.get(saved.point, 1))
         self.health, self.shells, self.weapon = saved.health, saved.shells, saved.weapon
+        self.weapon_slots = list(saved.weapon_slots)
+        self.sentinel_reward = saved.sentinel_reward
+        self.reward_claimed = saved.reward_claimed
         self.mod, self.overload_charge = saved.mod, saved.charge
         self.overload_variant = saved.variant
         self.score, self.elapsed, self.kills = saved.score, saved.elapsed, saved.kills
@@ -359,7 +429,17 @@ class Game:
 
         if saved.point not in ENTRY_STAGES:
             self.restore_reactor_checkpoint(saved)
+        if saved.point == "evacuation" and self.sentinel_reward is None:
+            self.sentinel_reward = self.rng.choice(SENTINEL_REWARDS)
+            self.save_equipment()
         self.notify(f"CHECKPOINT | {CHECKPOINT_LABELS[saved.point]}", 3.5)
+
+    def save_equipment(self):
+        if self.mode == "campaign" and self.checkpoint:
+            self.update_checkpoint(replace(self.checkpoint, weapon=self.weapon,
+                                           weapon_slots=tuple(self.weapon_slots),
+                                           sentinel_reward=self.sentinel_reward,
+                                           reward_claimed=self.reward_claimed))
 
     def restore_reactor_checkpoint(self, saved):
         level = self.level
@@ -532,6 +612,8 @@ class Game:
                 elif event.key == pygame.K_ESCAPE:
                     if self.state in ("play", "pause"):
                         self.pause()
+                    elif self.state == "inventory":
+                        self.resume_play()
                     elif self.state == "menu":
                         self.running = False
                     elif self.state == "choice":
@@ -550,6 +632,8 @@ class Game:
                     self.training_menu_key(event.key)
                 elif self.state == "stage_menu":
                     self.stage_menu_key(event.key)
+                elif self.state == "inventory":
+                    self.inventory_key(event.key)
                 elif self.state == "choice":
                     if event.key in CHOICE_KEYS:
                         self.choose(CHOICE_KEYS.index(event.key))
@@ -580,6 +664,8 @@ class Game:
                         self.switch_weapon(event.key - pygame.K_1)
                     elif event.key == pygame.K_e:
                         self.interact()
+                    elif event.key == pygame.K_i:
+                        self.open_inventory()
                     elif event.key == pygame.K_SPACE:
                         self.dash()
                     elif event.key == pygame.K_q:
@@ -614,6 +700,8 @@ class Game:
                         self.training_menu_click(self.virtual_mouse())
                     elif self.state == "stage_menu":
                         self.stage_menu_click(self.virtual_mouse())
+                    elif self.state == "inventory":
+                        self.inventory_click(self.virtual_mouse())
                     elif self.state == "contracts":
                         if CONTRACT_BACK.collidepoint(self.virtual_mouse()):
                             self.back_to_menu()
@@ -646,6 +734,8 @@ class Game:
     def switch_weapon(self, index):
         if self.weapon != index:
             self.weapon = index
+            self.burst_remaining = 0
+            self.muzzle = 0
             self.cooldown = max(self.cooldown, .18)
             self.recoil = .3
 
@@ -658,7 +748,7 @@ class Game:
         return (dx / length, dy / length) if length else (0.0, 0.0)
 
     def dash(self):
-        if self.dash_cooldown > 0:
+        if self.dash_cooldown > 0 or self.lunge_time > 0:
             return
         self.dash_direction = self.movement_direction()
         if self.dash_direction == (0.0, 0.0):
@@ -673,11 +763,20 @@ class Game:
     def is_near(self, point, distance):
         return point is not None and math.hypot(self.px - point[0], self.py - point[1]) < distance
 
+    @property
+    def reward_chest_position(self):
+        if self.stage == 1 and self.sentinel_reward is not None and not self.reward_claimed:
+            return self.level.reward_chest
+        return None
+
     def interaction(self):
         dx, dy = math.cos(self.angle), math.sin(self.angle)
         hit = self.level.raycast(self.px, self.py, dx, dy)
         if isinstance(self.level, RailLevel):
             return self.cargo_interaction(hit)
+        chest = self.reward_chest_position
+        if self.is_near(chest, 1.18) and self.level.line_of_sight(self.px, self.py, *chest):
+            return "reward_chest", "[E] ABRIR BAU DA SENTINELA"
         if hit.tile == "X" and hit.distance < 1.45:
             return "sealed", "PASSAGEM SELADA. USE A ROTA PRINCIPAL."
         if hit.tile == "S" and hit.distance < 1.45:
@@ -760,6 +859,11 @@ class Game:
             self.notify(hint)
         elif action == "shutdown":
             self.start_escape()
+        elif action == "reward_chest":
+            self.reward_claimed = True
+            self.save_equipment()
+            self.audio.play("key")
+            self.open_inventory(self.sentinel_reward)
         elif action == "cart":
             if self.level.dispatch():
                 self.flow_timer = 0
@@ -869,28 +973,57 @@ class Game:
             self.finish("win")
 
     def shoot(self):
-        if self.cooldown > 0 or self.overheat > 0 or self.state != "play":
+        if self.cooldown > 0 or self.overheat > 0 or self.lunge_time > 0 or self.state != "play":
             return
-        shotgun = self.weapon == 1
-        if shotgun and self.shells <= 0:
+        weapon = self.active_weapon
+        if weapon == SHOTGUN and self.shells <= 0:
             self.cooldown = .35
             self.audio.play("empty", .25)
-            self.notify("SEM CARTUCHOS. Use [1] para a pistola.", 2)
+            self.notify("SEM CARTUCHOS. Troque de arma [1/2].", 2)
             return
-        spec = WEAPONS[self.weapon]
+        spec = WEAPONS[weapon]
         self.cooldown = spec["interval"]
+        if weapon == PULSE_RIFLE:
+            self.burst_remaining = spec["burst"]
+            self.burst_timer, self.burst_charged = 0.0, False
+            self.update_burst(0)
+        elif weapon == RAM_GAUNTLET:
+            self.lunge_time = spec["duration"]
+            self.lunge_direction = (math.cos(self.angle), math.sin(self.angle))
+            self.dash_time = 0
+            self.shots_fired += 1
+            self.audio.play("dash", .38)
+        else:
+            self.fire_round(weapon)
+
+    def update_burst(self, dt):
+        if not self.burst_remaining:
+            return
+        self.burst_timer -= dt
+        while self.burst_remaining and self.burst_timer <= 0 and self.state == "play":
+            self.burst_remaining -= 1
+            self.burst_timer += WEAPONS[PULSE_RIFLE]["spacing"]
+            hit = self.fire_round(PULSE_RIFLE, charge=not self.burst_charged)
+            self.burst_charged |= hit
+
+    def fire_round(self, weapon, charge=True):
+        spec = WEAPONS[weapon]
+        shotgun = weapon == SHOTGUN
+        rifle = weapon == PULSE_RIFLE
         self.recoil = 2.15 if shotgun else 1.0
         self.muzzle = .115 if shotgun else .075
         self.shots_fired += 1
         if shotgun:
             self.shells -= 1
             self.pump = .62
-        self.audio.play("shotgun" if shotgun else "pistol", .58 if shotgun else .4)
+        shot_sound = "sentinel_volley" if rifle else "shotgun" if shotgun else "pistol"
+        self.audio.play(shot_sound, .3 if rifle else .58 if shotgun else .4)
+        hit_color = PULSE if rifle else ORANGE if shotgun else RED
         for enemy in self.level.enemies:
             if math.hypot(enemy.x - self.px, enemy.y - self.py) < 7.5:
                 enemy.alert = True
         impacted, barriers = {}, set()
-        can_bounce = not shotgun and self.mod == "ricochet"
+        can_bounce = weapon == PISTOL and self.mod == "ricochet"
         for _ in range(spec["pellets"]):
             angle = self.angle + self.rng.uniform(-spec["spread"], spec["spread"])
             hit, barrier = self.trace_shot(math.cos(angle), math.sin(angle), spec["range"], can_bounce)
@@ -899,7 +1032,7 @@ class Game:
             if hit is not None:
                 distance, enemy = hit
                 damage = spec["damage"] * (max(.45, 1 - distance / 22) if shotgun else 1)
-                self.damage_enemy(enemy, damage, ORANGE if shotgun else RED, 3)
+                self.damage_enemy(enemy, damage, hit_color, 3)
                 impacted[id(enemy)] = enemy
         if shotgun and impacted:
             self.audio.play("hit", .28)
@@ -907,7 +1040,40 @@ class Game:
                 if enemy.hp > 0:
                     self.shotgun_impact(enemy)
         self.damage_barriers(barriers)
-        self.finish_shot(bool(impacted), charge=True)
+        self.finish_shot(bool(impacted), charge=charge)
+        return bool(impacted)
+
+    def advance_lunge(self, dt):
+        x, y = self.px, self.py
+        if dt <= 0:
+            return x, y
+        spec = WEAPONS[RAM_GAUNTLET]
+        duration = min(dt, self.lunge_time)
+        self.lunge_time -= duration
+        distance = duration * spec["speed"]
+        dx, dy = self.lunge_direction
+        steps = max(1, math.ceil(distance / .08))
+        step_x, step_y = dx * distance / steps, dy * distance / steps
+        for _ in range(steps):
+            nx, ny = x + step_x, y + step_y
+            if not self.level.can_stand(nx, ny, PLAYER_RADIUS):
+                self.lunge_time = 0
+                self.recoil = 1.5
+                self.audio.play("sentinel_crash", .3)
+                self.spark(nx, ny, ORANGE, 6)
+                break
+            for enemy in self.level.enemies:
+                reach = PLAYER_RADIUS + ENEMIES[enemy.kind]["radius"] + .06
+                if (enemy.hp > 0 and math.hypot(enemy.x - nx, enemy.y - ny) <= reach
+                        and self.level.line_of_sight(nx, ny, enemy.x, enemy.y)):
+                    self.lunge_time = 0
+                    self.recoil = 2.4
+                    self.audio.play("sentinel_crash", .45)
+                    self.damage_enemy(enemy, spec["damage"], PULSE, 12)
+                    self.finish_shot(True, charge=True)
+                    return x, y
+            x, y = nx, ny
+        return x, y
 
     def shotgun_impact(self, enemy):
         if enemy.kind == "sentinel":
@@ -926,12 +1092,13 @@ class Game:
             enemy.cooldown = max(.45, enemy.cooldown)
 
     def overload(self):
-        if self.state != "play" or self.overheat > 0:
+        if self.state != "play" or self.overheat > 0 or self.lunge_time > 0:
             return
         if self.overload_charge < OVERLOAD_MAX:
             self.notify("SOBRECARGA INCOMPLETA. Acerte mais criaturas.", 1.6)
             return
         self.overload_charge = 0
+        self.burst_remaining = 0
         self.overheat = OVERLOAD_COOLDOWN
         self.pulse_time = .24
         self.recoil = 2.7
@@ -1000,7 +1167,8 @@ class Game:
             self.spark(enemy.x, enemy.y, PULSE, 28)
             self.audio.play("sentinel_crash", .58)
             if self.mode in ("campaign", "stage"):
-                self.notify("SENTINELA DESATIVADA. Desligue o reator no fundo da arena.", 5)
+                self.sentinel_reward = self.rng.choice(SENTINEL_REWARDS)
+                self.notify("SENTINELA DESATIVADA. Abra o bau ao lado do reator [E].", 5)
             return
         self.spark(enemy.x, enemy.y, (206, 88, 55), 9)
         for cell in [cell for cell, barrier in self.level.barriers.items() if barrier.owner is enemy]:
@@ -1113,7 +1281,7 @@ class Game:
                      "dash_cooldown", "message_time", "overheat", "pulse_time", "pump"):
             setattr(self, name, max(0, getattr(self, name) - dt))
         self.recoil = max(0, self.recoil - dt * 6)
-        if self.weapon == 1 and .27 <= self.pump < .27 + dt:
+        if self.active_weapon == SHOTGUN and .27 <= self.pump < .27 + dt:
             self.audio.play("pump", .35)
         mouse_x, _ = pygame.mouse.get_rel()
         if not self.headless:
@@ -1122,16 +1290,18 @@ class Game:
         self.angle = (self.angle + turn * 2.1 * dt) % math.tau
         dx, dy = self.movement_direction()
         speed = PLAYER_SPEED * (1.45 if pygame.K_LSHIFT in self.keys or pygame.K_RSHIFT in self.keys else 1)
-        self.moving = bool(dx or dy)
-        if self.dash_time > 0:
-            dx, dy = self.dash_direction
-            # Somente a parte do frame coberta pelo dash usa sua velocidade.
-            dash_dt = min(dt, self.dash_time)
-            self.dash_time = max(0, self.dash_time - dt)
-            distance = dash_dt * 9 + (dt - dash_dt) * speed
+        self.moving = bool(dx or dy or self.lunge_time)
+        if self.lunge_time > 0:
+            nx, ny = self.advance_lunge(dt)
         else:
             distance = dt * speed
-        nx, ny = self.level.move(self.px, self.py, dx * distance, dy * distance, PLAYER_RADIUS)
+            if self.dash_time > 0:
+                dx, dy = self.dash_direction
+                # Somente a parte do frame coberta pelo dash usa sua velocidade.
+                dash_dt = min(dt, self.dash_time)
+                self.dash_time = max(0, self.dash_time - dt)
+                distance = dash_dt * 9 + (dt - dash_dt) * speed
+            nx, ny = self.level.move(self.px, self.py, dx * distance, dy * distance, PLAYER_RADIUS)
         for enemy in self.level.enemies:
             ex, ey = nx - enemy.x, ny - enemy.y
             d = math.hypot(ex, ey)
@@ -1156,6 +1326,7 @@ class Game:
             self.flow = self.level.flow_field(self.px, self.py)
             self.flow_timer = .28
             self.discover()
+        self.update_burst(dt)
         if self.fire_held:
             self.shoot()
         if self.state != "play" or self.check_wave_end():
@@ -1450,6 +1621,9 @@ class Game:
         if self.level.power_station and self.escape_time is None:
             sprites.append((*self.level.power_station, self.art.terminal, .63, 0, False))
         if self.stage == 1:
+            chest = self.reward_chest_position
+            if chest is not None:
+                sprites.append((*chest, self.art.reward_chest, .4, 0, False))
             if self.escape_time is None:
                 sprites.append((*self.level.shutdown_console, self.art.reactor_terminal, .63, 0, False))
             else:
@@ -1501,14 +1675,18 @@ class Game:
                 self.screen.blit(scaled, (sx, top), (sx - left, 0, sw, height))
 
     def draw_weapon(self):
+        weapon = self.active_weapon
         bob_x = math.sin(self.walk_phase * .5) * (2.5 if self.moving else .5)
         bob_y = abs(math.sin(self.walk_phase)) * (2 if self.moving else .5)
-        image = self.art.weapons[self.weapon]
+        image = self.art.weapons[weapon]
         image = pygame.transform.scale(image, (173, 132))
         x = int(WIDTH / 2 - 80 + bob_x + self.recoil * 3)
         y = int(HEIGHT - 157 + bob_y + self.recoil * 9)
-        if self.weapon == 1 and 0 < self.pump < .45:
+        if weapon == SHOTGUN and 0 < self.pump < .45:
             y += int(14 * math.sin(math.pi * self.pump / .45))
+        if weapon == RAM_GAUNTLET and self.lunge_time > 0:
+            x -= 5
+            y -= 16
         if self.overheat > 0:
             y += int(15 * min(1, self.overheat * 4))
         self.screen.blit(image, (x, y))
@@ -1528,12 +1706,12 @@ class Game:
                 pygame.draw.line(self.screen, PAPER, tip, center, 1)
                 pygame.draw.circle(self.screen, color, center, int(9 + (1 - intensity) * 25), 1)
         if self.muzzle > 0:
-            mx, my = x + 79, y + (20 if self.weapon == 0 else 13)
-            spread = 20 if self.weapon == 0 else 37
+            mx, my = x + 79, y + (20 if weapon == PISTOL else 13)
+            spread = 37 if weapon == SHOTGUN else 20
             points = [(mx + math.cos(i * math.pi / 5) * (spread if i % 2 == 0 else spread * .35),
                        my + math.sin(i * math.pi / 5) * (spread if i % 2 == 0 else spread * .35))
                       for i in range(10)]
-            pygame.draw.polygon(self.screen, ORANGE, points)
+            pygame.draw.polygon(self.screen, PULSE if weapon == PULSE_RIFLE else ORANGE, points)
             pygame.draw.circle(self.screen, (255, 222, 135), (mx, my), spread // 3)
             pygame.draw.rect(self.screen, PAPER, (mx - 2, my - 3, 4, 6))
 
@@ -1563,10 +1741,12 @@ class Game:
         d.rect(self.screen, pulse_color, (210, 253, int(59 * fill), 5))
         status = "RESFRIANDO" if self.overheat else ("PRONTO" if pulse_ready else f"{self.overload_charge:02d}%")
         text(self.screen, status, (210, 261), 7, pulse_color)
-        text(self.screen, WEAPONS[self.weapon]["name"], (283, 240), 9, MUTED)
-        ammo = "--" if self.weapon == 0 else f"{self.shells:02d}"
+        weapon = self.active_weapon
+        text(self.screen, WEAPONS[weapon]["name"], (283, 240), 8 if weapon in SENTINEL_REWARDS else 9, MUTED)
+        ammo = f"{self.shells:02d}" if weapon == SHOTGUN else "--"
         text(self.screen, ammo, (281, 248), 20, PAPER)
-        text(self.screen, "INFINITA" if self.weapon == 0 else "CARTUCHOS", (320, 256), 8, MUTED)
+        ammo_label = ("INFINITA", "CARTUCHOS", "ENERGIA", "IMPACTO")[weapon]
+        text(self.screen, ammo_label, (320, 256), 8, MUTED)
         d.line(self.screen, (48, 62, 65), (386, 242), (386, 264))
         if self.mode == "training":
             accuracy = round(self.shots_hit / self.shots_fired * 100) if self.shots_fired else None
@@ -1741,6 +1921,9 @@ class Game:
             elif (int(enemy.x), int(enemy.y)) in self.discovered or remaining <= 3:
                 pygame.draw.circle(self.screen, RED, center, 2)
         markers = [(self.level.exit, CYAN)]
+        chest = self.reward_chest_position
+        if chest is not None:
+            markers.append((chest, VIOLET))
         if self.escape_time is None:
             markers.append((self.level.power_station, PAPER))
             if self.stage == 1:
@@ -1772,6 +1955,8 @@ class Game:
                 self.art.text(self.screen, "EXTRACAO", (24, 167), 9, CYAN)
                 if self.escape_time is None:
                     self.art.text(self.screen, "REATOR", (24, 186), 9, VIOLET)
+                if chest is not None:
+                    self.art.text(self.screen, "BAU", (24, 205), 9, VIOLET)
         self.art.text(self.screen, "Mantenha TAB pressionado. O combate continua.", (WIDTH // 2, 230), 9, MUTED, "center")
 
     def menu_button(self, label, rect=OVERLAY_BUTTON, accent=ORANGE):
@@ -1808,7 +1993,7 @@ class Game:
         self.menu_button("[F] FASES", MENU_STAGES, CYAN)
         self.menu_button("[V] SOBRECARGA", MENU_LOADOUT, (140, 185, 181))
         self.menu_button("[C] CONTRATOS", MENU_CONTRACTS, (177, 142, 204))
-        text(self.screen, "WASD MOVER   MOUSE MIRAR   ESPACO DASH   Q PULSO   E USAR",
+        text(self.screen, "WASD MOVER   MOUSE MIRAR   ESPACO DASH   Q PULSO   I INVENTARIO",
              (WIDTH // 2, 240), 8, MUTED, "center")
         text(self.screen, "M SOM " + ("OFF" if self.audio.muted else "ON"), (25, 256), 8, MUTED)
         text(self.screen, f"V{__version__}", (455, 256), 8, MUTED, "right")
@@ -1833,6 +2018,25 @@ class Game:
         self.menu_button("[ESC] VOLTAR", STAGE_BACK_BUTTON, (140, 185, 181))
         self.menu_button("[ENTER] JOGAR", STAGE_START_BUTTON)
         text(self.screen, "SETAS ESCOLHER  |  1-4 ABRIR FASE", (WIDTH // 2, 253), 8, MUTED, "center")
+
+    def draw_inventory(self):
+        self.screen.fill(INK)
+        draw, text = pygame.draw, self.art.text
+        cursor = self.virtual_mouse()
+        text(self.screen, "INVENTARIO", (44, 17), 22, PAPER)
+        text(self.screen, "SELECIONE UMA ARMA", (436, 28), 9, MUTED, "right")
+        for weapon, rect in zip(self.owned_weapons, INVENTORY_ROWS):
+            spec = WEAPONS[weapon]
+            draw.rect(self.screen, (41, 53, 63) if rect.collidepoint(cursor) else (26, 37, 46), rect)
+            if self.inventory_selection == weapon:
+                draw.rect(self.screen, ORANGE, rect, 1)
+            text(self.screen, spec["name"], (rect.x + 12, rect.y + 5), 11, PAPER)
+            text(self.screen, spec["detail"], (rect.x + 12, rect.y + 21), 8, MUTED)
+            status = f"SLOT {self.weapon_slots.index(weapon) + 1}" if weapon in self.weapon_slots else "GUARDADA"
+            text(self.screen, status, (rect.right - 10, rect.y + 7), 8, CYAN, "right")
+        for slot, rect in enumerate(INVENTORY_SLOTS):
+            self.menu_button(f"[{slot + 1}] EQUIPAR NO SLOT {slot + 1}", rect, ORANGE if slot == self.weapon else CYAN)
+        self.menu_button("[ESC / I] VOLTAR", INVENTORY_BACK, (140, 185, 181))
 
     def draw_training_menu(self):
         self.screen.fill(INK)
@@ -2014,6 +2218,9 @@ class Game:
             text(self.screen, f"{shortcut}   ESC {back}", (WIDTH // 2, 228), 9, MUTED, "center")
 
     def render(self):
+        if self.state == "inventory":
+            self.draw_inventory()
+            return
         if self.state == "stage_menu":
             self.draw_stage_menu()
             return

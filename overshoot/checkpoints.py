@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 import json
 from typing import Optional, Tuple
 
-from .config import ENEMIES, OVERLOAD_MAX
+from .config import ENEMIES, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
 from .contracts import CONTRACTS
 from .records import write_json
 from .world import GridLevel
@@ -68,6 +68,9 @@ class Checkpoint:
     pickups: Tuple[Tuple[str, float, float], ...]
     runners: Tuple[Tuple[float, float, float], ...]
     seen: Tuple[Tuple[int, int], ...]
+    weapon_slots: Tuple[int, int] = STARTER_WEAPONS
+    sentinel_reward: Optional[int] = None
+    reward_claimed: bool = False
 
     @classmethod
     def from_json(cls, data):
@@ -77,6 +80,17 @@ class Checkpoint:
         x, y, angle = data["position"]
         shots = integer(data["shots"], 0, 10_000_000)
         power = choice(data["power"], (None,) if point in ("sublevel", "cargo", "yard") else ("lights", "lift"))
+        reward = data.get("sentinel_reward")
+        if reward is not None and (type(reward) is not int or reward not in SENTINEL_REWARDS):
+            raise ValueError("Recompensa da Sentinela inválida")
+        claimed = data.get("reward_claimed", False)
+        if type(claimed) is not bool or (claimed and reward is None):
+            raise ValueError("Estado do baú inválido")
+        slots = tuple(integer(weapon, 0, len(WEAPONS) - 1)
+                      for weapon in sequence(data.get("weapon_slots", list(STARTER_WEAPONS)), 2))
+        owned = (*STARTER_WEAPONS, reward) if claimed else STARTER_WEAPONS
+        if len(set(slots)) != 2 or any(weapon not in owned for weapon in slots):
+            raise ValueError("Equipamento do checkpoint inválido")
         return cls(
             point=point,
             position=(*coordinates(x, y), number(angle, -7, 7)),
@@ -101,6 +115,9 @@ class Checkpoint:
             seen=tuple((integer(x, 0, GridLevel.width - 1),
                         integer(y, 0, GridLevel.height - 1))
                        for x, y in sequence(data["seen"], GridLevel.width * GridLevel.height)),
+            weapon_slots=slots,
+            sentinel_reward=reward,
+            reward_claimed=claimed,
         )
 
 
