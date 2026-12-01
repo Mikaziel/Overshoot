@@ -13,9 +13,9 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 
 import pygame
 
-from overshoot.config import (DASH_RECHARGE, FAST_DASH_RECHARGE, OVERLOAD_PER_HIT,
+from overshoot.config import (DASH_RECHARGE, FAST_DASH_RECHARGE, OVERLOAD_MAX, OVERLOAD_PER_HIT,
                               UPGRADED_OVERLOAD_PER_HIT)
-from overshoot.game import Game, MENU_ARENA
+from overshoot.game import ARENA_SUPPLIES, Game, MENU_ARENA
 from overshoot.records import load_record, save_record
 from overshoot.stages import ArenaLevel, WarehouseArena, wave_roster
 
@@ -101,7 +101,8 @@ class WarehouseTests(unittest.TestCase):
                     game.update(0)
                     self.assertEqual(game.choice, "reward")
                     game.render()
-                    game.choose(0)
+                    game.choose(next(i for i, reward in enumerate(game.reward_offers)
+                                     if reward in ARENA_SUPPLIES))
                     self.assertEqual(game.emergency_lighting, wave == 2)
                     if wave == 3:
                         west, east = game.level.enemies[:2]
@@ -113,22 +114,18 @@ class WarehouseTests(unittest.TestCase):
         game = self.game
         game.start("arena", arena=1)
         game.level.enemies.clear()
-        game.update(0)
-        game.choose(2)
-        self.assertEqual(game.choice, "upgrade")
+        with patch.object(game.rng, "sample", return_value=["dash", "capacitor"]):
+            game.update(0)
         game.render()
-        self.press(pygame.K_ESCAPE)
-        self.assertEqual((game.choice, game.wave), ("reward", 1))
-        game.choose(2)
-        game.choose(game.available_arena_upgrades().index("dash"))
+        game.choose(game.reward_offers.index("dash"))
         game.dash()
         self.assertEqual(game.dash_cooldown, FAST_DASH_RECHARGE)
         self.assertNotIn("dash", game.available_arena_upgrades())
 
         game.level.enemies.clear()
-        game.update(0)
-        game.choose(2)
-        game.choose(game.available_arena_upgrades().index("capacitor"))
+        with patch.object(game.rng, "sample", return_value=["capacitor", "armament"]):
+            game.update(0)
+        game.choose(game.reward_offers.index("capacitor"))
         game.finish_shot(True, charge=True)
         self.assertEqual(game.overload_charge, UPGRADED_OVERLOAD_PER_HIT)
         self.assertNotIn("capacitor", game.available_arena_upgrades())
@@ -136,6 +133,40 @@ class WarehouseTests(unittest.TestCase):
         game.start("arena")
         self.assertEqual((game.dash_recharge, game.overload_per_hit),
                          (DASH_RECHARGE, OVERLOAD_PER_HIT))
+
+    def test_reward_draw_varies_and_can_always_offer_three_choices(self):
+        game = self.game
+        game.start("arena", arena=1)
+        drawn = set()
+        for _ in range(12):
+            game.open_wave_rewards()
+            self.assertEqual(len(set(game.reward_offers)), 3)
+            self.assertTrue(set(ARENA_SUPPLIES) & set(game.reward_offers))
+            drawn.add(frozenset(game.reward_offers))
+        self.assertGreater(len(drawn), 1)
+
+        game.dash_recharge = FAST_DASH_RECHARGE
+        game.overload_per_hit = UPGRADED_OVERLOAD_PER_HIT
+        game.mod = "impact"
+        game.overload_charge = OVERLOAD_MAX
+        game.open_wave_rewards()
+        self.assertEqual(set(game.reward_offers), set(ARENA_SUPPLIES))
+        game.health, game.shells = 90, 58
+        game.choose(game.reward_offers.index("supplies"))
+        self.assertEqual((game.health, game.shells), (100, 60))
+
+    def test_returning_from_mod_selection_keeps_the_same_offers(self):
+        game = self.game
+        game.start("arena")
+        game.level.enemies.clear()
+        with patch.object(game.rng, "sample", return_value=["armament", "dash"]) as draw:
+            game.update(0)
+            offers = game.reward_offers
+            game.choose(offers.index("armament"))
+            self.assertEqual(game.choice, "mod")
+            self.press(pygame.K_ESCAPE)
+            self.assertEqual((game.choice, game.wave, game.reward_offers), ("reward", 1, offers))
+            draw.assert_called_once()
 
 
 if __name__ == "__main__":

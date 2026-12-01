@@ -14,7 +14,7 @@ import pygame
 
 from overshoot.config import ESCAPE_SECONDS, OVERLOAD_MAX, PULSE
 from overshoot.contracts import CONTRACTS
-from overshoot.game import Game
+from overshoot.game import ARENA_SUPPLIES, Game
 from overshoot.records import load_contracts, load_record
 from overshoot.stages import WAVES
 from overshoot.world import Enemy, Pickup
@@ -34,6 +34,11 @@ class V04Tests(unittest.TestCase):
             game.damage_enemy(enemy, enemy.hp, PULSE, 0)
         game.finish_shot(False)
         game.update(1 / 60)
+
+    def take_supply(self):
+        game = self.game
+        game.choose(next(index for index, key in enumerate(game.reward_offers)
+                         if key in ARENA_SUPPLIES))
 
     def prepare_escape(self, route):
         game = self.game
@@ -165,14 +170,14 @@ class V04Tests(unittest.TestCase):
         game.start("arena")
         for _ in range(1, len(WAVES)):
             self.clear_wave()
-            game.choose(0)
+            self.take_supply()
         self.clear_wave()
         self.assertEqual((game.state, game.choice), ("choice", "endless"))
         game.render()
         initial_total = game.level.total_enemies
         game.choose(1)
         self.assertEqual(game.choice, "reward")
-        game.choose(0)
+        self.take_supply()
         self.assertEqual(game.wave, len(WAVES) + 1)
         self.assertGreater(len(game.level.enemies), len(WAVES[-1]))
         self.assertEqual(game.level.total_enemies, initial_total + len(game.level.enemies))
@@ -183,7 +188,7 @@ class V04Tests(unittest.TestCase):
                 self.assertEqual(game.choice, "endless")
                 game.choose(1)
             self.assertEqual(game.choice, "reward")
-            game.choose(0)
+            self.take_supply()
         self.assertEqual(game.wave, 15)
         self.clear_wave()
         self.assertEqual(game.choice, "endless")

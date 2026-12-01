@@ -47,13 +47,13 @@ CHOICES = {
 ARENA_REWARDS = {
     "health": ("PRIMEIROS SOCORROS", "Recupere até 35 pontos de vida."),
     "shells": ("CARTUCHOS", "Receba até 10 cartuchos para a escopeta."),
-    "upgrade": ("MELHORIA", "Escolha um bônus para a incursão."),
+    "supplies": ("RESERVA MISTA", "Recupere 18 de vida e receba 4 cartuchos."),
     "armament": ("MOD DE ARMA", "Instale um mod para esta incursão."),
     "charge": ("RECARGA", "Encha a barra de Sobrecarga."),
     "dash": ("DASH RAPIDO", "Recarga reduzida de 1,6 para 1,15 s."),
     "capacitor": ("CAPACITOR", "Cada acerto carrega 25 da Sobrecarga."),
 }
-ARENA_SUPPLIES = ("health", "shells", "upgrade")
+ARENA_SUPPLIES = ("health", "shells", "supplies")
 MENU_CAMPAIGN = pygame.Rect(23, 151, 138, 38)
 MENU_ARENA = pygame.Rect(171, 151, 138, 38)
 MENU_TRAINING = pygame.Rect(319, 151, 138, 38)
@@ -178,6 +178,7 @@ class Game:
         self.pump = 0.0
         self.wave = 0
         self.waves_cleared = 0
+        self.reward_offers = ()
         self.choice = None
         self.recoil = 0.0
         self.muzzle = 0.0
@@ -506,6 +507,7 @@ class Game:
 
     def start_wave(self):
         self.wave += 1
+        self.reward_offers = ()
         self.level.spawn_wave(self.wave, self.px, self.py)
         self.level.pickups[:] = [item for item in self.level.pickups if not item.taken][-10:]
         self.corpses.clear()
@@ -527,8 +529,10 @@ class Game:
             self.waves_cleared = self.wave
             self.projectiles.clear()
             self.level.barriers.clear()
-            can_extract = self.waves_cleared % EXTRACTION_INTERVAL == 0
-            self.open_choice("endless" if can_extract else "reward")
+            if self.waves_cleared % EXTRACTION_INTERVAL == 0:
+                self.open_choice("endless")
+            else:
+                self.open_wave_rewards()
             return True
         return False
 
@@ -546,24 +550,31 @@ class Game:
         self.capture_mouse(True)
 
     def available_arena_upgrades(self):
-        upgrades = ["charge" if self.mod else "armament"]
+        upgrades = []
+        if self.mod is None:
+            upgrades.append("armament")
+        elif self.overload_charge < OVERLOAD_MAX or self.overheat > 0:
+            upgrades.append("charge")
         if self.dash_recharge == DASH_RECHARGE:
             upgrades.append("dash")
         if self.overload_per_hit == OVERLOAD_PER_HIT:
             upgrades.append("capacitor")
         return tuple(upgrades)
 
+    def open_wave_rewards(self):
+        supply = self.rng.choice(ARENA_SUPPLIES)
+        pool = [key for key in (*ARENA_SUPPLIES, *self.available_arena_upgrades()) if key != supply]
+        offers = [supply, *self.rng.sample(pool, 2)]
+        self.rng.shuffle(offers)
+        self.reward_offers = tuple(offers)
+        self.open_choice("reward")
+
     def choice_options(self):
         if self.choice == "reward":
-            return tuple(ARENA_REWARDS[key] for key in ARENA_SUPPLIES)
-        if self.choice == "upgrade":
-            return tuple(ARENA_REWARDS[key] for key in self.available_arena_upgrades())
+            return tuple(ARENA_REWARDS[key] for key in self.reward_offers)
         return CHOICES[self.choice]
 
     def apply_arena_reward(self, reward):
-        if reward == "upgrade":
-            self.open_choice("upgrade")
-            return
         if reward == "armament":
             self.open_choice("mod")
             return
@@ -571,6 +582,9 @@ class Game:
             self.health = min(100, self.health + 35)
         elif reward == "shells":
             self.shells = min(60, self.shells + 10)
+        elif reward == "supplies":
+            self.health = min(100, self.health + 18)
+            self.shells = min(60, self.shells + 4)
         elif reward == "dash":
             self.dash_recharge = FAST_DASH_RECHARGE
             self.dash_cooldown = min(self.dash_cooldown, self.dash_recharge)
@@ -600,7 +614,7 @@ class Game:
             if index == 0:
                 self.finish("win")
             else:
-                self.open_choice("reward")
+                self.open_wave_rewards()
         elif self.choice == "power":
             route = ("lights", "lift")[index]
             if self.level.set_power(route, self.actors()):
@@ -620,9 +634,7 @@ class Game:
             else:
                 self.resume_play()
         elif self.choice == "reward":
-            self.apply_arena_reward(ARENA_SUPPLIES[index])
-        elif self.choice == "upgrade":
-            self.apply_arena_reward(self.available_arena_upgrades()[index])
+            self.apply_arena_reward(self.reward_offers[index])
 
     @staticmethod
     def choice_rect(index):
@@ -682,10 +694,8 @@ class Game:
                         if self.choice in ("loadout", "new_campaign", "arena_map"):
                             self.choice = None
                             self.state = "menu"
-                        elif self.choice == "upgrade":
-                            self.open_choice("reward")
                         elif self.choice == "mod" and self.mode == "arena":
-                            self.open_choice("upgrade")
+                            self.open_choice("reward")
                         elif self.mode != "arena":
                             self.resume_play()
                     elif self.state in ("win", "dead"):
@@ -2173,7 +2183,6 @@ class Game:
             "mod": "ESCOLHA UM MOD",
             "power": "REDIRECIONE A ENERGIA",
             "reward": f"ONDA {self.waves_cleared} CONCLUIDA",
-            "upgrade": "ESCOLHA UMA MELHORIA",
             "endless": f"ONDA {self.waves_cleared} CONCLUIDA",
             "loadout": "SELECIONE A SOBRECARGA",
             "new_campaign": "INICIAR NOVA CAMPANHA",
@@ -2204,16 +2213,14 @@ class Game:
                 record = f"{waves} ONDAS | {points} PTS" if waves or points else "SEM RECORDE"
                 text(self.screen, record, (rect.right - 13, rect.y + 7), 8, MUTED, "right")
             text(self.screen, detail, (rect.x + 13, rect.y + 21), 8, PAPER)
-        if self.choice in ("endless", "reward", "upgrade"):
+        if self.choice in ("endless", "reward"):
             next_extraction = (self.waves_cleared // EXTRACTION_INTERVAL + 1) * EXTRACTION_INTERVAL
             text(self.screen, f"PROXIMA EXTRACAO NA ONDA {next_extraction}",
                  (WIDTH // 2, 231), 9, MUTED, "center")
             alert = WAVE_ALERTS.get(wave_condition(self.waves_cleared + 1))
             if alert:
                 text(self.screen, f"PROXIMA ONDA | {alert}", (WIDTH // 2, 247), 9, ORANGE, "center")
-            if self.choice == "upgrade":
-                text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 262), 7, MUTED, "center")
-        elif self.mode != "arena":
+        elif self.mode != "arena" or self.choice == "mod":
             text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 231), 9, MUTED, "center")
 
     def draw_contracts(self):

@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.2 — Melhorias da Incursão**
+**Versão 0.8.3 — Recompensas sorteadas**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -23,17 +23,19 @@ Um FPS retrô pixelado em Python e Pygame.
   ainda bloqueiam a parada, os trilhos já explorados e o vagão.
 - **Incursão** — abra o menu com **I** e escolha **Arena 07** ou **Armazém**.
   Use as docas laterais e pilhas de contêineres do Armazém para circular e
-  se proteger. Cada arena tem cinco ondas iniciais. Entre elas, escolha
-  vida, cartuchos ou uma melhoria. A cada cinco ondas concluídas (5, 10, 15
+  se proteger. Cada arena tem cinco ondas iniciais. Entre as ondas, escolha
+  uma das três recompensas sorteadas, com pelo menos uma opção de suprimento.
+  A cada cinco ondas concluídas (5, 10, 15
   e assim por diante), escolha entre extrair ou seguir para a recompensa.
   Nas demais ondas, a recompensa aparece direto. Cada arena tem seu
   próprio recorde, que compara primeiro as ondas completas e depois os pontos.
   A onda 3 de cada bloco de cinco acende a luz de emergência e muda a
   composição dos inimigos. A onda 4 traz Flanqueadores e entradas pelos
   dois lados. O aviso aparece na tela de recompensa antes da próxima onda.
-  Em **Melhoria**, escolha um mod ou um bônus para a partida. **Dash rápido**
-  reduz a recarga de 1,6 para 1,15 s. O **Capacitor** aumenta de 17 para 25
-  a carga por acerto. Cada bônus pode ser escolhido uma vez por incursão.
+  **Dash rápido** reduz a recarga de 1,6 para 1,15 s, e o **Capacitor** aumenta
+  de 17 para 25 a carga por acerto. Uma vez escolhido, cada bônus sai do sorteio.
+  A **Reserva mista** oferece 18 de vida e 4 cartuchos. Você pode voltar da
+  escolha de mod com **Esc** para rever as mesmas recompensas.
 - **Contratos** — abra o painel com **C** no menu para ver três desafios da
   campanha. Eles valem pontos e o jogo guarda os que você já completou.
 

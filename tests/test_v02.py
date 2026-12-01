@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
@@ -137,27 +138,25 @@ class V02Tests(unittest.TestCase):
             for enemy in list(g.level.enemies):
                 g.damage_enemy(enemy, enemy.hp, (255, 0, 0), 0)
             g.finish_shot(True)
-            g.update(1 / 60)
+            wanted = ("health", "armament", "charge", "shells", None)[wave - 1]
+            with patch.object(g.rng, "choice", return_value="health"), patch.object(
+                    g.rng, "sample", side_effect=lambda pool, count: sorted(
+                        pool, key=lambda key: key != wanted)[:count]):
+                g.update(1 / 60)
             if wave < len(WAVES):
                 self.assertEqual((g.state, g.choice), ("choice", "reward"))
                 g.render()
+                before = g.shells
+                g.choose(g.reward_offers.index(wanted))
                 if wave == 1:
-                    g.choose(0)
                     self.assertEqual(g.health, 79)
                 elif wave == 2:
-                    g.choose(2)
-                    self.assertEqual(g.choice, "upgrade")
-                    g.choose(0)
                     self.assertEqual(g.choice, "mod")
                     g.choose(0)
                     self.assertEqual(g.mod, "ricochet")
                 elif wave == 3:
-                    g.choose(2)
-                    g.choose(0)
                     self.assertEqual(g.overload_charge, OVERLOAD_MAX)
                 else:
-                    before = g.shells
-                    g.choose(1)
                     self.assertEqual(g.shells, before + 10)
         self.assertEqual((g.state, g.choice), ("choice", "endless"))
         g.choose(0)
