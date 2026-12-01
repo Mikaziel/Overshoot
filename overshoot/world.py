@@ -121,6 +121,13 @@ class GridLevel:
     def solid(self, x, y):
         return self.tile(math.floor(x), math.floor(y)) != "0"
 
+    @staticmethod
+    def occupies_cell(actor, cell):
+        x, y, radius = actor
+        tx, ty = cell
+        return (x + radius > tx and x - radius < tx + 1
+                and y + radius > ty and y - radius < ty + 1)
+
     def can_stand(self, x, y, radius):
         return self.blocking_tile(x, y, radius) is None
 

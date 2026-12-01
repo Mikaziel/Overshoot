@@ -43,6 +43,8 @@ ENEMIES = {
                 "radius": 0.23, "damage": 12, "score": 150},
     "weaver": {"name": "TECELAO", "hp": 78, "speed": 0.72,
                "radius": 0.23, "damage": 8, "score": 200},
+    "flanker": {"name": "FLANQUEADOR", "hp": 85, "speed": 1.42,
+                "radius": 0.22, "damage": 11, "score": 220},
     "brute": {"name": "BRUTAMONTE", "hp": 190, "speed": 0.48,
               "radius": 0.29, "damage": 20, "score": 300},
 }

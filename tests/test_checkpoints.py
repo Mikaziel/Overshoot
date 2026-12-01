@@ -1,4 +1,4 @@
-"""Exercita o salvamento em disco nos três marcos da campanha."""
+"""Exercita o salvamento em disco nos marcos da campanha."""
 
 import math
 import os
@@ -125,7 +125,7 @@ class CheckpointTests(unittest.TestCase):
         game.px, game.py = game.level.exit
         game.update(1 / 60)
         self.assertEqual(game.state, "win")
-        self.assertIsNone(load_checkpoint(game.campaign_path))
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "cargo")
         self.assertIn("escape", game.contract_badges)
 
     def test_arena_and_cancelled_reset_preserve_save(self):

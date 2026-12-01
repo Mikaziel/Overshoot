@@ -1,0 +1,209 @@
+"""Fases de carga com um vagão, trilhos e passagens de serviço."""
+
+from dataclasses import dataclass
+import math
+from typing import Tuple
+
+from .world import GridLevel, Pickup
+
+
+Cell = Tuple[int, int]
+
+
+@dataclass(frozen=True)
+class RailTrip:
+    route: Tuple[Cell, ...]
+    gates: Tuple[Cell, ...]
+    bypass: Tuple[Cell, ...]
+
+    def steps(self):
+        for (x, y), (end_x, end_y) in zip(self.route, self.route[1:]):
+            dx, dy = end_x - x, end_y - y
+            step_x, step_y = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
+            for distance in range(1, abs(dx) + abs(dy) + 1):
+                yield x + distance * step_x, y + distance * step_y
+
+
+class RailLevel(GridLevel):
+    step_seconds = .24
+
+    def __init__(self):
+        super().__init__()
+        self.build_layout()
+        self.populate(placement for sector in self.guard_placements for placement in sector)
+        spawned = iter(self.enemies)
+        self.guards_by_stop = tuple(tuple(next(spawned) for _ in sector) for sector in self.guard_placements)
+        self.stops = (self.trips[0].route[0], *(trip.route[-1] for trip in self.trips))
+        self.rail_steps = tuple(tuple(trip.steps()) for trip in self.trips)
+        self.track_cells = {self.stops[0], *(cell for steps in self.rail_steps for cell in steps)}
+        route = (self.stops[0], *(point for trip in self.trips for point in trip.route[1:]))
+        self.rails = self.build_rails(route)
+        self.gate_cells = {cell for trip in self.trips for cell in trip.gates}
+        for x, y in self.gate_cells:
+            self.grid[y][x] = "X"
+        self.stop = 0
+        self.cart_cell = self.stops[0]
+        self.cart_target = None
+        self.cart_elapsed = 0.0
+        self.cart_step = 0
+        self.cart_blocked = False
+        self.pending_seals = set()
+
+    @staticmethod
+    def build_rails(route):
+        rails = ([], [])
+        for i, (x, y) in enumerate(route):
+            prev_x, prev_y = route[max(i - 1, 0)]
+            next_x, next_y = route[min(i + 1, len(route) - 1)]
+            dx, dy = next_x - prev_x, next_y - prev_y
+            step_x, step_y = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
+            # Deslocar a quina pelos dois eixos mantém os trilhos unidos na curva.
+            lead = -1.0 if i == 0 else 0.0
+            for rail, offset in zip(rails, (-.37, .37)):
+                rail.append((x + .5 - offset * step_y + lead * step_x,
+                             y + .5 + offset * step_x + lead * step_y))
+        return rails
+
+    @property
+    def delivered(self):
+        return self.stop == len(self.trips)
+
+    @property
+    def blocking_enemies(self):
+        return tuple(enemy for enemy in self.guards_by_stop[self.stop] if enemy.hp > 0)
+
+    @property
+    def can_extract(self):
+        return self.delivered and not self.blocking_enemies
+
+    def tile(self, x, y):
+        if (x, y) == self.cart_cell:
+            return "W"
+        return super().tile(x, y)
+
+    def dispatch(self):
+        if self.cart_target is not None or self.delivered or self.blocking_enemies:
+            return False
+        self.cart_target = self.stop + 1
+        self.cart_elapsed = 0
+        self.cart_step = 0
+        for x, y in self.trips[self.stop].gates:
+            self.grid[y][x] = "0"
+        return True
+
+    def advance(self, dt, actors):
+        changed = self.close_pending_seals(actors)
+        if self.cart_target is None:
+            return changed
+
+        self.cart_elapsed += dt
+        steps = self.rail_steps[self.stop]
+        while self.cart_elapsed >= self.step_seconds and self.cart_target is not None:
+            next_cell = steps[self.cart_step]
+            if any(self.occupies_cell(actor, next_cell) for actor in actors):
+                self.cart_elapsed = self.step_seconds
+                self.cart_blocked = True
+                break
+            self.cart_blocked = False
+            self.cart_elapsed -= self.step_seconds
+            self.cart_cell = next_cell
+            self.cart_step += 1
+            changed = True
+            if self.cart_step == len(steps):
+                trip = self.trips[self.stop]
+                self.stop = self.cart_target
+                self.cart_target = None
+                self.pending_seals.update(set(trip.gates).difference(trip.bypass))
+                self.close_pending_seals(actors)
+        return changed
+
+    def close_pending_seals(self, actors):
+        closed = set()
+        for x, y in self.pending_seals:
+            if any(self.occupies_cell(actor, (x, y)) for actor in actors):
+                continue
+            self.grid[y][x] = "X"
+            closed.add((x, y))
+        self.pending_seals.difference_update(closed)
+        return bool(closed)
+
+    def protected_cells(self):
+        return super().protected_cells() | self.track_cells | self.gate_cells
+
+
+class CargoLevel(RailLevel):
+    name = "ESTACAO DE CARGA"
+    spawn = (14.5, 21.0, -math.pi / 2)
+    exit = (14.5, 2.6)
+    trips = (
+        RailTrip(((14, 19), (14, 13)), ((10, 15), (11, 15), (14, 15), (18, 15), (19, 15)),
+                 ((18, 15), (19, 15))),
+        RailTrip(((14, 13), (14, 7)), ((10, 9), (11, 9), (14, 9), (18, 9), (19, 9)),
+                 ((10, 9), (11, 9))),
+    )
+    guard_placements = (
+        (("runner", 9.5, 17.5), ("flanker", 20.5, 17.5)),
+        (("spitter", 19.5, 13.5), ("flanker", 8.5, 12.5), ("flanker", 21.5, 10.5)),
+        (("brute", 13.5, 6.5), ("weaver", 8.5, 5.5), ("flanker", 20.5, 5.5)),
+    )
+
+    def build_layout(self):
+        self.carve(6, 4, 23, 22)
+        self.carve(12, 2, 18, 5)
+        for y in (15, 9):
+            self.grid[y][6:23] = ["1"] * 17
+        for x, y in ((8, 19), (20, 19), (9, 12), (17, 12), (20, 13),
+                     (9, 6), (17, 6), (20, 7)):
+            self.grid[y][x] = "2"
+        self.pickups = [
+            Pickup("health", 8.5, 20.5),
+            Pickup("shells", 19.5, 20.5),
+            Pickup("shells", 8.5, 11.5),
+            Pickup("health", 21.5, 11.5),
+            Pickup("shells", 12.5, 7.5),
+        ]
+
+
+class YardLevel(RailLevel):
+    name = "PATIO DE MANOBRAS"
+    spawn = (4.5, 21.0, -math.pi / 2)
+    exit = (9.5, 2.6)
+    step_seconds = .32
+    trips = (
+        RailTrip(((4, 19), (4, 16), (17, 16)),
+                 ((13, 14), (13, 16), (13, 19), (13, 20)), ((13, 19), (13, 20))),
+        RailTrip(((17, 16), (20, 16), (20, 9)),
+                 ((15, 12), (16, 12), (20, 12), (23, 12)), ((15, 12), (16, 12))),
+        RailTrip(((20, 9), (23, 9), (23, 7), (9, 7)),
+                 ((13, 5), (13, 7), (13, 9), (13, 10)), ((13, 9), (13, 10))),
+        RailTrip(((9, 7), (6, 7), (6, 3)),
+                 ((4, 4), (5, 4), (6, 4), (10, 4), (11, 4)), ((10, 4), (11, 4))),
+    )
+    guard_placements = (
+        (("runner", 8.5, 15.5), ("spitter", 11.5, 17.5)),
+        (("flanker", 22.5, 20.5), ("brute", 24.5, 16.5)),
+        (("weaver", 15.5, 10.5), ("spitter", 18.5, 5.5), ("flanker", 25.5, 5.5)),
+        (("flanker", 10.5, 8.5), ("brute", 5.5, 5.5)),
+        (("runner", 11.5, 3.5),),
+    )
+
+    def build_layout(self):
+        self.carve(2, 2, 26, 22)
+        for y in range(2, 22):
+            self.grid[y][13] = "1"
+        self.grid[12][2:26] = ["1"] * 24
+        self.grid[4][2:13] = ["1"] * 11
+        for x, y in ((6, 18), (7, 18), (10, 14), (11, 14), (15, 18), (16, 18), (23, 18),
+                     (16, 14), (24, 15), (17, 10), (21, 5), (22, 5), (24, 10), (11, 6),
+                     (4, 8), (8, 9), (9, 9), (3, 5), (8, 3)):
+            self.grid[y][x] = "2"
+        self.pickups = [
+            Pickup("shells", 3.5, 19.5),
+            Pickup("health", 11.5, 19.5),
+            Pickup("shells", 17.5, 20.5),
+            Pickup("health", 24.5, 14.5),
+            Pickup("shells", 16.5, 8.5),
+            Pickup("health", 20.5, 4.5),
+            Pickup("shells", 10.5, 10.5),
+            Pickup("health", 3.5, 6.5),
+        ]

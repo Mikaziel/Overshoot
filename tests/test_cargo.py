@@ -1,0 +1,239 @@
+"""Verifica as comportas, a cobertura e a continuação da campanha."""
+
+import math
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+os.environ["SDL_AUDIODRIVER"] = "dummy"
+os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
+
+import pygame
+
+from overshoot.cargo import CargoLevel, YardLevel
+from overshoot.checkpoints import load_checkpoint
+from overshoot.config import CYAN
+from overshoot.game import Game, PAUSE_BACK_BUTTON
+from overshoot.world import Enemy
+
+
+class CargoTests(unittest.TestCase):
+    def new_game(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        game = Game(headless=True, mute=True, seed=21,
+                    score_path=Path(folder.name) / "incursion.json")
+        self.addCleanup(game.close)
+        return game
+
+    def clear_stop(self, game):
+        for enemy in game.level.blocking_enemies:
+            game.damage_enemy(enemy, 1000, CYAN, 0)
+        game.finish_shot(False)
+
+    def test_cart_blocks_sight_and_opens_a_route_after_each_trip(self):
+        level = CargoLevel()
+        self.assertFalse(level.line_of_sight(14.5, 21, 14.5, 18))
+        self.assertFalse(level.can_stand(14.5, 19.5, .2))
+        first_sector = level.flow_field(*level.spawn[:2])
+        self.assertNotIn((14, 2), first_sector)
+
+        self.assertFalse(level.dispatch())
+        for guard in level.blocking_enemies:
+            self.assertIn((int(guard.x), int(guard.y)), first_sector)
+            guard.hp = 0
+        self.assertTrue(level.dispatch())
+        self.assertFalse(level.dispatch())
+        self.assertFalse(level.advance(.3, [(14.5, 18.5, .2)]))
+        self.assertEqual(level.cart_cell, level.stops[0])
+        self.assertTrue(level.cart_blocked)
+
+        self.assertTrue(level.advance(2, [(10.5, 15.5, .2)]))
+        self.assertEqual(level.cart_cell, level.stops[1])
+        self.assertFalse(level.cart_blocked)
+        self.assertEqual(level.tile(10, 15), "0")
+        self.assertTrue(level.advance(0, []))
+        self.assertEqual([level.tile(x, 15) for x in (10, 14, 18)], ["X", "X", "0"])
+        first_route = level.flow_field(*level.spawn[:2])
+        self.assertIn((14, 12), first_route)
+        self.assertNotIn((14, 2), first_route)
+
+        self.assertFalse(level.dispatch())
+        for guard in level.blocking_enemies:
+            self.assertIn((int(guard.x), int(guard.y)), first_route)
+            guard.hp = 0
+        self.assertTrue(level.dispatch())
+        self.assertTrue(level.advance(2, []))
+        self.assertTrue(level.delivered)
+        self.assertFalse(level.dispatch())
+        self.assertEqual([level.tile(x, 9) for x in (10, 14, 18)], ["0", "X", "X"])
+        self.assertIn((14, 2), level.flow_field(*level.spawn[:2]))
+
+    def test_campaign_transfers_equipment_and_resets_cart_on_retry(self):
+        game = self.new_game()
+        game.start(stage=1)
+        game.health, game.shells, game.weapon = 63, 19, 1
+        game.mod, game.overload_charge, game.overload_variant = "impact", 32, "onda"
+        game.finish("win")
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "cargo")
+        game.confirm_menu()
+        self.assertEqual((game.state, game.stage, game.health, game.shells, game.weapon),
+                         ("play", 2, 63, 19, 1))
+        self.assertEqual((game.mod, game.overload_charge, game.overload_variant), ("impact", 32, "onda"))
+        self.assertEqual(game.interaction()[0], "locked_cart")
+        self.clear_stop(game)
+        game.interact()
+        game.update_cargo(2)
+        self.assertEqual(game.level.stop, 1)
+        game.hurt(1000)
+        self.assertEqual(game.state, "dead")
+        game.retry()
+        self.assertEqual((game.state, game.stage, game.level.stop, game.health, game.shells),
+                         ("play", 2, 0, 63, 19))
+        game.back_to_menu()
+        game.checkpoint = load_checkpoint(game.campaign_path)
+        game.confirm_menu()
+        self.assertEqual((game.px, game.py, game.angle), CargoLevel.spawn)
+
+        game.px, game.py = game.level.exit
+        self.assertEqual(game.interaction()[0], "locked_exit")
+        game.update(0)
+        self.assertEqual(game.state, "play")
+        for _ in range(2):
+            cart_x, cart_y = game.level.cart_cell
+            game.px, game.py, game.angle = cart_x + .5, cart_y + 1.5, -math.pi / 2
+            self.assertTrue(game.level.can_stand(game.px, game.py, .2))
+            self.assertEqual(game.interaction()[0], "locked_cart")
+            game.interact()
+            self.assertIsNone(game.level.cart_target)
+            first_guard = game.level.blocking_enemies[0]
+            game.damage_enemy(first_guard, 1000, CYAN, 0)
+            game.finish_shot(False)
+            self.assertEqual(game.interaction()[0], "locked_cart")
+            self.clear_stop(game)
+            self.assertEqual(game.interaction()[0], "cart")
+            game.interact()
+            game.update_cargo(2)
+        game.px, game.py = game.level.exit
+        self.assertTrue(game.level.delivered)
+        for guard in game.level.blocking_enemies[:-1]:
+            game.damage_enemy(guard, 1000, CYAN, 0)
+        game.finish_shot(False)
+        self.assertEqual(game.kills, 7)
+        self.assertEqual(game.interaction()[0], "locked_exit")
+        game.interact()
+        game.update(0)
+        self.assertEqual(game.state, "play")
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "cargo")
+        self.clear_stop(game)
+        self.assertEqual(game.interaction()[0], "exit")
+        game.update(0)
+        self.assertEqual(game.state, "win")
+        self.assertEqual(game.kills, 8)
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "yard")
+        game.confirm_menu()
+        self.assertEqual((game.state, game.stage, game.shells), ("play", 3, 19))
+        self.assertEqual((game.px, game.py, game.angle), YardLevel.spawn)
+        game.back_to_menu()
+        game.checkpoint = load_checkpoint(game.campaign_path)
+        game.confirm_menu()
+        self.assertEqual((game.stage, game.level.stop, game.mod), (3, 0, "impact"))
+
+    def test_yard_enemies_block_all_dispatches_and_the_platform(self):
+        game = self.new_game()
+        game.start(stage=2)
+        game.finish("win")
+        game.confirm_menu()
+        level = game.level
+        for index, trip in enumerate(level.trips):
+            x, y = level.cart_cell
+            game.px, game.py, game.angle = x + .5, y + 1.5, -math.pi / 2
+            self.assertEqual(game.interaction()[0], "locked_cart")
+            game.interact()
+            self.assertIsNone(level.cart_target)
+            self.assertTrue(all(level.tile(*gate) == "X" for gate in trip.gates))
+
+            for enemy in level.blocking_enemies:
+                self.assertEqual(game.interaction()[0], "locked_cart")
+                game.damage_enemy(enemy, 1000, CYAN, 0)
+                game.finish_shot(False)
+            self.assertEqual(game.interaction()[0], "cart")
+            game.interact()
+            game.update_cargo(10)
+            self.assertEqual(level.stop, index + 1)
+
+        self.assertTrue(level.delivered)
+        game.px, game.py = game.level.exit
+        self.assertEqual(game.interaction()[0], "locked_exit")
+        game.interact()
+        game.update(0)
+        self.assertEqual(game.state, "play")
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "yard")
+
+        final_guard, = level.blocking_enemies
+        game.damage_enemy(final_guard, 1000, CYAN, 0)
+        game.finish_shot(False)
+        self.assertEqual(game.interaction()[0], "exit")
+        game.update(0)
+        self.assertEqual(game.state, "win")
+        self.assertEqual(game.kills, 10)
+        self.assertIsNone(load_checkpoint(game.campaign_path))
+        game.confirm_menu()
+        self.assertEqual(game.state, "menu")
+
+    def test_yard_cart_turns_and_all_sections_have_a_lateral_route(self):
+        level = YardLevel()
+        exit_cell = tuple(map(int, level.exit))
+        self.assertNotIn(exit_cell, level.flow_field(*level.spawn[:2]))
+        for index, trip in enumerate(level.trips):
+            self.assertFalse(level.dispatch())
+            reachable = level.flow_field(*level.spawn[:2])
+            for enemy in level.blocking_enemies:
+                self.assertIn((int(enemy.x), int(enemy.y)), reachable)
+                enemy.hp = 0
+            self.assertTrue(level.dispatch())
+            for expected in level.rail_steps[index]:
+                x, y = level.cart_cell
+                self.assertEqual(abs(x - expected[0]) + abs(y - expected[1]), 1)
+                self.assertEqual(level.tile(*expected), "0")
+                self.assertTrue(level.advance(level.step_seconds, []))
+                self.assertEqual(level.cart_cell, expected)
+            self.assertEqual(level.stop, index + 1)
+            reachable = level.flow_field(*level.spawn[:2])
+            self.assertTrue(set(trip.bypass).issubset(reachable))
+            self.assertEqual(exit_cell in reachable, level.delivered)
+
+    def test_pause_can_return_to_menu_with_mac_key_or_button(self):
+        game = self.new_game()
+        for event in (pygame.event.Event(pygame.KEYDOWN, key=pygame.K_BACKSPACE),
+                      pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DELETE),
+                      pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1)):
+            game.start(stage=3)
+            game.pause()
+            with patch.object(game, "virtual_mouse", return_value=PAUSE_BACK_BUTTON.center):
+                game.render()
+                pygame.event.post(event)
+                game.events()
+            self.assertEqual(game.state, "menu")
+
+    def test_flanker_moves_off_axis_then_fires(self):
+        game = self.new_game()
+        game.start(stage=2)
+        game.px, game.py, game.angle = 12.5, 20.5, -math.pi / 2
+        flanker = Enemy("flanker", 12.5, 17.5, cooldown=0)
+        game.level.enemies = [flanker]
+        game.update_enemies(.2)
+        self.assertGreater(abs(flanker.x - 12.5), .1)
+        self.assertEqual(game.projectiles, [])
+
+        game.angle += math.pi
+        game.update_enemies(.2)
+        self.assertEqual([shot.appearance for shot in game.projectiles], ["plasma"])
+        game.render()
+
+
+if __name__ == "__main__":
+    unittest.main()

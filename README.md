@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.6 — Treino de Encontros**
+**Versão 0.7 — Estação de Carga e Pátio de Manobras**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -13,7 +13,14 @@ Um FPS retrô pixelado em Python e Pygame.
   Sentinela para liberar o terminal atrás dela. Desligue o reator e você terá
   **30 segundos** para extrair perto do ponto inicial. Os atalhos ficam no
   mapa e fecham aos poucos. A rota principal continua acessível. Dá para
-  escapar com inimigos ainda vivos.
+  escapar com inimigos ainda vivos. Continue até a Estação de Carga, a
+  terceira fase. Limpe cada setor, mire no vagão e pressione **E** para
+  despachá-lo. Ele serve de cobertura, e as comportas deixam uma passagem
+  lateral aberta a cada trecho. Entregue a carga e elimine as criaturas do
+  último setor para seguir pela plataforma ao Pátio de Manobras.
+  No pátio, o trilho dobra entre quatro setores e a mesma regra libera cada
+  parada e a saída final. Segure **Tab** para localizar as criaturas que
+  ainda bloqueiam a parada, os trilhos já explorados e o vagão.
 - **Incursão** — encare cinco ondas na Arena 07. Entre elas, escolha vida,
   cartuchos ou uma melhoria. A partir da quinta onda, escolha entre
   extrair para registrar a pontuação ou enfrentar outra onda mais forte.
@@ -29,11 +36,14 @@ a mesma variante. O melhor tempo é salvo por combinação de encontro, kit e
 variante, com a precisão como desempate. Os treinos usam recordes próprios.
 
 A campanha salva automaticamente ao concluir o Setor 07, ao entrar na arena
-da Sentinela e ao derrotá-la. **Continuar** no menu retoma o último ponto salvo
-mesmo depois de fechar o jogo. Após uma derrota no Subnível 03, **R** retoma
-o checkpoint. Se a derrota ocorrer durante a fuga, você volta antes de acionar
+da Sentinela, ao derrotá-la, ao concluir a Evacuação e ao chegar ao Pátio de Manobras.
+**Continuar** no menu
+retoma o último ponto salvo mesmo depois de fechar o jogo. Após uma derrota no
+Subnível 03, **R** retoma o checkpoint. Se a derrota ocorrer durante a fuga, você volta antes de acionar
 o terminal, com o equipamento e o tempo total de 30 segundos disponíveis
-para a nova tentativa. O arquivo de campanha é encerrado na extração.
+para a nova tentativa. Na Estação de Carga ou no Pátio de Manobras, **R**
+volta à primeira parada do mapa atual com o equipamento da chegada.
+O checkpoint é apagado ao concluir a campanha na plataforma do pátio.
 Escolher **Nova campanha** quando há progresso salvo pede confirmação.
 
 O cenário nasce de um mapa 2D e é desenhado por raycasting. A resolução interna
@@ -84,11 +94,11 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | Shift | Correr |
 | Espaço | Dash na direção do movimento; recarga de 1,6 s |
 | Q | Ativar a Sobrecarga quando a barra estiver cheia |
-| E | Interagir com portas, estações, terminais e saída |
+| E | Interagir com portas, estações, terminais, vagão e saída |
 | 1 / 2 / 3 ou clique nas telas de escolha | Selecionar Sobrecarga, mod, circuito ou recompensa |
 | Tab, mantido | Consultar mapa; o combate continua |
 | Esc | Pausar ou continuar. Na tela de resultado, voltar ao menu |
-| Backspace durante a pausa | Voltar ao menu |
+| Backspace / Delete (⌫) ou botão Voltar ao menu durante a pausa | Voltar ao menu |
 | R, na tela de resultado | Reiniciar ou retomar checkpoint após derrota |
 | M | Ativar / silenciar som |
 | F11 | Alternar tela cheia |
@@ -117,6 +127,8 @@ Trocar de aplicativo pausa a partida e libera o cursor.
   na direção em que você estava. Use cobertura ou desvie para os lados.
 - **Tecelão:** sinaliza uma posição e cria uma barreira temporária. Dois disparos
   comuns ou a derrota do Tecelão removem a barreira.
+- **Flanqueador:** procura um ângulo lateral antes de disparar. Use o vagão
+  ou as divisórias da Estação de Carga para cortar sua linha de visão.
 - **Sentinela:** use as colunas contra as rajadas. Quando ela preparar a
   investida, fique entre o chefe e um pilar marcado e desvie para o lado.
   O impacto expõe o núcleo por alguns segundos. Aproveite para usar a escopeta
@@ -134,6 +146,7 @@ overshoot/cli.py       Opções de execução
 overshoot/config.py    Resolução, armas, cores e balanceamento
 overshoot/world.py     Mapa, raios, navegação e colisões
 overshoot/stages.py    Subnível 03 e Arena 07
+overshoot/cargo.py     Estação de Carga, Pátio de Manobras, trilhos e comportas
 overshoot/sentinel.py  Ataques e comportamento da Sentinela
 overshoot/contracts.py Desafios e bônus da campanha
 overshoot/records.py   Recorde e contratos salvos no Mac
@@ -157,6 +170,8 @@ Para iniciar sem som ou gerar um quadro de diagnóstico:
 ```sh
 .venv/bin/python main.py --mute
 .venv/bin/python main.py --scene play --screenshot /tmp/overshoot.png
+.venv/bin/python main.py --scene cargo --mute
+.venv/bin/python main.py --scene yard --mute
 ```
 
 No macOS, os arquivos em `~/Library/Application Support/Overshoot/` guardam

@@ -15,7 +15,7 @@ class Art:
     def __init__(self):
         self.fonts = {}
         self.wall_columns = {}
-        for tile in ("1", "2", "S", "D", "L", "B", "C", "X"):
+        for tile in ("1", "2", "S", "D", "L", "B", "C", "X", "W"):
             texture = self.wall_texture(tile)
             shades = []
             for shade in range(16):
@@ -25,7 +25,7 @@ class Art:
                 shades.append([darkened.subsurface((u, 0, 1, 64)).copy() for u in range(64)])
             self.wall_columns[tile] = shades
         self.monsters = {kind: [self.monster(kind, frame) for frame in range(4)]
-                         for kind in ("runner", "spitter", "brute", "weaver")}
+                         for kind in ("runner", "spitter", "brute", "weaver", "flanker")}
         self.sentinel_sprites = {state: self.sentinel_sprite(state) for state in (
             "patrol", "aim_volley", "aim_charge", "charge", "recover", "exposed")}
         self.pickups = {kind: self.pickup(kind) for kind in ("health", "shells", "key")}
@@ -89,6 +89,24 @@ class Art:
     def wall_texture(self, tile):
         rng = random.Random(17 + ord(tile))
         image = pygame.Surface((64, 64))
+        if tile == "W":
+            image.fill((27, 37, 42))
+            pygame.draw.rect(image, (52, 90, 91), (2, 2, 60, 47))
+            pygame.draw.rect(image, (103, 155, 148), (2, 2, 60, 2))
+            for x in (4, 12, 22, 32, 42, 52, 59):
+                pygame.draw.line(image, (34, 63, 66), (x, 5), (x, 46), 2)
+                pygame.draw.line(image, (82, 126, 120), (x + 1, 5), (x + 1, 46))
+            pygame.draw.rect(image, (22, 40, 43), (11, 17, 42, 18))
+            pygame.draw.rect(image, (123, 165, 149), (11, 17, 42, 18), 1)
+            self.text(image, "CARGA", (32, 20), 12, (220, 226, 174), "center")
+            pygame.draw.rect(image, (160, 101, 47), (2, 48, 60, 6))
+            for x in range(4, 62, 9):
+                pygame.draw.line(image, (234, 173, 82), (x, 49), (x - 3, 53), 2)
+            for x in (14, 50):
+                pygame.draw.circle(image, (15, 22, 25), (x, 57), 6)
+                pygame.draw.circle(image, (63, 80, 82), (x, 57), 3)
+            pygame.draw.rect(image, (82, 98, 94), (26, 55, 12, 3))
+            return image
         if tile == "B":
             image.fill((44, 23, 56))
             for x in range(-64, 106, 11):
@@ -253,6 +271,29 @@ class Art:
             draw.ellipse(image, (184, 220, 87), (21, 22, 8, 6))
             draw.rect(image, (225, 233, 162), (20, 18, 2, 4))
             draw.rect(image, (225, 233, 162), (27, 18, 2, 3))
+        elif kind == "flanker":
+            steel, edge, shade = (91, 110, 157), (154, 175, 190), (57, 63, 103)
+            for x, stride in ((17, step), (31, -step)):
+                foot = x + stride
+                draw.line(image, outline, (x, 41), (foot, 59), 8)
+                draw.line(image, shade, (x, 43), (foot, 58), 4)
+                draw.rect(image, outline, (foot - 5, 57, 10, 5))
+                draw.rect(image, steel, (foot - 4, 57, 8, 2))
+            draw.line(image, outline, (14, 24), (6, 42), 10)
+            draw.line(image, steel, (14, 25), (6, 40), 5)
+            draw.polygon(image, outline, ((14, 20), (33, 20), (37, 33), (30, 47), (18, 47), (10, 31)))
+            draw.polygon(image, steel, ((16, 23), (31, 23), (33, 33), (28, 44), (20, 44), (14, 32)))
+            draw.polygon(image, shade, ((15, 32), (32, 32), (28, 43), (21, 43)))
+            draw.line(image, edge, (16, 25), (31, 25), 2)
+            draw.rect(image, ORANGE, (22, 34, 5, 3))
+            draw.line(image, outline, (34, 24), (41, 39), 12)
+            draw.line(image, shade, (34, 25), (41, 40), 8)
+            draw.rect(image, edge, (36, 33, 9, 3))
+            draw.rect(image, ORANGE, (38, 39, 7, 3))
+            draw.polygon(image, outline, ((15, 11), (23, 5), (32, 9), (36, 17), (29, 24), (18, 23)))
+            draw.polygon(image, steel, ((18, 12), (24, 8), (30, 11), (32, 17), (27, 21), (20, 20)))
+            draw.rect(image, outline, (19, 13, 13, 5))
+            draw.line(image, (254, 197, 99), (21, 15), (30, 15), 2)
         elif kind == "weaver":
             body, shade = (117, 63, 147), (68, 40, 93)
             for side in (-1, 1):

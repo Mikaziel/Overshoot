@@ -14,6 +14,8 @@ CHECKPOINT_LABELS = {
     "sublevel": "INICIO DO SUBNIVEL 03",
     "sentinel": "ARENA DA SENTINELA",
     "evacuation": "TERMINAL DE EVACUACAO",
+    "cargo": "ESTACAO DE CARGA",
+    "yard": "PATIO DE MANOBRAS",
 }
 OVERLOAD_VARIANTS = ("fenda", "onda", "rebote")
 
@@ -74,7 +76,7 @@ class Checkpoint:
         point = choice(data["point"], CHECKPOINT_LABELS)
         x, y, angle = data["position"]
         shots = integer(data["shots"], 0, 10_000_000)
-        power = choice(data["power"], (None,) if point == "sublevel" else ("lights", "lift"))
+        power = choice(data["power"], (None,) if point in ("sublevel", "cargo", "yard") else ("lights", "lift"))
         return cls(
             point=point,
             position=(*coordinates(x, y), number(angle, -7, 7)),

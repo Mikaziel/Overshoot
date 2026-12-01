@@ -9,6 +9,7 @@ import pygame
 from . import __version__
 from .art import Art
 from .audio import Audio
+from .cargo import CargoLevel, RailLevel, YardLevel
 from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
                           load_checkpoint, write_checkpoint)
 from .config import (CYAN, ENEMIES, ESCAPE_SECONDS, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
@@ -52,7 +53,11 @@ TRAINING_BACK_BUTTON = pygame.Rect(44, 221, 190, 30)
 TRAINING_START_BUTTON = pygame.Rect(246, 221, 190, 30)
 CONTRACT_BACK = pygame.Rect(158, 214, 164, 28)
 OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
+PAUSE_BACK_BUTTON = pygame.Rect(130, 194, 220, 30)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
+CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel)
+NEXT_CHECKPOINT = ("sublevel", "cargo", "yard")
+ENTRY_STAGES = {point: stage for stage, point in enumerate(NEXT_CHECKPOINT, start=1)}
 
 
 class Game:
@@ -100,7 +105,7 @@ class Game:
     def reset(self, mode="campaign", stage=0):
         self.mode = mode
         self.stage = stage
-        self.level = ArenaLevel() if mode == "arena" else (ReactorLevel() if stage else Level())
+        self.level = ArenaLevel() if mode == "arena" else CAMPAIGN_LEVELS[stage]()
         self.px, self.py, self.angle = self.level.spawn
         self.health = 100
         self.shells = 12
@@ -135,8 +140,12 @@ class Game:
         self.dash_direction = (0.0, 0.0)
         self.walk_phase = 0.0
         self.moving = False
-        self.message = ("SUBNIVEL 03. Encontre o terminal de energia." if stage
-                        else "SETOR 07. Acerte criaturas para carregar a Sobrecarga.")
+        self.message = (
+            "SETOR 07. Acerte criaturas para carregar a Sobrecarga.",
+            "SUBNIVEL 03. Encontre o terminal de energia.",
+            "ESTACAO DE CARGA. Limpe o setor para despachar o vagao.",
+            "PATIO DE MANOBRAS. Limpe o setor para despachar o vagao.",
+        )[stage]
         self.message_time = 4.5
         self.projectiles = []
         self.particles = []
@@ -247,8 +256,10 @@ class Game:
         elif self.state == "win":
             if self.mode == "training":
                 self.start_training()
-            elif self.mode == "campaign" and self.stage == 0 and self.checkpoint:
+            elif self.mode == "campaign" and self.stage < len(NEXT_CHECKPOINT) and self.checkpoint:
                 self.resume_checkpoint()
+            elif self.mode == "campaign" and self.stage == len(NEXT_CHECKPOINT):
+                self.back_to_menu()
             else:
                 self.start(self.mode, self.stage)
         elif self.state == "menu":
@@ -260,7 +271,7 @@ class Game:
     def retry(self):
         if self.mode == "training":
             self.start_training()
-        elif self.mode == "campaign" and self.stage == 1 and self.checkpoint:
+        elif self.mode == "campaign" and self.stage > 0 and self.checkpoint:
             self.resume_checkpoint()
         else:
             self.start(self.mode, self.stage)
@@ -273,10 +284,11 @@ class Game:
     def save_checkpoint(self, point):
         if self.mode != "campaign":
             return
-        at_start = point == "sublevel"
+        entry_stage = ENTRY_STAGES.get(point)
+        at_start = entry_stage is not None
         self.update_checkpoint(Checkpoint(
             point=point,
-            position=ReactorLevel.spawn if at_start else (self.px, self.py, self.angle),
+            position=CAMPAIGN_LEVELS[entry_stage].spawn if at_start else (self.px, self.py, self.angle),
             health=max(self.health, 45 if at_start else 1),
             shells=max(self.shells, 8) if at_start else self.shells,
             weapon=self.weapon,
@@ -300,7 +312,7 @@ class Game:
 
     def resume_checkpoint(self):
         saved = self.checkpoint
-        self.start(stage=1)
+        self.start(stage=ENTRY_STAGES.get(saved.point, 1))
         self.health, self.shells, self.weapon = saved.health, saved.shells, saved.weapon
         self.mod, self.overload_charge = saved.mod, saved.charge
         self.overload_variant = saved.variant
@@ -308,7 +320,7 @@ class Game:
         self.shots_fired, self.shots_hit = saved.shots, saved.hits
         self.completed_contracts = set(saved.contracts)
 
-        if saved.point != "sublevel":
+        if saved.point not in ENTRY_STAGES:
             self.restore_reactor_checkpoint(saved)
         self.notify(f"CHECKPOINT | {CHECKPOINT_LABELS[saved.point]}", 3.5)
 
@@ -451,6 +463,12 @@ class Game:
             self.state = "play"
             self.capture_mouse(True)
 
+    def leave_pause(self):
+        if self.mode == "training":
+            self.open_training_menu()
+        else:
+            self.back_to_menu()
+
     def notify(self, text, duration=3):
         self.message, self.message_time = text, duration
 
@@ -487,11 +505,8 @@ class Game:
                         self.open_training_menu()
                     else:
                         self.back_to_menu()
-                elif event.key == pygame.K_BACKSPACE and self.state == "pause":
-                    if self.mode == "training":
-                        self.open_training_menu()
-                    else:
-                        self.back_to_menu()
+                elif event.key in (pygame.K_BACKSPACE, pygame.K_DELETE) and self.state == "pause":
+                    self.leave_pause()
                 elif self.state == "training_menu":
                     self.training_menu_key(event.key)
                 elif self.state == "choice":
@@ -562,7 +577,10 @@ class Game:
                                 self.choose(index)
                                 break
                     elif self.state in ("pause", "dead", "win"):
-                        if OVERLAY_BUTTON.collidepoint(self.virtual_mouse()):
+                        cursor = self.virtual_mouse()
+                        if self.state == "pause" and PAUSE_BACK_BUTTON.collidepoint(cursor):
+                            self.leave_pause()
+                        elif OVERLAY_BUTTON.collidepoint(cursor):
                             self.confirm_menu()
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 self.fire_held = False
@@ -611,6 +629,8 @@ class Game:
     def interaction(self):
         dx, dy = math.cos(self.angle), math.sin(self.angle)
         hit = self.level.raycast(self.px, self.py, dx, dy)
+        if isinstance(self.level, RailLevel):
+            return self.cargo_interaction(hit)
         if hit.tile == "X" and hit.distance < 1.45:
             return "sealed", "PASSAGEM SELADA. USE A ROTA PRINCIPAL."
         if hit.tile == "S" and hit.distance < 1.45:
@@ -645,6 +665,28 @@ class Game:
                 return "exit", "[E] EXTRAIR"
         return None, ""
 
+    def cargo_interaction(self, hit):
+        level = self.level
+        if self.is_near(level.exit, 1.3):
+            if level.can_extract:
+                return "exit", "[E] SAIR PELA PLATAFORMA"
+            if level.delivered:
+                return "locked_exit", "LIMPE A PLATAFORMA ANTES DE SAIR [TAB]"
+            return "locked_exit", "LEVE O VAGAO A PLATAFORMA"
+        if hit.tile == "W" and hit.distance < 1.65:
+            if level.cart_blocked:
+                return None, "LIBERE O TRILHO"
+            if level.cart_target is not None:
+                return None, "VAGAO EM MOVIMENTO"
+            if level.delivered:
+                return None, "CARGA ENTREGUE. SIGA PARA A PLATAFORMA"
+            if level.blocking_enemies:
+                return "locked_cart", "VAGAO BLOQUEADO. LIMPE O SETOR [TAB]"
+            return "cart", "[E] DESPACHAR VAGAO"
+        if hit.tile == "X" and hit.distance < 1.45:
+            return "sealed", "PASSAGEM SELADA. USE OUTRA ROTA."
+        return None, ""
+
     def interact(self):
         action, hint = self.interaction()
         if action == "secret":
@@ -667,10 +709,15 @@ class Game:
             self.notify("ARENA BLOQUEADA. Elimine as criaturas do Subnivel.")
         elif action in ("power", "mod"):
             self.open_choice(action)
-        elif action in ("locked_exit", "sealed"):
+        elif action in ("locked_cart", "locked_exit", "sealed"):
             self.notify(hint)
         elif action == "shutdown":
             self.start_escape()
+        elif action == "cart":
+            if self.level.dispatch():
+                self.flow_timer = 0
+                self.audio.play("door", .55)
+                self.notify("VAGAO DESPACHADO. Avance pelo trilho ou pelas laterais.", 3)
         elif action == "exit":
             self.finish("win")
 
@@ -712,7 +759,7 @@ class Game:
             return targets[0], None
         if wall.distance >= max_distance:
             return None, None
-        if can_bounce and wall.tile in ("2", "C"):
+        if can_bounce and wall.tile in ("2", "C", "W"):
             bounce_x = x + dx * (wall.distance - .025)
             bounce_y = y + dy * (wall.distance - .025)
             self.spark(bounce_x, bounce_y, PULSE, 5)
@@ -914,7 +961,7 @@ class Game:
             self.flow_timer = 0
         if self.rng.random() < .3:
             self.level.pickups.append(Pickup("shells", enemy.x, enemy.y))
-        if self.mode != "campaign":
+        if self.mode != "campaign" or isinstance(self.level, RailLevel):
             return
         if self.kills == self.level.total_enemies:
             self.notify("SETOR LIMPO! Desligue o reator na arena." if self.stage
@@ -966,13 +1013,13 @@ class Game:
             if self.mode == "campaign":
                 if not self.stage and self.medkits_used == 0:
                     self.award_contract("no_medkits", announce=False)
-                if self.stage and self.escape_time is not None and self.escape_time >= ESCAPE_CONTRACT_TIME:
+                if self.stage == 1 and self.escape_time is not None and self.escape_time >= ESCAPE_CONTRACT_TIME:
                     self.award_contract("escape", announce=False)
             self.score += max(0, 1500 - int(self.elapsed * 3)) + self.health * 5
             self.audio.play("win", .4)
             if self.mode == "campaign":
-                if not self.stage:
-                    self.save_checkpoint("sublevel")
+                if self.stage < len(NEXT_CHECKPOINT):
+                    self.save_checkpoint(NEXT_CHECKPOINT[self.stage])
                 elif self.checkpoint:
                     self.update_checkpoint(None)
         if self.mode == "training":
@@ -1049,7 +1096,9 @@ class Game:
                 else:
                     nx, ny = self.px, self.py
         self.px, self.py = nx, ny
-        if self.stage and self.level.enter_sentinel_room(nx, ny):
+        if isinstance(self.level, RailLevel):
+            self.update_cargo(dt)
+        if self.stage == 1 and self.level.enter_sentinel_room(nx, ny):
             self.save_checkpoint("sentinel")
             self.flow_timer = 0
             self.audio.play("sentinel_aim", .65)
@@ -1079,10 +1128,27 @@ class Game:
             p["vz"] -= 3 * dt
         self.particles[:] = [p for p in self.particles if p["life"] > 0]
         if self.is_near(self.level.exit, .65):
-            if self.stage and self.escape_time is not None:
+            if isinstance(self.level, RailLevel) and self.level.can_extract:
+                self.finish("win")
+            elif self.stage == 1 and self.escape_time is not None:
                 self.finish("win")
             elif not self.stage and self.level.gate_open and self.kills == self.level.total_enemies:
                 self.finish("win")
+
+    def update_cargo(self, dt):
+        level = self.level
+        previous_stop = level.stop
+        if level.advance(dt, self.actors()):
+            self.flow_timer = 0
+        if level.stop != previous_stop:
+            self.audio.play("key", .55)
+            if level.can_extract:
+                message = "CARGA ENTREGUE. Alcance a plataforma ao norte."
+            elif level.delivered:
+                message = "CARGA ENTREGUE. Limpe a plataforma."
+            else:
+                message = f"PARADA {level.stop + 1}. Use a passagem lateral aberta."
+            self.notify(message, 4)
 
     def update_enemies(self, dt):
         for enemy in self.level.enemies:
@@ -1102,6 +1168,16 @@ class Game:
             if not enemy.alert:
                 continue
             spec = ENEMIES[enemy.kind]
+            flank = None
+            if enemy.kind == "flanker" and los:
+                facing = (-dx * math.cos(self.angle) - dy * math.sin(self.angle)) / distance
+                if facing > .5 and distance > 1.6:
+                    flank = self.flank_position(enemy)
+                elif .7 < distance < 6.8 and enemy.cooldown <= 0:
+                    self.projectiles.append(Projectile(enemy.x, enemy.y, dx / distance * 4.1,
+                                                       dy / distance * 4.1, spec["damage"], appearance="plasma"))
+                    enemy.cooldown, enemy.flash = 1.65, .12
+                    self.audio.play("sentinel_volley", .23)
             if enemy.kind == "weaver" and self.update_weaver(enemy, dt, dx / distance, dy / distance, distance, los):
                 continue
             if enemy.charge > 0:
@@ -1133,7 +1209,7 @@ class Game:
                 self.audio.play("spit", .16)
             if distance < .55 or (enemy.kind in ("spitter", "weaver") and los and distance < 4):
                 continue
-            tx, ty = self.level.waypoint(enemy, self.flow, self.px, self.py)
+            tx, ty = flank if flank is not None else self.level.waypoint(enemy, self.flow, self.px, self.py)
             mx, my = tx - enemy.x, ty - enemy.y
             length = math.hypot(mx, my)
             if length > .02:
@@ -1150,6 +1226,18 @@ class Game:
                 enemy.x, enemy.y = self.level.move(enemy.x, enemy.y,
                     mx / length * spec["speed"] * dt,
                     my / length * spec["speed"] * dt, spec["radius"])
+
+    def flank_position(self, enemy):
+        forward_x, forward_y = math.cos(self.angle), math.sin(self.angle)
+        radius = ENEMIES["flanker"]["radius"]
+        candidates = []
+        for side in (-1, 1):
+            x = self.px - forward_x * .55 - forward_y * 2.25 * side
+            y = self.py - forward_y * .55 + forward_x * 2.25 * side
+            if self.level.can_stand(x, y, radius) and self.level.line_of_sight(enemy.x, enemy.y, x, y):
+                candidates.append((x, y))
+        return min(candidates, key=lambda p: math.hypot(p[0] - enemy.x, p[1] - enemy.y),
+                   default=None)
 
     def can_place_barrier(self, cell):
         if self.level.tile(*cell) != "0" or cell in self.level.protected_cells():
@@ -1239,26 +1327,29 @@ class Game:
         self.screen.set_clip((0, int(horizon) + 1, WIDTH, HEIGHT - int(horizon)))
         extent = 10
         grid_color = (40, 30, 37) if emergency else (44, 56, 57)
-        for axis in (0, 1):
-            for line in range(-extent, extent + 1):
-                if axis == 0:
-                    a = self.project(int(self.px) + line, self.py - extent)
-                    b = self.project(int(self.px) + line, self.py + extent)
-                else:
-                    a = self.project(self.px - extent, int(self.py) + line)
-                    b = self.project(self.px + extent, int(self.py) + line)
-                if a[0] < .12 and b[0] < .12:
-                    continue
-                if a[0] < .12:
-                    t = (.12 - a[0]) / (b[0] - a[0])
-                    a = (.12, a[1] + (b[1] - a[1]) * t)
-                elif b[0] < .12:
-                    t = (.12 - b[0]) / (a[0] - b[0])
-                    b = (.12, b[1] + (a[1] - b[1]) * t)
-                pa = (WIDTH / 2 + a[1] * PROJECTION / a[0], horizon + .55 * PROJECTION / a[0])
-                pb = (WIDTH / 2 + b[1] * PROJECTION / b[0], horizon + .55 * PROJECTION / b[0])
-                pygame.draw.line(self.screen, grid_color, pa, pb)
+        for offset in range(-extent, extent + 1):
+            x, y = int(self.px) + offset, int(self.py) + offset
+            self.draw_floor_line((x, self.py - extent), (x, self.py + extent), horizon, grid_color)
+            self.draw_floor_line((self.px - extent, y), (self.px + extent, y), horizon, grid_color)
+        if isinstance(self.level, RailLevel):
+            for rail in self.level.rails:
+                for start, end in zip(rail, rail[1:]):
+                    self.draw_floor_line(start, end, horizon, (108, 109, 91), 2)
         self.screen.set_clip(old_clip)
+
+    def draw_floor_line(self, start, end, horizon, color, width=1):
+        a, b = self.project(*start), self.project(*end)
+        if a[0] < .12 and b[0] < .12:
+            return
+        if a[0] < .12:
+            t = (.12 - a[0]) / (b[0] - a[0])
+            a = (.12, a[1] + (b[1] - a[1]) * t)
+        elif b[0] < .12:
+            t = (.12 - b[0]) / (a[0] - b[0])
+            b = (.12, b[1] + (a[1] - b[1]) * t)
+        pa = (WIDTH / 2 + a[1] * PROJECTION / a[0], horizon + .55 * PROJECTION / a[0])
+        pb = (WIDTH / 2 + b[1] * PROJECTION / b[0], horizon + .55 * PROJECTION / b[0])
+        pygame.draw.line(self.screen, color, pa, pb, width)
 
     def render_world(self):
         horizon = HEIGHT * .44 + (math.sin(self.walk_phase) * 1.1 if self.moving else 0)
@@ -1278,7 +1369,7 @@ class Game:
             top = int(horizon - .60 * PROJECTION / depth)
             darkness = min(10, 2 + int(depth * 1.3)) if emergency else 0
             shade = max(0, min(15, int(15 / (1 + depth * .065)) - hit.side * 2 - darkness))
-            texture_u = min(63, max(0, int(hit.texture_u * 64)))
+            texture_u = min(63, max(0, int((1 - hit.texture_u) * 64)))
             tex = self.art.wall_columns[hit.tile][shade][texture_u]
             strip = pygame.transform.scale(tex, (2, height))
             self.screen.blit(strip, (column * 2, top))
@@ -1306,12 +1397,12 @@ class Game:
             corpse = pygame.transform.scale(flattened, (48, 12))
             corpse.fill((120, 75, 68), special_flags=pygame.BLEND_RGB_MULT)
             sprites.append((x, y, corpse, .13, 0, False))
-        if self.level.exit is not None and (not self.stage or self.escape_time is not None):
+        if self.level.exit is not None and (self.stage != 1 or self.escape_time is not None):
             ex, ey = self.level.exit
             sprites.append((ex, ey - .32, self.art.exit_sign, .38, .43, False))
         if self.level.power_station and self.escape_time is None:
             sprites.append((*self.level.power_station, self.art.terminal, .63, 0, False))
-        if self.stage:
+        if self.stage == 1:
             if self.escape_time is None:
                 sprites.append((*self.level.shutdown_console, self.art.reactor_terminal, .63, 0, False))
             else:
@@ -1352,7 +1443,7 @@ class Game:
         if flash:
             scaled.fill((100, 62, 35), special_flags=pygame.BLEND_RGB_ADD)
         else:
-            emergency = self.stage and (self.level.power != "lights" or self.escape_time is not None)
+            emergency = self.stage == 1 and (self.level.power != "lights" or self.escape_time is not None)
             attenuation = .13 if emergency else .045
             shade = max(65, min(255, int(255 / (1 + depth * attenuation))))
             scaled.fill((shade, shade, shade), special_flags=pygame.BLEND_RGB_MULT)
@@ -1443,7 +1534,17 @@ class Game:
             objective = f"{self.wave_label()}  |  {len(self.level.enemies)} RESTANTES"
         elif self.escape_time is not None:
             objective = "CORRA PARA A EXTRACAO [TAB]"
-        elif self.stage and self.level.power is None:
+        elif isinstance(self.level, RailLevel):
+            guards = len(self.level.blocking_enemies)
+            if guards:
+                area = "A PLATAFORMA" if self.level.delivered else "O SETOR"
+                count = f"FALTAM {guards}" if guards > 1 else "FALTA 1"
+                objective = f"LIMPE {area}  |  {count}"
+            else:
+                objective = ("ALCANCE A PLATAFORMA" if self.level.delivered else
+                             "LIBERE O TRILHO" if self.level.cart_blocked else
+                             "ACOMPANHE O VAGAO" if self.level.cart_target is not None else "DESPACHE O VAGAO [E]")
+        elif self.stage == 1 and self.level.power is None:
             objective = "ATIVE O TERMINAL DE ENERGIA"
         elif not self.has_key:
             objective = "ENCONTRE O CARTAO"
@@ -1461,7 +1562,7 @@ class Game:
             subtitle = "TREINO / " + ENCOUNTERS[self.training_setup.encounter][0]
         elif self.escape_time is not None:
             subtitle += " / EVACUACAO"
-        elif self.stage and self.level.power:
+        elif self.stage == 1 and self.level.power:
             subtitle += " / " + ("ILUMINACAO" if self.level.power == "lights" else "ELEVADOR")
         if self.mod:
             subtitle += " / " + MOD_NAMES[self.mod]
@@ -1483,17 +1584,20 @@ class Game:
         if self.hitmarker:
             for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
                 d.line(self.screen, ORANGE, (cx + sx * 7, cy + sy * 7), (cx + sx * 10, cy + sy * 10))
-        active_sentinel = self.stage and self.level.sentinel_started and self.level.sentinel.hp > 0
+        active_sentinel = self.stage == 1 and self.level.sentinel_started and self.level.sentinel.hp > 0
         escape_active = self.escape_time is not None
+        on_rails = isinstance(self.level, RailLevel)
         if self.message_time > 0:
             font_image = self.art.font(9).render(self.message, False, PAPER)
-            rect = font_image.get_rect(midtop=(WIDTH // 2, 65 if active_sentinel or escape_active else 48))
+            rect = font_image.get_rect(midtop=(WIDTH // 2, 65 if active_sentinel or escape_active or on_rails else 48))
             d.rect(self.screen, INK, rect.inflate(12, 6))
             self.screen.blit(font_image, rect)
         if active_sentinel:
             self.draw_sentinel_hud(self.level.sentinel)
         elif escape_active:
             self.draw_escape_hud()
+        elif on_rails:
+            self.draw_cargo_hud()
         _, hint = self.interaction()
         if hint:
             text(self.screen, hint, (WIDTH // 2, 204), 10, CYAN, "center", True)
@@ -1535,6 +1639,19 @@ class Game:
         self.art.text(self.screen, "EVACUACAO", (145, 41), 9, PAPER)
         self.art.text(self.screen, f"{self.escape_time:04.1f} s", (335, 41), 9, color, "right")
 
+    def draw_cargo_hud(self):
+        level = self.level
+        rect = pygame.Rect(128, 38, 224, 22)
+        self.screen.fill(INK, rect)
+        stops = len(level.stops)
+        step = 96 // stops
+        self.art.text(self.screen, f"VAGAO  {level.stop + 1}/{stops}", (137, 41), 9, PAPER)
+        for index in range(stops):
+            color = CYAN if index <= level.stop else (57, 63, 69)
+            if index == level.cart_target:
+                color = ORANGE
+            pygame.draw.rect(self.screen, color, (244 + index * step, 44, step - 4, 8))
+
     def draw_map(self):
         layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         layer.fill((6, 13, 20, 238))
@@ -1542,6 +1659,9 @@ class Game:
         self.art.text(self.screen, self.level.name + " / MAPA TATICO", (24, 17), 14, PAPER)
         size, ox, oy = 7, 138, 46
         remaining = self.level.total_enemies - self.kills
+        on_rails = isinstance(self.level, RailLevel)
+        track = self.level.track_cells if on_rails else ()
+        guards = {id(enemy) for enemy in self.level.blocking_enemies} if on_rails else set()
         for y in range(self.level.height):
             for x in range(self.level.width):
                 known = (x, y) in self.discovered
@@ -1549,6 +1669,8 @@ class Game:
                 color = (25, 36, 42) if tile != "0" else (13, 22, 29)
                 if known:
                     color = (85, 107, 108) if tile != "0" else (34, 51, 57)
+                    if tile == "0" and (x, y) in track:
+                        color = (125, 102, 76)
                 if tile in ("D", "L", "X") and known:
                     color = ORANGE
                 if tile == "C" and known:
@@ -1563,13 +1685,20 @@ class Game:
                 color = ORANGE if item.kind == "key" else CYAN
                 pygame.draw.rect(self.screen, color, (ox + int(item.x * size) - 1, oy + int(item.y * size) - 1, 3, 3))
         for enemy in self.level.enemies:
-            if (int(enemy.x), int(enemy.y)) in self.discovered or remaining <= 3:
-                pygame.draw.circle(self.screen, RED, (ox + int(enemy.x * size), oy + int(enemy.y * size)), 2)
+            center = (ox + int(enemy.x * size), oy + int(enemy.y * size))
+            if id(enemy) in guards:
+                pygame.draw.circle(self.screen, ORANGE, center, 4, 1)
+                pygame.draw.circle(self.screen, RED, center, 2)
+            elif (int(enemy.x), int(enemy.y)) in self.discovered or remaining <= 3:
+                pygame.draw.circle(self.screen, RED, center, 2)
         markers = [(self.level.exit, CYAN)]
         if self.escape_time is None:
             markers.append((self.level.power_station, PAPER))
-            if self.stage:
+            if self.stage == 1:
                 markers.append((self.level.shutdown_console, VIOLET))
+        if track:
+            x, y = self.level.cart_cell
+            markers.append(((x + .5, y + .5), ORANGE))
         for location, color in markers:
             if location:
                 ex, ey = location
@@ -1582,11 +1711,18 @@ class Game:
         self.art.text(self.screen, "VOCE", (24, 91), 9, PAPER)
         self.art.text(self.screen, "CRIATURAS", (24, 110), 9, RED)
         self.art.text(self.screen, "SUPRIMENTOS", (24, 129), 9, CYAN)
-        self.art.text(self.screen, "CARTAO", (24, 148), 9, ORANGE)
-        if self.stage:
-            self.art.text(self.screen, "EXTRACAO", (24, 167), 9, CYAN)
-            if self.escape_time is None:
-                self.art.text(self.screen, "REATOR", (24, 186), 9, VIOLET)
+        if track:
+            self.art.text(self.screen, "VAGAO", (24, 148), 9, ORANGE)
+            self.art.text(self.screen, "TRILHO", (24, 167), 9, (161, 137, 103))
+            self.art.text(self.screen, "PLATAFORMA", (24, 186), 9, CYAN)
+            if guards:
+                self.art.text(self.screen, "ALVOS DO SETOR", (24, 205), 9, ORANGE)
+        else:
+            self.art.text(self.screen, "CARTAO", (24, 148), 9, ORANGE)
+            if self.stage == 1:
+                self.art.text(self.screen, "EXTRACAO", (24, 167), 9, CYAN)
+                if self.escape_time is None:
+                    self.art.text(self.screen, "REATOR", (24, 186), 9, VIOLET)
         self.art.text(self.screen, "Mantenha TAB pressionado. O combate continua.", (WIDTH // 2, 230), 9, MUTED, "center")
 
     def menu_button(self, label, rect=OVERLAY_BUTTON, accent=ORANGE):
@@ -1610,7 +1746,7 @@ class Game:
             self.menu_button("[N] NOVA CAMPANHA", MENU_NEW_CAMPAIGN, (157, 131, 103))
         else:
             self.menu_button("[ENTER] CAMPANHA", MENU_CAMPAIGN)
-            text(self.screen, f"DUAS FASES | {self.loadout.upper()}",
+            text(self.screen, f"QUATRO FASES | {self.loadout.upper()}",
                  (MENU_CAMPAIGN.centerx, 196), 8, MUTED, "center")
         if self.checkpoint_write_failed:
             text(self.screen, "FALHA AO GRAVAR O CHECKPOINT", (WIDTH // 2, 119), 9, ORANGE, "center")
@@ -1748,15 +1884,21 @@ class Game:
             self.draw_training_result()
             return
         text = self.art.text
-        next_stage = self.mode == "campaign" and self.stage == 0 and self.state == "win"
+        next_stage = self.mode == "campaign" and self.stage < len(NEXT_CHECKPOINT) and self.state == "win"
         can_retry = (self.state == "dead" and self.mode == "campaign"
-                     and self.stage == 1 and self.checkpoint is not None)
+                     and self.stage > 0 and self.checkpoint is not None)
         if self.state == "pause":
             title, color, button = "PAUSA", PAPER, "CONTINUAR  >"
         elif self.state == "win":
-            title = "EXTRACAO CONCLUIDA" if self.stage else "SETOR SOB CONTROLE"
+            title = ("SETOR SOB CONTROLE", "EXTRACAO CONCLUIDA", "CARGA ENTREGUE",
+                     "CAMPANHA CONCLUIDA")[self.stage]
             color = CYAN
-            button = "SEGUIR PARA SUBNIVEL 03  >" if next_stage else "JOGAR NOVAMENTE  >"
+            if next_stage:
+                button = f"SEGUIR PARA {CAMPAIGN_LEVELS[self.stage + 1].name}  >"
+            elif self.mode == "campaign":
+                button = "VOLTAR AO MENU  >"
+            else:
+                button = "JOGAR NOVAMENTE  >"
         else:
             title = "TEMPO ESGOTADO" if self.escape_time == 0 else "SINAL PERDIDO"
             color = ORANGE
@@ -1781,10 +1923,12 @@ class Game:
              (WIDTH // 2, 125), 10, PAPER, "center")
         self.menu_button(button)
         if self.state == "pause":
-            text(self.screen, "ESC OU ENTER PARA CONTINUAR", (WIDTH // 2, 202), 9, MUTED, "center")
-            shortcuts = ("BACKSPACE TROCAR TREINO   R REINICIAR" if self.mode == "training"
-                         else "BACKSPACE MENU   M SOM   F11 TELA CHEIA")
-            text(self.screen, shortcuts, (WIDTH // 2, 228), 9, MUTED, "center")
+            label = "VOLTAR AO TREINO" if self.mode == "training" else "VOLTAR AO MENU"
+            self.menu_button(label, PAUSE_BACK_BUTTON, (140, 185, 181))
+            text(self.screen, "ESC / ENTER CONTINUAR     BACKSPACE / DELETE VOLTAR",
+                 (WIDTH // 2, 236), 9, MUTED, "center")
+            if self.mode == "training":
+                text(self.screen, "R REINICIAR TREINO", (WIDTH // 2, 251), 8, MUTED, "center")
         else:
             accuracy = round(self.shots_hit / max(1, self.shots_fired) * 100)
             detail = f"PRECISAO {accuracy}%"

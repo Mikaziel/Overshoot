@@ -107,13 +107,6 @@ class ReactorLevel(GridLevel):
             closed = True
         return closed
 
-    @staticmethod
-    def occupies_cell(actor, cell):
-        x, y, radius = actor
-        tx, ty = cell
-        return (x + radius > tx and x - radius < tx + 1
-                and y + radius > ty and y - radius < ty + 1)
-
     def set_power(self, route, actors):
         if route == "lights" and any(self.occupies_cell(actor, cell)
                                      for actor in actors for cell in self.lift):
