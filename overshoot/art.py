@@ -4,7 +4,7 @@ import random
 
 import pygame
 
-from .config import CYAN, HEIGHT, INK, ORANGE, PAPER, WIDTH
+from .config import CYAN, HEIGHT, INK, ORANGE, PAPER, VIOLET, WIDTH
 
 
 def surface(size):
@@ -15,7 +15,7 @@ class Art:
     def __init__(self):
         self.fonts = {}
         self.wall_columns = {}
-        for tile in ("1", "2", "S", "D"):
+        for tile in ("1", "2", "S", "D", "L", "B"):
             texture = self.wall_texture(tile)
             shades = []
             for shade in range(16):
@@ -25,8 +25,15 @@ class Art:
                 shades.append([darkened.subsurface((u, 0, 1, 64)).copy() for u in range(64)])
             self.wall_columns[tile] = shades
         self.monsters = {kind: [self.monster(kind, frame) for frame in range(4)]
-                         for kind in ("runner", "spitter", "brute")}
+                         for kind in ("runner", "spitter", "brute", "weaver")}
         self.pickups = {kind: self.pickup(kind) for kind in ("health", "shells", "key")}
+        self.terminal = self.console(CYAN, "ENERGIA")
+        self.mod_station = self.console(VIOLET, "MOD")
+        self.web_warning = surface((32, 19))
+        pygame.draw.polygon(self.web_warning, (54, 27, 69, 220), ((16, 0), (31, 9), (16, 18), (0, 9)))
+        pygame.draw.lines(self.web_warning, VIOLET, True, ((16, 0), (31, 9), (16, 18), (0, 9)), 2)
+        pygame.draw.line(self.web_warning, PAPER, (16, 4), (16, 10), 2)
+        pygame.draw.rect(self.web_warning, PAPER, (16, 13, 2, 2))
         self.weapons = [self.weapon(0), self.weapon(1)]
         self.background = pygame.Surface((WIDTH, HEIGHT))
         for y in range(HEIGHT):
@@ -37,6 +44,8 @@ class Art:
                 t = (y - HEIGHT * .45) / (HEIGHT * .55)
                 color = (int(21 + t * 17), int(27 + t * 19), int(29 + t * 18))
             pygame.draw.line(self.background, color, (0, y), (WIDTH, y))
+        self.emergency_background = self.background.copy()
+        self.emergency_background.fill((147, 89, 114), special_flags=pygame.BLEND_RGB_MULT)
         self.projectile = surface((24, 24))
         for radius, color in ((10, (59, 75, 26, 70)), (7, (112, 175, 41)),
                               (4, (199, 244, 92)), (2, (255, 255, 206))):
@@ -71,6 +80,13 @@ class Art:
     def wall_texture(self, tile):
         rng = random.Random(17 + ord(tile))
         image = pygame.Surface((64, 64))
+        if tile == "B":
+            image.fill((44, 23, 56))
+            for x in range(-64, 106, 11):
+                pygame.draw.line(image, (110, 58, 138), (x, 0), (x + 45, 63), 3)
+                pygame.draw.line(image, (154, 81, 179), (x + 35, 0), (x, 63), 2)
+            pygame.draw.rect(image, (199, 120, 248), (0, 0, 64, 64), 2)
+            return image
         base = (63, 78, 83) if tile in ("1", "S") else (94, 66, 55)
         if tile == "D":
             base = (69, 42, 46)
@@ -102,12 +118,12 @@ class Art:
         if tile == "S":
             for y in range(17, 38, 5):
                 pygame.draw.line(image, (159, 109, 68), (43, y), (38, y + 6))
-        if tile == "D":
+        if tile in ("D", "L"):
             pygame.draw.rect(image, (25, 30, 35), (6, 5, 52, 53))
             for x in range(10, 57, 8):
                 pygame.draw.line(image, (108, 61, 61), (x, 7), (x, 56), 3)
             pygame.draw.rect(image, (214, 75, 62), (10, 20, 44, 21), 2)
-            self.text(image, "LOCK", (32, 24), 12, (255, 144, 91), "center")
+            self.text(image, "LIFT" if tile == "L" else "LOCK", (32, 24), 12, (255, 144, 91), "center")
         return image
 
     def monster(self, kind, frame):
@@ -164,6 +180,22 @@ class Art:
             draw.ellipse(image, (184, 220, 87), (21, 22, 8, 6))
             draw.rect(image, (225, 233, 162), (20, 18, 2, 4))
             draw.rect(image, (225, 233, 162), (27, 18, 2, 3))
+        elif kind == "weaver":
+            body, shade = (117, 63, 147), (68, 40, 93)
+            for side in (-1, 1):
+                for y, spread in ((24, 19), (32, 22), (40, 19)):
+                    points = ((24 + side * 8, y), (24 + side * spread, y + 5),
+                              (24 + side * (spread - 3), y + 17 + step))
+                    draw.lines(image, outline, False, points, 5)
+                    draw.lines(image, body, False, points, 2)
+            draw.polygon(image, outline, ((24, 3), (36, 17), (39, 39), (27, 57), (16, 54), (9, 36), (13, 16)))
+            draw.polygon(image, shade, ((24, 7), (33, 19), (36, 38), (26, 54), (18, 50), (13, 36), (16, 18)))
+            draw.polygon(image, body, ((24, 9), (29, 21), (32, 36), (23, 45), (17, 35), (18, 21)))
+            draw.rect(image, VIOLET, (16, 24, 16, 7))
+            for x in (18, 23, 28):
+                draw.rect(image, (255, 220, 209), (x, 25, 3, 3))
+            for x in (18, 26):
+                draw.line(image, (207, 153, 213), (x, 40), (x + 3, 48), 2)
         else:
             for x in (11, 28):
                 draw.rect(image, outline, (x - 2, 39, 13, 24))
@@ -188,6 +220,17 @@ class Art:
             draw.rect(image, (45, 37, 42), (19, 20, 11, 5))
             for x in (20, 24, 28):
                 draw.rect(image, (232, 215, 173), (x, 20, 2, 3))
+        return image
+
+    def console(self, accent, label):
+        image = surface((48, 42))
+        pygame.draw.polygon(image, (28, 36, 41), ((1, 7), (46, 7), (40, 42), (7, 42)))
+        pygame.draw.rect(image, (54, 66, 71), (2, 3, 44, 27))
+        pygame.draw.rect(image, accent, (4, 5, 40, 22), 2)
+        pygame.draw.rect(image, (13, 25, 31), (6, 7, 36, 18))
+        self.text(image, label, (24, 11), 8, accent, "center")
+        for x in (12, 21, 30):
+            pygame.draw.rect(image, accent, (x, 32, 4, 2))
         return image
 
     def pickup(self, kind):

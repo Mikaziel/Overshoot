@@ -17,6 +17,14 @@ MUTED = (139, 160, 161)
 ORANGE = (246, 109, 61)
 CYAN = (88, 215, 202)
 RED = (218, 61, 65)
+PULSE = (125, 245, 225)
+VIOLET = (199, 120, 248)
+
+OVERLOAD_MAX = 100
+OVERLOAD_PER_HIT = 17
+OVERLOAD_COOLDOWN = 1.15
+MOD_NAMES = {"ricochet": "RICOCHETE", "impact": "IMPACTO"}
+
 
 WEAPONS = (
     {"name": "PISTOLA", "interval": 0.28, "damage": 24, "pellets": 1,
@@ -30,6 +38,8 @@ ENEMIES = {
                "radius": 0.20, "damage": 9, "score": 100},
     "spitter": {"name": "CUSPIDOR", "hp": 72, "speed": 0.65,
                 "radius": 0.23, "damage": 12, "score": 150},
+    "weaver": {"name": "TECELAO", "hp": 78, "speed": 0.72,
+               "radius": 0.23, "damage": 8, "score": 200},
     "brute": {"name": "BRUTAMONTE", "hp": 190, "speed": 0.48,
               "radius": 0.29, "damage": 20, "score": 300},
 }

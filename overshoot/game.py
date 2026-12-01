@@ -9,18 +9,36 @@ import pygame
 from .art import Art
 from .audio import Audio
 from .config import (CYAN, ENEMIES, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
-                     MOUSE_SENSITIVITY, MUTED, ORANGE, PAPER, PLAYER_RADIUS,
-                     PLAYER_SPEED, PROJECTION, RED, WEAPONS, WIDTH)
-from .world import Level, Pickup, Projectile, ray_circle
+                     MOD_NAMES, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
+                     OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS,
+                     PLAYER_SPEED, PROJECTION, PULSE, RED, VIOLET, WEAPONS, WIDTH)
+from .records import load_record, record_path, save_record
+from .stages import ArenaLevel, ReactorLevel, WAVES
+from .world import Barrier, Level, Pickup, Projectile, ray_circle
+
+
+CHOICES = {
+    "mod": (("RICOCHETE", "A pistola reflete um tiro em metal."),
+            ("IMPACTO", "A escopeta empurra criaturas próximas.")),
+    "power": (("ILUMINACAO", "Enxergue mais longe e siga pela rota externa."),
+              ("ELEVADOR", "Abra o atalho central com luz de emergência.")),
+    "reward": (("PRIMEIROS SOCORROS", "Recupere até 35 pontos de vida."),
+               ("CARTUCHOS", "Receba até 10 cartuchos para a escopeta."),
+               ("MELHORIA", "Instale um mod ou recarregue a Sobrecarga.")),
+}
+MENU_CAMPAIGN = pygame.Rect(55, 151, 176, 38)
+MENU_ARENA = pygame.Rect(249, 151, 176, 38)
+OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
+CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
 
 
 class Game:
-    def __init__(self, headless=False, mute=False, seed=None):
+    def __init__(self, headless=False, mute=False, seed=None, score_path=None):
         pygame.mixer.pre_init(22050, -16, 1, 512)
         pygame.init()
         self.headless = headless
         self.window = pygame.display.set_mode((1152, 648), pygame.RESIZABLE)
-        pygame.display.set_caption("OVERSHOOT | Piloto 0.1")
+        pygame.display.set_caption("OVERSHOOT | 0.2")
         icon = pygame.Surface((32, 32))
         icon.fill(INK)
         pygame.draw.rect(icon, ORANGE, (6, 5, 20, 22), 5)
@@ -40,11 +58,16 @@ class Game:
         self.last_window_size = self.window.get_size()
         self.viewport = pygame.Rect(0, 0, *self.window.get_size())
         self.sensitivity = MOUSE_SENSITIVITY
+        self.score_path = Path(score_path) if score_path is not None else (
+            None if headless else record_path())
+        self.best_run = load_record(self.score_path) if self.score_path else (0, 0)
         self.reset()
         self.menu_time = 0.0
 
-    def reset(self):
-        self.level = Level()
+    def reset(self, mode="campaign", stage=0):
+        self.mode = mode
+        self.stage = stage
+        self.level = ArenaLevel() if mode == "arena" else (ReactorLevel() if stage else Level())
         self.px, self.py, self.angle = self.level.spawn
         self.health = 100
         self.shells = 12
@@ -54,6 +77,14 @@ class Game:
         self.score = 0
         self.elapsed = 0.0
         self.cooldown = 0.0
+        self.overload_charge = 0
+        self.overheat = 0.0
+        self.pulse_time = 0.0
+        self.mod = None
+        self.pump = 0.0
+        self.wave = 0
+        self.waves_cleared = 0
+        self.choice = None
         self.recoil = 0.0
         self.muzzle = 0.0
         self.hitmarker = 0.0
@@ -64,7 +95,8 @@ class Game:
         self.dash_direction = (0.0, 0.0)
         self.walk_phase = 0.0
         self.moving = False
-        self.message = "SETOR 07. Encontre o cartao de acesso."
+        self.message = ("SUBNIVEL 03. Encontre o terminal de energia." if stage
+                        else "SETOR 07. Acerte criaturas para carregar a Sobrecarga.")
         self.message_time = 4.5
         self.projectiles = []
         self.particles = []
@@ -87,10 +119,108 @@ class Game:
         pygame.mouse.set_visible(not capture)
         pygame.mouse.get_rel()
 
-    def start(self):
-        self.reset()
+    def start(self, mode="campaign", stage=0):
+        self.reset(mode, stage)
         self.state = "play"
         self.capture_mouse(True)
+        if mode == "arena":
+            self.start_wave()
+
+    def confirm_menu(self):
+        if self.state == "pause":
+            self.pause()
+        elif self.state == "win" and self.mode == "campaign" and self.stage == 0:
+            health, shells, mod, charge, score = (
+                self.health, self.shells, self.mod, self.overload_charge, self.score)
+            self.start(stage=1)
+            self.health, self.shells = max(health, 45), max(shells, 8)
+            self.mod, self.overload_charge, self.score = mod, charge, score
+        elif self.state in ("win", "dead"):
+            self.start(self.mode, self.stage)
+        elif self.state == "menu":
+            self.start()
+
+    def back_to_menu(self):
+        self.capture_mouse(False)
+        self.reset()
+        self.state = "menu"
+
+    def start_wave(self):
+        self.wave += 1
+        self.level.spawn_wave(self.wave, self.px, self.py)
+        self.level.pickups[:] = [item for item in self.level.pickups if not item.taken][-10:]
+        self.corpses.clear()
+        self.projectiles.clear()
+        self.level.barriers.clear()
+        self.flow_timer = 0
+        self.resume_play()
+        self.audio.play("door", .45)
+        self.notify(f"ONDA {self.wave}/{len(WAVES)}. Sobreviva.", 3)
+
+    def check_wave_end(self):
+        if self.mode == "arena" and not self.level.enemies:
+            self.waves_cleared = self.wave
+            self.projectiles.clear()
+            self.level.barriers.clear()
+            if self.wave == len(WAVES):
+                self.finish("win")
+            else:
+                self.open_choice("reward")
+            return True
+        return False
+
+    def open_choice(self, choice):
+        self.choice = choice
+        self.state = "choice"
+        self.keys.clear()
+        self.fire_held = False
+        self.map_held = False
+        self.capture_mouse(False)
+
+    def resume_play(self):
+        self.choice = None
+        self.state = "play"
+        self.capture_mouse(True)
+
+    def choose(self, index):
+        if self.state != "choice" or not 0 <= index < len(CHOICES[self.choice]):
+            return
+        if self.choice == "power":
+            route = ("lights", "lift")[index]
+            actors = [(self.px, self.py, PLAYER_RADIUS)]
+            actors.extend((e.x, e.y, ENEMIES[e.kind]["radius"]) for e in self.level.enemies)
+            if self.level.set_power(route, actors):
+                self.notify("CIRCUITO ATIVO. " + ("Iluminacao ligada." if index == 0
+                                                   else "Atalho aberto. Luz de emergencia."))
+                self.flow_timer = 0
+                self.audio.play("door")
+            else:
+                self.notify("ELEVADOR OCUPADO. Tente novamente quando estiver livre.")
+            self.resume_play()
+        elif self.choice == "mod":
+            self.mod = ("ricochet", "impact")[index]
+            self.notify(f"MOD INSTALADO. {MOD_NAMES[self.mod]}.", 3.5)
+            self.audio.play("key")
+            if self.mode == "arena":
+                self.start_wave()
+            else:
+                self.resume_play()
+        elif index == 0:
+            self.health = min(100, self.health + 35)
+            self.start_wave()
+        elif index == 1:
+            self.shells = min(60, self.shells + 10)
+            self.start_wave()
+        elif self.mod is None:
+            self.open_choice("mod")
+        else:
+            self.overload_charge = OVERLOAD_MAX
+            self.overheat = 0
+            self.start_wave()
+
+    @staticmethod
+    def choice_rect(index):
+        return pygame.Rect(78, 97 + index * 42, 324, 36)
 
     def pause(self):
         if self.state == "play":
@@ -129,16 +259,22 @@ class Game:
                         self.pause()
                     elif self.state == "menu":
                         self.running = False
+                    elif self.state == "choice":
+                        if self.mode != "arena":
+                            self.resume_play()
                     else:
-                        self.state = "menu"
-                        self.reset()
+                        self.back_to_menu()
+                elif event.key == pygame.K_BACKSPACE and self.state == "pause":
+                    self.back_to_menu()
+                elif self.state == "choice":
+                    if event.key in CHOICE_KEYS:
+                        self.choose(CHOICE_KEYS.index(event.key))
                 elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                    if self.state in ("menu", "win", "dead"):
-                        self.start()
-                    elif self.state == "pause":
-                        self.pause()
+                    self.confirm_menu()
+                elif event.key == pygame.K_i and self.state == "menu":
+                    self.start("arena")
                 elif event.key == pygame.K_r and self.state in ("win", "dead"):
-                    self.start()
+                    self.start(self.mode, self.stage)
                 elif self.state == "play":
                     if event.key in (pygame.K_1, pygame.K_2):
                         self.switch_weapon(event.key - pygame.K_1)
@@ -146,6 +282,8 @@ class Game:
                         self.interact()
                     elif event.key == pygame.K_SPACE:
                         self.dash()
+                    elif event.key == pygame.K_q:
+                        self.overload()
                     elif event.key == pygame.K_TAB:
                         self.map_held = True
             elif event.type == pygame.KEYUP:
@@ -156,11 +294,21 @@ class Game:
                 if event.button == 1:
                     if self.state == "play":
                         self.fire_held = True
-                    elif self.state in ("menu", "pause", "dead", "win"):
-                        if pygame.Rect(130, 154, 220, 32).collidepoint(self.virtual_mouse()):
-                            self.pause() if self.state == "pause" else self.start()
-                elif event.button in (4, 5) and self.state == "play":
-                    self.switch_weapon(1 - self.weapon)
+                    elif self.state == "menu":
+                        cursor = self.virtual_mouse()
+                        if MENU_CAMPAIGN.collidepoint(cursor):
+                            self.start()
+                        elif MENU_ARENA.collidepoint(cursor):
+                            self.start("arena")
+                    elif self.state == "choice":
+                        cursor = self.virtual_mouse()
+                        for index in range(len(CHOICES[self.choice])):
+                            if self.choice_rect(index).collidepoint(cursor):
+                                self.choose(index)
+                                break
+                    elif self.state in ("pause", "dead", "win"):
+                        if OVERLAY_BUTTON.collidepoint(self.virtual_mouse()):
+                            self.confirm_menu()
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 self.fire_held = False
             elif event.type == pygame.MOUSEWHEEL and self.state == "play":
@@ -198,76 +346,195 @@ class Game:
         self.dash_time, self.dash_cooldown = .15, 1.6
         self.audio.play("dash", .24)
 
-    def interact(self):
+    def is_near(self, point, distance):
+        return point is not None and math.hypot(self.px - point[0], self.py - point[1]) < distance
+
+    def interaction(self):
         dx, dy = math.cos(self.angle), math.sin(self.angle)
         hit = self.level.raycast(self.px, self.py, dx, dy)
-        if hit.distance < 1.45 and hit.tile == "S":
-            if not self.level.secret_open:
-                self.level.open_secret()
-                self.score += 500
-                self.audio.play("key")
-                self.notify("PASSAGEM SECRETA! +500", 4)
-                self.flow_timer = 0
-        elif hit.distance < 1.65 and hit.tile == "D":
+        if hit.tile == "S" and hit.distance < 1.45:
+            return "secret", "[E] EXAMINAR PAREDE"
+        if hit.tile == "D" and hit.distance < 1.65:
+            if self.stage and self.level.power is None:
+                return "no_power", "ATIVE O TERMINAL DE ENERGIA"
             if not self.has_key:
-                self.notify("ACESSO BLOQUEADO. Encontre o cartao vermelho.")
-            else:
-                self.level.open_gate()
-                self.audio.play("door")
-                self.notify("ACESSO LIBERADO. A saida fica ao norte.")
-                self.flow_timer = 0
-        elif math.hypot(self.px - self.level.exit[0], self.py - self.level.exit[1]) < 1.6:
+                return "no_key", "REQUER CARTAO VERMELHO"
+            return "gate", "[E] USAR CARTAO"
+        if self.is_near(self.level.power_station, 1.2):
+            return "power", "[E] REDIRECIONAR ENERGIA" if self.level.power else "[E] ATIVAR TERMINAL"
+        if self.mod is None and (self.level.secret_open or self.stage):
+            if self.is_near(self.level.mod_station, 1.15):
+                return "mod", "[E] ESCOLHER MOD DE ARMA"
+        if self.is_near(self.level.exit, 1.6) and self.level.gate_open:
             if self.kills < self.level.total_enemies:
-                self.notify("CONTENCAO ATIVA. Elimine as criaturas restantes.")
-            else:
-                self.finish("win")
+                return "locked_exit", "ELIMINE AS CRIATURAS RESTANTES"
+            return "exit", "[E] EXTRAIR"
+        return None, ""
+
+    def interact(self):
+        action, _ = self.interaction()
+        if action == "secret":
+            self.level.open_secret()
+            self.score += 500
+            self.audio.play("key")
+            self.notify("PASSAGEM SECRETA! Suprimentos e um mod. +500", 4)
+            self.flow_timer = 0
+        elif action == "gate":
+            self.level.open_gate()
+            self.audio.play("door")
+            self.notify("ACESSO LIBERADO. A saida fica ao norte.")
+            self.flow_timer = 0
+        elif action == "no_key":
+            self.notify("ACESSO BLOQUEADO. Encontre o cartao vermelho.")
+        elif action == "no_power":
+            self.notify("SEM ENERGIA. Ative o terminal perto do ponto inicial.")
+        elif action in ("power", "mod"):
+            self.open_choice(action)
+        elif action == "locked_exit":
+            self.notify("CONTENCAO ATIVA. Elimine as criaturas restantes.")
+        elif action == "exit":
+            self.finish("win")
+
+    def targets_along_ray(self, x, y, dx, dy, distance, extra_radius=0):
+        targets = []
+        for enemy in self.level.enemies:
+            if enemy.hp <= 0:
+                continue
+            radius = ENEMIES[enemy.kind]["radius"] + extra_radius
+            hit = ray_circle(x, y, dx, dy, enemy.x, enemy.y, radius)
+            if hit is not None and hit < distance:
+                targets.append((hit, enemy))
+        return sorted(targets, key=lambda pair: pair[0])
+
+    def trace_shot(self, dx, dy, max_distance, can_bounce):
+        x, y = self.px, self.py
+        wall = self.level.raycast(x, y, dx, dy, max_distance)
+        targets = self.targets_along_ray(x, y, dx, dy, wall.distance)
+        if targets:
+            return targets[0], None
+        if wall.distance >= max_distance:
+            return None, None
+        if can_bounce and wall.tile == "2":
+            bounce_x = x + dx * (wall.distance - .025)
+            bounce_y = y + dy * (wall.distance - .025)
+            self.spark(bounce_x, bounce_y, PULSE, 5)
+            self.audio.play("ricochet", .3)
+            dx, dy = (-dx, dy) if wall.side == 0 else (dx, -dy)
+            reflected_wall = self.level.raycast(bounce_x, bounce_y, dx, dy, max_distance - wall.distance)
+            reflected = self.targets_along_ray(bounce_x, bounce_y, dx, dy, reflected_wall.distance)
+            if reflected:
+                return (wall.distance + reflected[0][0], reflected[0][1]), None
+            return None, reflected_wall.cell if reflected_wall.tile == "B" else None
+        self.spark(x + dx * (wall.distance - .025), y + dy * (wall.distance - .025), ORANGE, 2)
+        return None, wall.cell if wall.tile == "B" else None
+
+    def damage_enemy(self, enemy, amount, color, sparks):
+        enemy.hp -= amount
+        enemy.flash, enemy.alert = .14, True
+        self.spark(enemy.x, enemy.y, color, sparks)
+        if enemy.hp <= 0:
+            self.kill(enemy)
+
+    def damage_barriers(self, cells):
+        for cell in cells:
+            barrier = self.level.barriers.get(cell)
+            if barrier is not None:
+                barrier.durability -= 1
+                if barrier.durability <= 0:
+                    del self.level.barriers[cell]
+                    self.flow_timer = 0
+                    self.spark(cell[0] + .5, cell[1] + .5, VIOLET, 12)
+                    self.audio.play("ricochet", .37)
+
+    def finish_shot(self, landed, charge=False):
+        if landed:
+            self.shots_hit += 1
+            self.hitmarker = .16
+            if charge and self.overload_charge < OVERLOAD_MAX:
+                self.overload_charge = min(OVERLOAD_MAX, self.overload_charge + OVERLOAD_PER_HIT)
+                if self.overload_charge == OVERLOAD_MAX:
+                    self.audio.play("ready", .4)
+                    self.notify("SOBRECARGA PRONTA. Pressione [Q].", 3)
+        self.level.enemies[:] = [e for e in self.level.enemies if e.hp > 0]
 
     def shoot(self):
-        if self.cooldown > 0 or self.state != "play":
+        if self.cooldown > 0 or self.overheat > 0 or self.state != "play":
             return
-        if self.weapon == 1 and self.shells <= 0:
+        shotgun = self.weapon == 1
+        if shotgun and self.shells <= 0:
             self.cooldown = .35
             self.audio.play("empty", .25)
             self.notify("SEM CARTUCHOS. Use [1] para a pistola.", 2)
             return
         spec = WEAPONS[self.weapon]
         self.cooldown = spec["interval"]
-        self.recoil = 1.0
-        self.muzzle = .075
+        self.recoil = 2.15 if shotgun else 1.0
+        self.muzzle = .115 if shotgun else .075
         self.shots_fired += 1
-        if self.weapon == 1:
+        if shotgun:
             self.shells -= 1
-        self.audio.play("pistol" if self.weapon == 0 else "shotgun", .4)
+            self.pump = .62
+        self.audio.play("shotgun" if shotgun else "pistol", .58 if shotgun else .4)
         for enemy in self.level.enemies:
             if math.hypot(enemy.x - self.px, enemy.y - self.py) < 7.5:
                 enemy.alert = True
-        landed = False
+        impacted, barriers = {}, set()
+        can_bounce = not shotgun and self.mod == "ricochet"
         for _ in range(spec["pellets"]):
             angle = self.angle + self.rng.uniform(-spec["spread"], spec["spread"])
-            dx, dy = math.cos(angle), math.sin(angle)
-            wall = self.level.raycast(self.px, self.py, dx, dy, spec["range"])
-            nearest, distance = None, wall.distance
-            for enemy in self.level.enemies:
-                if enemy.hp <= 0:
-                    continue
-                hit = ray_circle(self.px, self.py, dx, dy, enemy.x, enemy.y,
-                                 ENEMIES[enemy.kind]["radius"])
-                if hit is not None and hit < distance:
-                    nearest, distance = enemy, hit
-            if nearest is not None:
-                landed = True
-                nearest.hp -= spec["damage"] * (max(.45, 1 - distance / 22) if self.weapon else 1)
-                nearest.flash, nearest.alert = .12, True
-                self.spark(nearest.x, nearest.y, RED, 4)
-                if nearest.hp <= 0:
-                    self.kill(nearest)
-            elif wall.distance < spec["range"]:
-                self.spark(self.px + dx * (wall.distance - .03),
-                           self.py + dy * (wall.distance - .03), ORANGE, 2)
-        if landed:
-            self.shots_hit += 1
-            self.hitmarker = .16
-        self.level.enemies[:] = [e for e in self.level.enemies if e.hp > 0]
+            hit, barrier = self.trace_shot(math.cos(angle), math.sin(angle), spec["range"], can_bounce)
+            if barrier is not None:
+                barriers.add(barrier)
+            if hit is not None:
+                distance, enemy = hit
+                damage = spec["damage"] * (max(.45, 1 - distance / 22) if shotgun else 1)
+                self.damage_enemy(enemy, damage, ORANGE if shotgun else RED, 3)
+                impacted[id(enemy)] = enemy
+        if shotgun and impacted:
+            self.audio.play("hit", .28)
+            for enemy in impacted.values():
+                if enemy.hp > 0:
+                    self.shotgun_impact(enemy)
+        self.damage_barriers(barriers)
+        self.finish_shot(bool(impacted), charge=True)
+
+    def shotgun_impact(self, enemy):
+        dx, dy = enemy.x - self.px, enemy.y - self.py
+        distance = math.hypot(dx, dy)
+        if distance < .01 or distance > 4:
+            return
+        strength = (.9 if self.mod == "impact" else .17) * (1 - distance / 5)
+        if enemy.kind == "brute":
+            strength *= .55
+        enemy.x, enemy.y = self.level.move(enemy.x, enemy.y, dx / distance * strength,
+            dy / distance * strength, ENEMIES[enemy.kind]["radius"])
+        if self.mod == "impact":
+            enemy.attack, enemy.charge, enemy.web_cell = 0, 0, None
+            enemy.cooldown = max(.45, enemy.cooldown)
+
+    def overload(self):
+        if self.state != "play" or self.overheat > 0:
+            return
+        if self.overload_charge < OVERLOAD_MAX:
+            self.notify("SOBRECARGA INCOMPLETA. Acerte mais criaturas.", 1.6)
+            return
+        self.overload_charge = 0
+        self.overheat = OVERLOAD_COOLDOWN
+        self.pulse_time = .24
+        self.recoil = 2.7
+        self.shots_fired += 1
+        self.audio.play("pulse", .57)
+        dx, dy = math.cos(self.angle), math.sin(self.angle)
+        wall = self.level.raycast(self.px, self.py, dx, dy, 18)
+        targets = self.targets_along_ray(self.px, self.py, dx, dy, wall.distance, .08)
+        for _, enemy in targets:
+            self.damage_enemy(enemy, 84, PULSE, 12)
+        for step in range(1, math.ceil(wall.distance * 3)):
+            distance = step / 3
+            self.spark(self.px + dx * distance, self.py + dy * distance, PULSE, 2)
+        self.finish_shot(bool(targets))
+        if self.mode == "arena" or self.kills < self.level.total_enemies:
+            self.notify(f"PULSO | {len(targets)} atingida(s) | Resfriando...", 1.6)
 
     def kill(self, enemy):
         self.kills += 1
@@ -275,8 +542,13 @@ class Game:
         self.audio.play("kill", .22)
         self.corpses.append((enemy.x, enemy.y, enemy.kind))
         self.spark(enemy.x, enemy.y, (206, 88, 55), 9)
+        for cell in [cell for cell, barrier in self.level.barriers.items() if barrier.owner is enemy]:
+            del self.level.barriers[cell]
+            self.flow_timer = 0
         if self.rng.random() < .3:
             self.level.pickups.append(Pickup("shells", enemy.x, enemy.y))
+        if self.mode == "arena":
+            return
         if self.kills == self.level.total_enemies:
             self.notify("SETOR LIMPO! Use o cartao e alcance a saida.", 6)
             self.audio.play("key", .35)
@@ -309,6 +581,12 @@ class Game:
         if state == "win":
             self.score += max(0, 1500 - int(self.elapsed * 3)) + self.health * 5
             self.audio.play("win", .4)
+        if self.mode == "arena":
+            result = (self.waves_cleared, self.score)
+            if result > self.best_run:
+                self.best_run = result
+                if self.score_path:
+                    save_record(self.score_path, result)
 
     def discover(self):
         for y in range(max(0, int(self.py) - 4), min(self.level.height, int(self.py) + 5)):
@@ -322,10 +600,14 @@ class Game:
             self.menu_time += dt
             return
         self.elapsed += dt
+        if self.level.update_barriers(dt):
+            self.flow_timer = 0
         for name in ("cooldown", "muzzle", "hitmarker", "damage_flash", "pickup_flash",
-                     "dash_cooldown", "message_time"):
+                     "dash_cooldown", "message_time", "overheat", "pulse_time", "pump"):
             setattr(self, name, max(0, getattr(self, name) - dt))
         self.recoil = max(0, self.recoil - dt * 6)
+        if self.weapon == 1 and .27 <= self.pump < .27 + dt:
+            self.audio.play("pump", .35)
         mouse_x, _ = pygame.mouse.get_rel()
         if not self.headless:
             self.angle += max(-300, min(300, mouse_x)) * self.sensitivity
@@ -362,6 +644,8 @@ class Game:
             self.discover()
         if self.fire_held:
             self.shoot()
+        if self.check_wave_end():
+            return
         self.update_enemies(dt)
         if self.state != "play":
             return
@@ -377,7 +661,7 @@ class Game:
             p["vz"] -= 3 * dt
         self.particles[:] = [p for p in self.particles if p["life"] > 0]
         if self.kills == self.level.total_enemies and self.has_key and self.level.gate_open:
-            if math.hypot(self.px - self.level.exit[0], self.py - self.level.exit[1]) < .65:
+            if self.is_near(self.level.exit, .65):
                 self.finish("win")
 
     def update_enemies(self, dt):
@@ -395,6 +679,8 @@ class Game:
             if not enemy.alert:
                 continue
             spec = ENEMIES[enemy.kind]
+            if enemy.kind == "weaver" and self.update_weaver(enemy, dt, dx / distance, dy / distance, distance, los):
+                continue
             if enemy.charge > 0:
                 enemy.charge -= dt
                 enemy.x, enemy.y = self.level.move(enemy.x, enemy.y,
@@ -422,7 +708,7 @@ class Game:
                     dx / distance * 2.8, dy / distance * 2.8, spec["damage"]))
                 enemy.cooldown = 2.3 + self.rng.random() * .5
                 self.audio.play("spit", .16)
-            if distance < .55 or (enemy.kind == "spitter" and los and distance < 4):
+            if distance < .55 or (enemy.kind in ("spitter", "weaver") and los and distance < 4):
                 continue
             tx, ty = self.level.waypoint(enemy, self.flow, self.px, self.py)
             mx, my = tx - enemy.x, ty - enemy.y
@@ -441,6 +727,39 @@ class Game:
                 enemy.x, enemy.y = self.level.move(enemy.x, enemy.y,
                     mx / length * spec["speed"] * dt,
                     my / length * spec["speed"] * dt, spec["radius"])
+
+    def can_place_barrier(self, cell):
+        if self.level.tile(*cell) != "0" or cell in self.level.protected_cells():
+            return False
+        tx, ty = cell
+        actors = [(self.px, self.py, PLAYER_RADIUS)]
+        actors.extend((e.x, e.y, ENEMIES[e.kind]["radius"]) for e in self.level.enemies)
+        for x, y, radius in actors:
+            if x + radius > tx and x - radius < tx + 1 and y + radius > ty and y - radius < ty + 1:
+                return False
+        return True
+
+    def update_weaver(self, enemy, dt, dx, dy, distance, los):
+        if enemy.attack > 0:
+            enemy.attack = max(0, enemy.attack - dt)
+            if enemy.attack == 0:
+                cell, enemy.web_cell = enemy.web_cell, None
+                if cell is not None and self.can_place_barrier(cell):
+                    self.level.barriers[cell] = Barrier(enemy)
+                    self.flow_timer = 0
+                    self.audio.play("weave", .35)
+                enemy.cooldown = 6.0
+            return True
+        if not los or not 2.5 < distance < 7 or enemy.cooldown > 0:
+            return False
+        for offset_x, offset_y in ((dx, dy), (-dy, dx), (dy, -dx), (-dx, -dy)):
+            cell = (math.floor(self.px + offset_x * 1.45), math.floor(self.py + offset_y * 1.45))
+            if self.can_place_barrier(cell):
+                enemy.web_cell, enemy.attack = cell, .60
+                self.audio.play("ready", .19)
+                return True
+        enemy.cooldown = 1.1
+        return False
 
     def update_projectiles(self, dt):
         alive = []
@@ -491,10 +810,11 @@ class Game:
         c, s = math.cos(self.angle), math.sin(self.angle)
         return dx * c + dy * s, -dx * s + dy * c
 
-    def floor_grid(self, horizon):
+    def floor_grid(self, horizon, emergency=False):
         old_clip = self.screen.get_clip()
         self.screen.set_clip((0, int(horizon) + 1, WIDTH, HEIGHT - int(horizon)))
         extent = 10
+        grid_color = (40, 30, 37) if emergency else (44, 56, 57)
         for axis in (0, 1):
             for line in range(-extent, extent + 1):
                 if axis == 0:
@@ -513,14 +833,16 @@ class Game:
                     b = (.12, b[1] + (a[1] - b[1]) * t)
                 pa = (WIDTH / 2 + a[1] * PROJECTION / a[0], horizon + .55 * PROJECTION / a[0])
                 pb = (WIDTH / 2 + b[1] * PROJECTION / b[0], horizon + .55 * PROJECTION / b[0])
-                pygame.draw.line(self.screen, (44, 56, 57), pa, pb)
+                pygame.draw.line(self.screen, grid_color, pa, pb)
         self.screen.set_clip(old_clip)
 
     def render_world(self):
         horizon = HEIGHT * .44 + (math.sin(self.walk_phase) * 1.1 if self.moving else 0)
         horizon -= self.recoil * 2
-        self.screen.blit(self.art.background, (0, 0))
-        self.floor_grid(horizon)
+        emergency = self.stage == 1 and self.level.power != "lights"
+        backdrop = self.art.emergency_background if emergency else self.art.background
+        self.screen.blit(backdrop, (0, 0))
+        self.floor_grid(horizon, emergency)
         c, s = math.cos(self.angle), math.sin(self.angle)
         plane = math.tan(FOV / 2)
         for column in range(WIDTH // 2):
@@ -530,7 +852,8 @@ class Game:
             self.zbuffer[column] = depth
             height = max(1, int(1.15 * PROJECTION / depth))
             top = int(horizon - .60 * PROJECTION / depth)
-            shade = max(0, min(15, int(15 / (1 + depth * .065)) - hit.side * 2))
+            darkness = min(10, 2 + int(depth * 1.3)) if emergency else 0
+            shade = max(0, min(15, int(15 / (1 + depth * .065)) - hit.side * 2 - darkness))
             texture_u = min(63, max(0, int(hit.texture_u * 64)))
             tex = self.art.wall_columns[hit.tile][shade][texture_u]
             strip = pygame.transform.scale(tex, (2, height))
@@ -552,7 +875,17 @@ class Game:
             corpse = pygame.transform.scale(self.art.monsters[kind][0], (48, 12))
             corpse.fill((120, 75, 68), special_flags=pygame.BLEND_RGB_MULT)
             sprites.append((x, y, corpse, .13, 0, False))
-        sprites.append((24.5, 1.6, self.art.exit_sign, .38, .43, False))
+        if self.level.exit is not None:
+            ex, ey = self.level.exit
+            sprites.append((ex, ey - .32, self.art.exit_sign, .38, .43, False))
+        if self.level.power_station:
+            sprites.append((*self.level.power_station, self.art.terminal, .63, 0, False))
+        if self.mod is None and self.level.mod_station and (self.level.secret_open or self.stage):
+            sprites.append((*self.level.mod_station, self.art.mod_station, .47, 0, False))
+        for enemy in self.level.enemies:
+            if enemy.web_cell is not None:
+                tx, ty = enemy.web_cell
+                sprites.append((tx + .5, ty + .5, self.art.web_warning, .17, .045, int(self.elapsed * 14) % 2 == 0))
         sprites.sort(key=lambda obj: self.project(obj[0], obj[1])[0], reverse=True)
         for x, y, image, tall, z, flash in sprites:
             self.draw_sprite(x, y, image, tall, z, flash, horizon)
@@ -582,7 +915,8 @@ class Game:
         if flash:
             scaled.fill((100, 62, 35), special_flags=pygame.BLEND_RGB_ADD)
         else:
-            shade = max(75, min(255, int(255 / (1 + depth * .045))))
+            attenuation = .13 if self.stage and self.level.power != "lights" else .045
+            shade = max(65, min(255, int(255 / (1 + depth * attenuation))))
             scaled.fill((shade, shade, shade), special_flags=pygame.BLEND_RGB_MULT)
         start, end = max(0, left), min(WIDTH, left + width)
         for sx in range(start, end, 2):
@@ -597,27 +931,27 @@ class Game:
         image = pygame.transform.scale(image, (173, 132))
         x = int(WIDTH / 2 - 80 + bob_x + self.recoil * 3)
         y = int(HEIGHT - 157 + bob_y + self.recoil * 9)
+        if self.weapon == 1 and 0 < self.pump < .45:
+            y += int(14 * math.sin(math.pi * self.pump / .45))
+        if self.overheat > 0:
+            y += int(15 * min(1, self.overheat * 4))
         self.screen.blit(image, (x, y))
+        if self.pulse_time > 0:
+            intensity = self.pulse_time / .24
+            center = (WIDTH // 2, int(HEIGHT * .44))
+            tip = (x + 79, y + 15)
+            pygame.draw.line(self.screen, CYAN, tip, center, max(2, int(7 * intensity)))
+            pygame.draw.line(self.screen, PAPER, tip, center, 1)
+            pygame.draw.circle(self.screen, PULSE, center, int(9 + (1 - intensity) * 25), 1)
         if self.muzzle > 0:
             mx, my = x + 79, y + (20 if self.weapon == 0 else 13)
-            spread = 20 if self.weapon == 0 else 28
+            spread = 20 if self.weapon == 0 else 37
             points = [(mx + math.cos(i * math.pi / 5) * (spread if i % 2 == 0 else spread * .35),
                        my + math.sin(i * math.pi / 5) * (spread if i % 2 == 0 else spread * .35))
                       for i in range(10)]
             pygame.draw.polygon(self.screen, ORANGE, points)
             pygame.draw.circle(self.screen, (255, 222, 135), (mx, my), spread // 3)
             pygame.draw.rect(self.screen, PAPER, (mx - 2, my - 3, 4, 6))
-
-    def interaction_hint(self):
-        hit = self.level.raycast(self.px, self.py, math.cos(self.angle), math.sin(self.angle))
-        if hit.distance < 1.5:
-            if hit.tile == "D":
-                return "[E] USAR CARTAO" if self.has_key else "REQUER CARTAO VERMELHO"
-            if hit.tile == "S":
-                return "[E] EXAMINAR PAREDE"
-        if math.hypot(self.px - self.level.exit[0], self.py - self.level.exit[1]) < 1.6:
-            return "[E] EXTRAIR" if self.kills == self.level.total_enemies else "ELIMINE AS CRIATURAS RESTANTES"
-        return ""
 
     def draw_hud(self):
         d, text = pygame.draw, self.art.text
@@ -636,9 +970,14 @@ class Game:
         d.rect(self.screen, CYAN if self.dash_cooldown == 0 else (87, 106, 108),
                (140, 253, int(59 * (1 - self.dash_cooldown / 1.6)), 5))
         text(self.screen, "[ESPACO]", (140, 261), 7, MUTED)
-        text(self.screen, "CARTAO", (219, 240), 8, MUTED)
-        d.rect(self.screen, ORANGE if self.has_key else (43, 54, 58), (224, 252, 21, 12))
-        d.rect(self.screen, INK, (227, 256, 5, 5))
+        pulse_ready = self.overload_charge == OVERLOAD_MAX
+        pulse_color = ORANGE if self.overheat else (PULSE if pulse_ready else (76, 143, 143))
+        text(self.screen, "PULSO [Q]", (210, 240), 8, PULSE if pulse_ready else MUTED)
+        d.rect(self.screen, (33, 45, 49), (210, 253, 59, 5))
+        fill = self.overheat / OVERLOAD_COOLDOWN if self.overheat else self.overload_charge / OVERLOAD_MAX
+        d.rect(self.screen, pulse_color, (210, 253, int(59 * fill), 5))
+        status = "RESFRIANDO" if self.overheat else ("PRONTO" if pulse_ready else f"{self.overload_charge:02d}%")
+        text(self.screen, status, (210, 261), 7, pulse_color)
         text(self.screen, WEAPONS[self.weapon]["name"], (283, 240), 9, MUTED)
         ammo = "--" if self.weapon == 0 else f"{self.shells:02d}"
         text(self.screen, ammo, (281, 248), 20, PAPER)
@@ -646,12 +985,24 @@ class Game:
         d.line(self.screen, (48, 62, 65), (386, 242), (386, 264))
         text(self.screen, f"{self.score:05d}", (466, 247), 16, ORANGE, "right")
         text(self.screen, "PONTOS", (466, 239), 8, MUTED, "right")
-        objective = "ENCONTRE O CARTAO" if not self.has_key else "ELIMINE AS CRIATURAS"
-        if self.kills == self.level.total_enemies:
-            objective = "ALCANCE A SAIDA" if self.has_key else "ENCONTRE O CARTAO"
+        subtitle = self.level.name
+        if self.mode == "arena":
+            objective = f"ONDA {self.wave}/{len(WAVES)}  |  {len(self.level.enemies)} RESTANTES"
+        elif self.stage and self.level.power is None:
+            objective = "ATIVE O TERMINAL DE ENERGIA"
+        elif not self.has_key:
+            objective = "ENCONTRE O CARTAO"
+        elif self.kills < self.level.total_enemies:
+            objective = "ELIMINE AS CRIATURAS"
+        else:
+            objective = "ALCANCE A SAIDA"
+        if self.stage and self.level.power:
+            subtitle += " / " + ("ILUMINACAO" if self.level.power == "lights" else "ELEVADOR")
+        if self.mod:
+            subtitle += " / " + MOD_NAMES[self.mod]
         d.rect(self.screen, INK, (10, 10, 235, 24))
         d.rect(self.screen, ORANGE, (10, 10, 2, 24))
-        text(self.screen, "SETOR 07 / CONTENCAO", (18, 13), 8, MUTED)
+        text(self.screen, subtitle, (18, 13), 8, MUTED)
         text(self.screen, objective, (18, 23), 9, PAPER)
         d.rect(self.screen, INK, (366, 10, 104, 30))
         text(self.screen, f"BAIXAS {self.kills:02d}/{self.level.total_enemies}", (462, 13), 10, PAPER, "right")
@@ -672,7 +1023,7 @@ class Game:
             rect = font_image.get_rect(midtop=(WIDTH // 2, 48))
             d.rect(self.screen, INK, rect.inflate(12, 6))
             self.screen.blit(font_image, rect)
-        hint = self.interaction_hint()
+        _, hint = self.interaction()
         if hint:
             text(self.screen, hint, (WIDTH // 2, 204), 10, CYAN, "center", True)
         if self.health <= 25 and int(self.elapsed * 3) % 2:
@@ -689,7 +1040,7 @@ class Game:
         layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         layer.fill((6, 13, 20, 238))
         self.screen.blit(layer, (0, 0))
-        self.art.text(self.screen, "SETOR 07 / MAPA TATICO", (24, 17), 14, PAPER)
+        self.art.text(self.screen, self.level.name + " / MAPA TATICO", (24, 17), 14, PAPER)
         size, ox, oy = 7, 138, 46
         remaining = self.level.total_enemies - self.kills
         for y in range(self.level.height):
@@ -699,8 +1050,10 @@ class Game:
                 color = (25, 36, 42) if tile != "0" else (13, 22, 29)
                 if known:
                     color = (85, 107, 108) if tile != "0" else (34, 51, 57)
-                if tile == "D" and known:
+                if tile in ("D", "L") and known:
                     color = ORANGE
+                if tile == "B" and known:
+                    color = VIOLET
                 pygame.draw.rect(self.screen, color, (ox + x * size, oy + y * size, size - 1, size - 1))
         for item in self.level.pickups:
             if not item.taken and (int(item.x), int(item.y)) in self.discovered:
@@ -709,8 +1062,11 @@ class Game:
         for enemy in self.level.enemies:
             if (int(enemy.x), int(enemy.y)) in self.discovered or remaining <= 3:
                 pygame.draw.circle(self.screen, RED, (ox + int(enemy.x * size), oy + int(enemy.y * size)), 2)
-        ex, ey = self.level.exit
-        pygame.draw.rect(self.screen, CYAN, (ox + int(ex * size) - 2, oy + int(ey * size) - 2, 5, 5), 1)
+        markers = ((self.level.exit, CYAN), (self.level.power_station, PAPER))
+        for location, color in markers:
+            if location:
+                ex, ey = location
+                pygame.draw.rect(self.screen, color, (ox + int(ex * size) - 2, oy + int(ey * size) - 2, 5, 5), 1)
         px, py = ox + self.px * size, oy + self.py * size
         pygame.draw.circle(self.screen, PAPER, (int(px), int(py)), 3)
         pygame.draw.line(self.screen, PAPER, (px, py),
@@ -722,62 +1078,93 @@ class Game:
         self.art.text(self.screen, "CARTAO", (24, 148), 9, ORANGE)
         self.art.text(self.screen, "Mantenha TAB pressionado. O combate continua.", (WIDTH // 2, 230), 9, MUTED, "center")
 
-    def menu_button(self, label):
-        rect = pygame.Rect(130, 154, 220, 32)
+    def menu_button(self, label, rect=OVERLAY_BUTTON, accent=ORANGE):
         hover = rect.collidepoint(self.virtual_mouse())
-        pygame.draw.rect(self.screen, (255, 132, 77) if hover else ORANGE, rect)
-        pygame.draw.rect(self.screen, (104, 44, 35), (rect.x, rect.bottom - 3, rect.w, 3))
-        self.art.text(self.screen, label, (WIDTH // 2, 163), 12, INK, "center")
+        fill = tuple(min(255, channel + 18) for channel in accent) if hover else accent
+        pygame.draw.rect(self.screen, fill, rect)
+        pygame.draw.rect(self.screen, INK, (rect.x, rect.bottom - 2, rect.w, 2))
+        self.art.text(self.screen, label, (rect.centerx, rect.y + (rect.h - 12) // 2), 12, INK, "center")
 
     def draw_menu(self):
         layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         layer.fill((7, 12, 20, 190))
         self.screen.blit(layer, (0, 0))
-        d, text = pygame.draw, self.art.text
-        d.line(self.screen, (91, 58, 47), (25, 29), (455, 29))
-        d.rect(self.screen, ORANGE, (25, 19, 78, 19))
-        text(self.screen, "SETOR 07", (64, 24), 10, INK, "center")
-        text(self.screen, "INCIDENTE / 001", (455, 24), 9, MUTED, "right")
-        self.art.logo(self.screen, 51, 65, 7)
-        text(self.screen, "A CONTENCAO FALHOU. VOCE AINDA NAO.", (WIDTH // 2, 127), 10, MUTED, "center")
-        self.menu_button("INICIAR INCURSAO  >")
-        text(self.screen, "ENTER PARA INICIAR", (WIDTH // 2, 194), 8, MUTED, "center")
-        text(self.screen, "WASD MOVER   MOUSE MIRAR   CLIQUE ATIRAR", (WIDTH // 2, 221), 9, PAPER, "center")
-        text(self.screen, "1/2 ARMAS   SHIFT CORRER   ESPACO DASH   E INTERAGIR", (WIDTH // 2, 237), 8, MUTED, "center")
+        pygame.draw.line(self.screen, (91, 58, 47), (25, 29), (455, 29))
+        self.art.logo(self.screen, 51, 54, 7)
+        text = self.art.text
+        text(self.screen, "FPS RETRO", (WIDTH // 2, 116), 10, MUTED, "center")
+        self.menu_button("[ENTER] CAMPANHA", MENU_CAMPAIGN)
+        self.menu_button("[I] INCURSAO", MENU_ARENA, CYAN)
+        text(self.screen, "DUAS FASES", (MENU_CAMPAIGN.centerx, 196), 8, MUTED, "center")
+        waves, score = self.best_run
+        arena_label = f"RECORDE {waves}/{len(WAVES)} ONDAS | {score} PTS" if score else "CINCO ONDAS"
+        text(self.screen, arena_label, (MENU_ARENA.centerx, 196), 8, MUTED, "center")
+        text(self.screen, "WASD MOVER / MOUSE MIRAR / CLIQUE ATIRAR", (WIDTH // 2, 221), 9, PAPER, "center")
+        text(self.screen, "1/2 ARMAS   ESPACO DASH   Q PULSO   E INTERAGIR", (WIDTH // 2, 237), 8, MUTED, "center")
         text(self.screen, "M SOM " + ("OFF" if self.audio.muted else "ON"), (25, 256), 8, MUTED)
-        text(self.screen, "PILOTO 0.1", (455, 256), 8, MUTED, "right")
+        text(self.screen, "V0.2", (455, 256), 8, MUTED, "right")
+
+    def draw_choice(self):
+        d, text = pygame.draw, self.art.text
+        title = {
+            "mod": "ESCOLHA UM MOD",
+            "power": "REDIRECIONE A ENERGIA",
+            "reward": f"ONDA {self.waves_cleared} CONCLUIDA",
+        }[self.choice]
+        text(self.screen, title, (WIDTH // 2, 48), 20, PAPER, "center")
+        if self.choice == "power":
+            route = {"lights": "ILUMINACAO", "lift": "ELEVADOR", None: "DESLIGADO"}[self.level.power]
+            text(self.screen, f"CIRCUITO ATUAL  {route}", (WIDTH // 2, 75), 9, MUTED, "center")
+        elif self.choice == "reward":
+            text(self.screen, f"VIDA {self.health}  |  CARTUCHOS {self.shells}", (WIDTH // 2, 75), 9, MUTED, "center")
+        accent = VIOLET if self.choice == "mod" else CYAN
+        cursor = self.virtual_mouse()
+        for index, (label, detail) in enumerate(CHOICES[self.choice]):
+            rect = self.choice_rect(index)
+            d.rect(self.screen, (31, 48, 57) if rect.collidepoint(cursor) else (18, 30, 39), rect)
+            d.rect(self.screen, accent, (rect.x, rect.y, 2, rect.h))
+            text(self.screen, f"[{index + 1}] {label}", (rect.x + 13, rect.y + 5), 11, accent)
+            if self.choice == "reward" and index == 2:
+                detail = "Encha a barra de Sobrecarga." if self.mod else "Escolha um mod para esta incursão."
+            text(self.screen, detail, (rect.x + 13, rect.y + 21), 8, PAPER)
+        if self.mode != "arena":
+            text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 231), 9, MUTED, "center")
 
     def draw_overlay(self):
         layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         layer.fill((7, 12, 20, 220))
         self.screen.blit(layer, (0, 0))
+        if self.state == "choice":
+            self.draw_choice()
+            return
         text = self.art.text
+        next_stage = self.mode == "campaign" and self.stage == 0 and self.state == "win"
         if self.state == "pause":
-            title, color = "INCURSAO PAUSADA", PAPER
-            subtitle = "Respire. O setor pode esperar."
-            button = "CONTINUAR  >"
+            title, color, button = "PAUSA", PAPER, "CONTINUAR  >"
         elif self.state == "win":
             title, color = "SETOR SOB CONTROLE", CYAN
-            subtitle = "Voce foi alem do limite. E voltou."
-            button = "NOVA INCURSAO  >"
+            button = "SEGUIR PARA SUBNIVEL 03  >" if next_stage else "JOGAR NOVAMENTE  >"
         else:
-            title, color = "SINAL PERDIDO", ORANGE
-            subtitle = "O setor ainda precisa ser contido."
-            button = "TENTAR NOVAMENTE  >"
-        text(self.screen, "OVERSHOOT / SETOR 07", (WIDTH // 2, 37), 10, MUTED, "center")
+            title, color, button = "SINAL PERDIDO", ORANGE, "TENTAR NOVAMENTE  >"
+        text(self.screen, "OVERSHOOT / " + self.level.name, (WIDTH // 2, 37), 10, MUTED, "center")
         text(self.screen, title, (WIDTH // 2, 64), 24, color, "center")
-        text(self.screen, subtitle, (WIDTH // 2, 99), 10, MUTED, "center")
+        if self.mode == "arena":
+            waves, points = self.best_run
+            text(self.screen, f"RECORDE  {waves}/{len(WAVES)} ONDAS  |  {points} PTS",
+                 (WIDTH // 2, 100), 9, MUTED, "center")
+            status = f"{self.waves_cleared}/{len(WAVES)} ONDAS  |  {self.kills} BAIXAS"
+        else:
+            status = f"{self.kills:02d}/{self.level.total_enemies} BAIXAS"
         minutes, seconds = divmod(int(self.elapsed), 60)
-        text(self.screen, f"{self.kills:02d}/{self.level.total_enemies} BAIXAS   {minutes:02d}:{seconds:02d}   {self.score:05d} PONTOS",
+        text(self.screen, f"{status}   {minutes:02d}:{seconds:02d}   {self.score:05d} PONTOS",
              (WIDTH // 2, 125), 10, PAPER, "center")
         self.menu_button(button)
         if self.state == "pause":
             text(self.screen, "ESC OU ENTER PARA CONTINUAR", (WIDTH // 2, 202), 9, MUTED, "center")
-            text(self.screen, "M SOM   F11 TELA CHEIA", (WIDTH // 2, 228), 9, MUTED, "center")
+            text(self.screen, "BACKSPACE MENU   M SOM   F11 TELA CHEIA", (WIDTH // 2, 228), 9, MUTED, "center")
         else:
             accuracy = round(self.shots_hit / max(1, self.shots_fired) * 100)
-            secret = "SIM" if self.level.secret_open else "NAO"
-            text(self.screen, f"PRECISAO {accuracy}%   SEGREDO {secret}", (WIDTH // 2, 202), 9, MUTED, "center")
+            text(self.screen, f"PRECISAO {accuracy}%", (WIDTH // 2, 202), 9, MUTED, "center")
             text(self.screen, "R REINICIAR   ESC MENU", (WIDTH // 2, 228), 9, MUTED, "center")
 
     def render(self):
@@ -788,7 +1175,7 @@ class Game:
             self.draw_hud()
             if self.map_held and self.state == "play":
                 self.draw_map()
-            if self.state in ("pause", "win", "dead"):
+            if self.state in ("pause", "win", "dead", "choice"):
                 self.draw_overlay()
 
     def present(self):

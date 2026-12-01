@@ -3,6 +3,7 @@
 from collections import deque
 from dataclasses import dataclass
 import math
+from typing import Optional, Tuple
 
 from .config import ENEMIES, MAX_DISTANCE
 
@@ -13,6 +14,7 @@ class RayHit:
     texture_u: float
     tile: str
     side: int
+    cell: Optional[Tuple[int, int]] = None
 
 
 @dataclass
@@ -29,10 +31,18 @@ class Enemy:
     charge: float = 0
     charge_dx: float = 0
     charge_dy: float = 0
+    web_cell: Optional[Tuple[int, int]] = None
 
     def __post_init__(self):
         if not self.hp:
             self.hp = ENEMIES[self.kind]["hp"]
+
+
+@dataclass
+class Barrier:
+    owner: Enemy
+    remaining: float = 5.0
+    durability: int = 2
 
 
 @dataclass
@@ -53,48 +63,49 @@ class Projectile:
     age: float = 0
 
 
-class Level:
+class GridLevel:
+    name = ""
     width, height = 29, 24
-    spawn = (5.5, 20.5, -math.pi / 2)
-    exit = (24.5, 2.5)
-    gate = ((24, 4),)
-    secret = (10, 20)
+    exit = None
+    gate = ()
+    secret = None
+    mod_station = None
+    power_station = None
 
     def __init__(self):
         self.grid = [["1" for _ in range(self.width)] for _ in range(self.height)]
-        # Salas desenhadas à mão: desembarque, contenção, laboratório e reator.
-        for room in ((2, 17, 9, 22), (4, 12, 7, 19), (2, 7, 13, 14),
-                     (11, 10, 22, 13), (18, 5, 27, 14), (10, 4, 21, 7),
-                     (7, 1, 15, 7), (11, 16, 25, 22), (11, 12, 14, 18),
-                     (21, 12, 24, 18), (21, 1, 27, 4), (24, 3, 25, 6)):
-            self.carve(*room)
-        # Colunas fornecem cobertura sem bloquear a navegação.
-        for x, y in ((7, 10), (8, 10), (19, 8), (19, 9), (23, 10),
-                     (16, 18), (16, 19), (21, 19), (10, 3)):
-            self.grid[y][x] = "2"
-        for x, y in self.gate:
-            self.grid[y][x] = "D"
-        # Atalho oculto entre a sala inicial e o depósito de munição.
-        self.grid[20][9] = "0"
-        self.grid[20][10] = "S"
         self.secret_open = False
         self.gate_open = False
-        self.enemies = [Enemy(kind, x, y, phase=i * 1.7) for i, (kind, x, y) in enumerate((
-            ("runner", 5.5, 13.5), ("runner", 9.5, 8.5),
-            ("spitter", 3.5, 8.5), ("spitter", 12.5, 11.5),
-            ("runner", 11.5, 5.5), ("brute", 12.5, 2.5),
-            ("runner", 13.5, 20.5), ("spitter", 23.5, 20.5),
-            ("brute", 19.5, 12.5), ("spitter", 25.5, 11.5),
-            ("runner", 21.5, 6.5), ("brute", 25.5, 6.5),
-        ))]
+        self.barriers = {}
+        self.enemies = []
+        self.pickups = []
+        self.total_enemies = 0
+
+    def populate(self, placements):
+        self.enemies = [Enemy(kind, x, y, phase=i * 1.7)
+                        for i, (kind, x, y) in enumerate(placements)]
         self.total_enemies = len(self.enemies)
-        self.pickups = [Pickup(kind, x, y) for kind, x, y in (
-            ("shells", 6.5, 18.5), ("health", 3.5, 18.5),
-            ("key", 3.5, 9.5), ("shells", 10.5, 12.5),
-            ("health", 8.5, 2.5), ("shells", 13.5, 3.5),
-            ("shells", 12.5, 20.5), ("health", 24.5, 18.5),
-            ("shells", 25.5, 8.5), ("health", 20.5, 5.5),
-        )]
+
+    def update_barriers(self, dt):
+        changed = False
+        for cell, barrier in list(self.barriers.items()):
+            barrier.remaining -= dt
+            if barrier.remaining <= 0:
+                del self.barriers[cell]
+                changed = True
+        return changed
+
+    def protected_cells(self):
+        points = [self.spawn[:2], self.exit, self.mod_station, self.power_station]
+        points.extend((item.x, item.y) for item in self.pickups if not item.taken)
+        return {tuple(map(math.floor, point)) for point in points if point is not None} | set(self.gate)
+
+    def open_secret(self):
+        if self.secret is None or self.secret_open:
+            return
+        self.grid[self.secret[1]][self.secret[0]] = "0"
+        self.secret_open = True
+
 
     def carve(self, x0, y0, x1, y1):
         for y in range(y0, y1):
@@ -103,7 +114,7 @@ class Level:
 
     def tile(self, x, y):
         if 0 <= x < self.width and 0 <= y < self.height:
-            return self.grid[y][x]
+            return "B" if (x, y) in self.barriers else self.grid[y][x]
         return "1"
 
     def solid(self, x, y):
@@ -138,8 +149,8 @@ class Level:
         delta_x = abs(1 / dx) if abs(dx) > 1e-12 else float("inf")
         delta_y = abs(1 / dy) if abs(dy) > 1e-12 else float("inf")
         step_x, step_y = (1 if dx >= 0 else -1), (1 if dy >= 0 else -1)
-        side_x = ((tx + 1 - x) if dx >= 0 else (x - tx)) * delta_x
-        side_y = ((ty + 1 - y) if dy >= 0 else (y - ty)) * delta_y
+        side_x = ((tx + 1 - x) if dx >= 0 else (x - tx)) * delta_x if math.isfinite(delta_x) else float("inf")
+        side_y = ((ty + 1 - y) if dy >= 0 else (y - ty)) * delta_y if math.isfinite(delta_y) else float("inf")
         for _ in range(128):
             if side_x < side_y:
                 distance = side_x
@@ -158,7 +169,7 @@ class Level:
                 u = ((y + distance * dy) if side == 0 else (x + distance * dx)) % 1
                 if (side == 0 and dx > 0) or (side == 1 and dy < 0):
                     u = 1 - u
-                return RayHit(max(distance, 0.001), u, tile, side)
+                return RayHit(max(distance, 0.001), u, tile, side, (tx, ty))
         return RayHit(max_distance, 0, "1", 0)
 
     def line_of_sight(self, x, y, target_x, target_y):
@@ -197,11 +208,52 @@ class Level:
             self.grid[y][x] = "0"
         self.gate_open = True
 
+
+class Level(GridLevel):
+    name = "SETOR 07"
+    spawn = (5.5, 20.5, -math.pi / 2)
+    exit = (24.5, 2.5)
+    gate = ((24, 4),)
+    secret = (10, 20)
+    mod_station = (12.5, 21.5)
+
+    def __init__(self):
+        super().__init__()
+        # Salas desenhadas à mão: desembarque, contenção, laboratório e reator.
+        for room in ((2, 17, 9, 22), (4, 12, 7, 19), (2, 7, 13, 14),
+                     (11, 10, 22, 13), (18, 5, 27, 14), (10, 4, 21, 7),
+                     (7, 1, 15, 7), (11, 16, 25, 22), (11, 12, 14, 18),
+                     (21, 12, 24, 18), (21, 1, 27, 4), (24, 3, 25, 6)):
+            self.carve(*room)
+        # Colunas fornecem cobertura sem bloquear a navegação.
+        for x, y in ((7, 10), (8, 10), (19, 8), (19, 9), (23, 10),
+                     (16, 18), (16, 19), (21, 19), (10, 3)):
+            self.grid[y][x] = "2"
+        for x, y in self.gate:
+            self.grid[y][x] = "D"
+        # Atalho oculto entre a sala inicial e o depósito de munição.
+        self.grid[20][9] = "0"
+        self.grid[20][10] = "S"
+        self.populate((
+            ("runner", 5.5, 13.5), ("runner", 9.5, 8.5),
+            ("spitter", 3.5, 8.5), ("spitter", 12.5, 11.5),
+            ("runner", 11.5, 5.5), ("brute", 12.5, 2.5),
+            ("runner", 13.5, 20.5), ("spitter", 23.5, 20.5),
+            ("brute", 19.5, 11.5), ("spitter", 16.5, 11.5),
+            ("runner", 21.5, 6.5), ("brute", 25.5, 6.5),
+        ))
+        self.pickups = [Pickup(kind, x, y) for kind, x, y in (
+            ("shells", 6.5, 18.5), ("health", 3.5, 18.5),
+            ("key", 3.5, 9.5), ("shells", 10.5, 12.5),
+            ("health", 8.5, 2.5), ("shells", 13.5, 3.5),
+            ("shells", 12.5, 20.5), ("health", 24.5, 18.5),
+            ("shells", 25.5, 8.5), ("health", 20.5, 5.5),
+        )]
+
     def open_secret(self):
         if self.secret_open:
             return
-        self.grid[self.secret[1]][self.secret[0]] = "0"
-        self.secret_open = True
+        super().open_secret()
         self.pickups.extend([Pickup("shells", 11.5, 20.5), Pickup("health", 11.5, 21.5)])
 
 

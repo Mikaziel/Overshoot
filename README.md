@@ -1,10 +1,17 @@
 # OVERSHOOT
 
-**Piloto 0.1 — Setor 07**
+**Versão 0.2 — Campanha e Incursão**
 
-Um FPS retrô pixelado em Python e Pygame. A instalação perdeu a contenção:
-encontre o cartão vermelho, elimine as 12 criaturas, abra o portão ao norte e
-alcance a saída. Existe uma passagem secreta com suprimentos.
+Um FPS retrô pixelado em Python e Pygame.
+
+- **Campanha** — comece no Setor 07. Encontre o cartão, elimine as criaturas e
+  alcance a saída. A passagem secreta guarda suprimentos e uma estação de mods.
+  Depois, siga para o Subnível 03. No terminal perto do início, escolha entre
+  iluminar a rota externa ou ligar o elevador para abrir o atalho central
+  sob luz de emergência. Dá para voltar ao terminal e mudar o circuito.
+- **Incursão** — encare cinco ondas na Arena 07. Entre elas, escolha vida,
+  cartuchos ou uma melhoria. O seu melhor resultado fica disponível no menu,
+  ordenado por ondas completas e, em caso de empate, por pontuação.
 
 O cenário nasce de um mapa 2D e é desenhado por raycasting. A resolução interna
 é 480 × 270, ampliada sem suavização. A arte e os sons são originais, gerados
@@ -38,7 +45,8 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 
 | Tecla | Ação |
 |---|---|
-| Enter ou botão do menu | Iniciar / continuar |
+| Enter ou botão do menu | Iniciar campanha / continuar |
+| I ou botão Incursão | Iniciar o modo de ondas |
 | W, A, S, D | Mover |
 | Mouse | Mirar na horizontal |
 | Setas esquerda / direita | Mirar sem mouse |
@@ -46,9 +54,12 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | 1 / 2 ou roda do mouse | Pistola / escopeta |
 | Shift | Correr |
 | Espaço | Dash na direção do movimento; recarga de 1,6 s |
-| E | Usar cartão, examinar parede ou extrair |
+| Q | Ativar a Sobrecarga quando a barra estiver cheia |
+| E | Interagir com portas, estações, terminais e saída |
+| 1 / 2 / 3 ou clique nas telas de escolha | Selecionar mod, circuito ou recompensa |
 | Tab, mantido | Consultar mapa; o combate continua |
-| Esc | Pausar / continuar; após o resultado, voltar ao menu |
+| Esc | Pausar ou continuar. Na tela de resultado, voltar ao menu |
+| Backspace durante a pausa | Voltar ao menu |
 | R, na tela de resultado | Reiniciar |
 | M | Ativar / silenciar som |
 | F11 | Alternar tela cheia |
@@ -60,12 +71,20 @@ Trocar de aplicativo pausa a partida e libera o cursor.
 
 - **Pistola:** munição infinita e tiro preciso. São necessários dois acertos
   para eliminar um corredor.
-- **Escopeta:** sete fragmentos por disparo, maior força de perto e cartuchos
-  limitados. Caixas fornecem seis cartuchos.
+- **Escopeta:** sete fragmentos por disparo, recuo mais forte e pequeno impacto
+  nas criaturas próximas. Caixas dão seis cartuchos.
+- **Sobrecarga:** cada disparo que acerta uma criatura enche parte da barra.
+  Com a barra cheia, **Q** dispara um pulso que atravessa inimigos e para nas
+  paredes. Por 1,15 s, suas armas esfriam e o dash continua disponível.
+- **Mod Ricochete:** a pistola pode ricochetear uma vez em painéis de metal.
+- **Mod Impacto:** a escopeta empurra criaturas próximas e pode interromper a
+  preparação de um ataque. Escolha um mod por campanha ou incursão.
 - **Corredor:** persegue e ataca de perto.
 - **Cuspidor:** mantém distância e lança projéteis que podem ser desviados.
 - **Brutamonte:** resiste a mais tiros, prepara uma investida visível e avança
   na direção em que você estava. Use cobertura ou desvie para os lados.
+- **Tecelão:** sinaliza uma posição e cria uma barreira temporária. Dois disparos
+  comuns ou a derrota do Tecelão removem a barreira.
 - **Kit médico:** recupera até 30 pontos. Permanece no chão se a vida está cheia.
 
 Nas últimas três criaturas, as posições restantes aparecem no mapa para
@@ -78,6 +97,8 @@ main.py                Entrada simples
 overshoot/cli.py       Opções de execução
 overshoot/config.py    Resolução, armas, cores e balanceamento
 overshoot/world.py     Mapa, raios, navegação e colisões
+overshoot/stages.py    Subnível 03 e Arena 07
+overshoot/records.py   Recorde local da incursão
 overshoot/art.py       Texturas, sprites, armas e fontes
 overshoot/audio.py     Efeitos sonoros sintetizados
 overshoot/game.py      Combate, renderização, menus e HUD
@@ -98,5 +119,5 @@ Para iniciar sem som ou gerar um quadro de diagnóstico:
 .venv/bin/python main.py --scene play --screenshot /tmp/overshoot.png
 ```
 
-O escopo desta versão é uma fase feita à mão, uma partida local e duas armas.
-Não há salvamento de progresso entre partidas, campanha, rede ou modelos 3D.
+O recorde da Incursão fica em `~/Library/Application Support/Overshoot/incursion.json`
+no macOS. A campanha mantém o inventário ao avançar de fase durante a partida.

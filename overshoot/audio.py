@@ -17,12 +17,15 @@ class Audio:
             if not pygame.mixer.get_init():
                 pygame.mixer.init(22050, -16, 1, 512)
             for name, duration, frequency, noise in (
-                ("pistol", .14, 140, .8), ("shotgun", .30, 80, .95),
+                ("pistol", .14, 140, .8), ("shotgun", .36, 66, .84),
                 ("hurt", .17, 95, .5), ("hit", .065, 190, .65),
                 ("pickup", .19, 660, .02), ("key", .40, 880, .02),
                 ("door", .4, 72, .4), ("dash", .13, 260, .6),
                 ("spit", .17, 210, .25), ("kill", .24, 105, .45),
                 ("empty", .05, 380, .3), ("win", .65, 523, .01),
+                ("pump", .17, 110, .7), ("pulse", .55, 195, .24),
+                ("ready", .24, 760, .02), ("ricochet", .145, 1050, .26),
+                ("weave", .27, 258, .20),
             ):
                 self.sounds[name] = self.synthesize(duration, frequency, noise, name)
         except (pygame.error, OSError):
@@ -37,7 +40,7 @@ class Audio:
             t = i / rate
             envelope = (1 - t / duration) ** 2 * min(1, t * 900)
             pitch = frequency * (1 + (1 - t / duration) * 1.8)
-            if name in ("key", "win"):
+            if name in ("key", "win", "ready"):
                 pitch = frequency * (1, 1.25, 1.5, 2)[min(3, int(t / duration * 4))]
             phase += 2 * math.pi * pitch / rate
             value = math.sin(phase) * (1 - noise) + rng.uniform(-1, 1) * noise
