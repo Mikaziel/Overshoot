@@ -2,6 +2,7 @@
 
 import math
 
+from .config import ENEMIES
 from .sentinel import Sentinel
 from .world import Enemy, GridLevel, Pickup
 
@@ -9,7 +10,11 @@ from .world import Enemy, GridLevel, Pickup
 class ReactorLevel(GridLevel):
     name = "SUBNIVEL 03"
     spawn = (14.5, 20.5, -math.pi / 2)
-    exit = (24.5, 22.45)
+    exit = (10.75, 20.5)
+    shutdown_console = (24.5, 22.38)
+    escape_doors = ((9, (20, 19)), (15, (20, 17)))
+    escape_spawns = (("runner", 26.8, 21.6), ("runner", 24.6, 19.1),
+                     ("runner", 22.2, 16.4), ("spitter", 15.5, 18.4))
     gate = ((24, 14), (25, 14))
     pillars = ((22, 18), (26, 18))
     reinforcement_positions = ((23.6, 21.3), (25.4, 21.3),
@@ -24,6 +29,7 @@ class ReactorLevel(GridLevel):
         self.power = None
         self.sentinel = Sentinel(24.5, 20.25)
         self.sentinel_started = False
+        self.pending_doors = {}
         for room in ((9, 17, 20, 22), (2, 5, 6, 21), (5, 18, 10, 20),
                      (5, 6, 10, 8), (9, 5, 20, 10), (14, 9, 16, 18),
                      (19, 6, 24, 9), (22, 5, 27, 14), (24, 13, 26, 16),
@@ -77,20 +83,49 @@ class ReactorLevel(GridLevel):
         self.total_enemies += 2
         return True
 
+    def begin_escape(self, px, py):
+        self.pending_doors = {cell: seconds for seconds, cell in self.escape_doors}
+        for x, y in set(self.pending_doors) | set(self.lift):
+            self.grid[y][x] = "0"
+        for kind, x, y in self.escape_spawns:
+            if math.hypot(x - px, y - py) < 1.5:
+                continue
+            if any(math.hypot(x - e.x, y - e.y) < .8 for e in self.enemies):
+                continue
+            self.enemies.append(Enemy(kind, x, y, alert=True))
+            self.total_enemies += 1
+
+    def update_escape_doors(self, elapsed, actors):
+        closed = False
+        for cell, closes_at in list(self.pending_doors.items()):
+            if elapsed < closes_at or any(self.occupies_cell(actor, cell) for actor in actors):
+                continue
+            x, y = cell
+            self.grid[y][x] = "X"
+            del self.pending_doors[cell]
+            closed = True
+        return closed
+
+    @staticmethod
+    def occupies_cell(actor, cell):
+        x, y, radius = actor
+        tx, ty = cell
+        return (x + radius > tx and x - radius < tx + 1
+                and y + radius > ty and y - radius < ty + 1)
+
     def set_power(self, route, actors):
-        if route == "lights":
-            for x, y, radius in actors:
-                for tx, ty in self.lift:
-                    if (x + radius > tx and x - radius < tx + 1
-                            and y + radius > ty and y - radius < ty + 1):
-                        return False
+        if route == "lights" and any(self.occupies_cell(actor, cell)
+                                     for actor in actors for cell in self.lift):
+            return False
         self.power = route
         for x, y in self.lift:
             self.grid[y][x] = "0" if route == "lift" else "L"
         return True
 
     def protected_cells(self):
-        return super().protected_cells() | set(self.lift)
+        return (super().protected_cells() | set(self.lift)
+                | {cell for _, cell in self.escape_doors}
+                | {tuple(map(math.floor, self.shutdown_console))})
 
 
 WAVES = (
@@ -100,6 +135,16 @@ WAVES = (
     ("spitter", "weaver", "runner", "brute", "spitter", "runner"),
     ("brute", "weaver", "spitter", "runner", "brute", "spitter", "runner"),
 )
+
+
+def wave_roster(wave):
+    if wave <= len(WAVES):
+        return WAVES[wave - 1]
+    extra = wave - len(WAVES)
+    opening = ("runner", "spitter", "weaver", "brute", "runner", "spitter")
+    additions = ("spitter", "weaver", "brute") if extra % 2 else ("brute", "spitter", "brute")
+    size = min(9, 7 + (extra + 1) // 2)
+    return (opening + additions)[:size]
 
 
 class ArenaLevel(GridLevel):
@@ -118,7 +163,13 @@ class ArenaLevel(GridLevel):
         self.total_enemies = sum(map(len, WAVES))
 
     def spawn_wave(self, wave, px, py):
-        # Distância do jogador impede que criaturas apareçam em cima dele.
-        spots = sorted(self.spawn_points, key=lambda p: -math.hypot(p[0] - px, p[1] - py))
-        for kind, (x, y) in zip(WAVES[wave - 1], spots):
-            self.enemies.append(Enemy(kind, x, y, alert=True))
+        # Use o ponto mais distante primeiro e nunca materialize um inimigo sobre o jogador.
+        spots = [(math.hypot(x - px, y - py), x, y) for x, y in self.spawn_points]
+        safe_spots = [(x, y) for distance, x, y in sorted(spots, reverse=True) if distance >= 2.0]
+        roster = wave_roster(wave)
+        extra = max(0, wave - len(WAVES))
+        strength = 1 + min(.90, extra * .075)
+        for kind, (x, y) in zip(roster, safe_spots):
+            self.enemies.append(Enemy(kind, x, y, hp=ENEMIES[kind]["hp"] * strength, alert=True))
+        if extra:
+            self.total_enemies += len(self.enemies)

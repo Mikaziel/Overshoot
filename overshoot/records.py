@@ -29,13 +29,31 @@ def load_record(path):
 
 
 def save_record(path, record):
+    return write_json(path, {"waves": record[0], "score": record[1]})
+
+
+def load_contracts(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return {key for key in data if isinstance(key, str)}
+    except (OSError, ValueError):
+        pass
+    return set()
+
+
+def save_contracts(path, contracts):
+    return write_json(path, sorted(contracts))
+
+
+def write_json(path, data):
     temporary = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                prefix=".incursion-", delete=False) as file:
+                                prefix=".overshoot-", delete=False) as file:
             temporary = Path(file.name)
-            json.dump({"waves": record[0], "score": record[1]}, file)
+            json.dump(data, file)
         os.replace(temporary, path)
         return True
     except OSError:

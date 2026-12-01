@@ -156,6 +156,8 @@ class V02Tests(unittest.TestCase):
                     before = g.shells
                     g.choose(1)
                     self.assertEqual(g.shells, before + 10)
+        self.assertEqual((g.state, g.choice), ("choice", "endless"))
+        g.choose(0)
         self.assertEqual(g.state, "win")
         self.assertEqual(g.kills, sum(map(len, WAVES)))
         self.assertEqual(load_record(self.scores), (len(WAVES), g.score))

@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.3 — Sentinela do Subnível 03**
+**Versão 0.4 — Evacuação e Incursões extras**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -10,10 +10,16 @@ Um FPS retrô pixelado em Python e Pygame.
   iluminar a rota externa ou ligar o elevador para abrir o atalho central
   sob luz de emergência. Dá para voltar ao terminal e mudar o circuito.
   Use o cartão depois de limpar o subnível, entre na arena e derrote a
-  Sentinela para liberar a extração.
+  Sentinela para liberar o terminal atrás dela. Desligue o reator e você terá
+  **30 segundos** para extrair perto do ponto inicial. Os atalhos ficam no
+  mapa e fecham aos poucos. A rota principal continua acessível. Dá para
+  escapar com inimigos ainda vivos.
 - **Incursão** — encare cinco ondas na Arena 07. Entre elas, escolha vida,
-  cartuchos ou uma melhoria. O seu melhor resultado fica disponível no menu,
-  ordenado por ondas completas e, em caso de empate, por pontuação.
+  cartuchos ou uma melhoria. A partir da quinta onda, escolha entre
+  extrair para registrar a pontuação ou enfrentar outra onda mais forte.
+  O recorde compara primeiro as ondas completas e depois os pontos.
+- **Contratos** — abra o painel com **C** no menu para ver três desafios da
+  campanha. Eles valem pontos e o jogo guarda os que você já completou.
 
 O cenário nasce de um mapa 2D e é desenhado por raycasting. A resolução interna
 é 480 × 270, ampliada sem suavização. A arte e os sons são originais, gerados
@@ -49,6 +55,8 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 |---|---|
 | Enter ou botão do menu | Iniciar campanha / continuar |
 | I ou botão Incursão | Iniciar o modo de ondas |
+| V no menu | Escolher a variante da Sobrecarga |
+| C no menu | Consultar contratos da campanha |
 | W, A, S, D | Mover |
 | Mouse | Mirar na horizontal |
 | Setas esquerda / direita | Mirar sem mouse |
@@ -58,7 +66,7 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | Espaço | Dash na direção do movimento; recarga de 1,6 s |
 | Q | Ativar a Sobrecarga quando a barra estiver cheia |
 | E | Interagir com portas, estações, terminais e saída |
-| 1 / 2 / 3 ou clique nas telas de escolha | Selecionar mod, circuito ou recompensa |
+| 1 / 2 / 3 ou clique nas telas de escolha | Selecionar Sobrecarga, mod, circuito ou recompensa |
 | Tab, mantido | Consultar mapa; o combate continua |
 | Esc | Pausar ou continuar. Na tela de resultado, voltar ao menu |
 | Backspace durante a pausa | Voltar ao menu |
@@ -76,8 +84,11 @@ Trocar de aplicativo pausa a partida e libera o cursor.
 - **Escopeta:** sete fragmentos por disparo, recuo mais forte e pequeno impacto
   nas criaturas próximas. Caixas dão seis cartuchos.
 - **Sobrecarga:** cada disparo que acerta uma criatura enche parte da barra.
-  Com a barra cheia, **Q** dispara um pulso que atravessa inimigos e para nas
-  paredes. Por 1,15 s, suas armas esfriam e o dash continua disponível.
+  Com a barra cheia, use **Q** para ativar a variante escolhida. As armas
+  esfriam por 1,15 s e o dash continua disponível.
+  - **Fenda** atravessa criaturas alinhadas e para nas paredes.
+  - **Onda** causa dano e empurra criaturas próximas que estejam visíveis.
+  - **Rebote** concentra dano em um alvo e pode desviar uma vez em metal.
 - **Mod Ricochete:** a pistola pode ricochetear uma vez em painéis de metal.
 - **Mod Impacto:** a escopeta empurra criaturas próximas e pode interromper a
   preparação de um ataque. Escolha um mod por campanha ou incursão.
@@ -105,7 +116,8 @@ overshoot/config.py    Resolução, armas, cores e balanceamento
 overshoot/world.py     Mapa, raios, navegação e colisões
 overshoot/stages.py    Subnível 03 e Arena 07
 overshoot/sentinel.py  Ataques e comportamento da Sentinela
-overshoot/records.py   Recorde local da incursão
+overshoot/contracts.py Desafios e bônus da campanha
+overshoot/records.py   Recorde e contratos salvos no Mac
 overshoot/art.py       Texturas, sprites, armas e fontes
 overshoot/audio.py     Efeitos sonoros sintetizados
 overshoot/game.py      Combate, renderização, menus e HUD
@@ -126,5 +138,6 @@ Para iniciar sem som ou gerar um quadro de diagnóstico:
 .venv/bin/python main.py --scene play --screenshot /tmp/overshoot.png
 ```
 
-O recorde da Incursão fica em `~/Library/Application Support/Overshoot/incursion.json`
-no macOS. A campanha mantém o inventário ao avançar de fase durante a partida.
+No macOS, o recorde e os contratos concluídos ficam respectivamente em
+`incursion.json` e `contracts.json` dentro de `~/Library/Application Support/Overshoot/`.
+A campanha mantém o inventário ao avançar de fase durante a partida.

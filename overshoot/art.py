@@ -15,7 +15,7 @@ class Art:
     def __init__(self):
         self.fonts = {}
         self.wall_columns = {}
-        for tile in ("1", "2", "S", "D", "L", "B", "C"):
+        for tile in ("1", "2", "S", "D", "L", "B", "C", "X"):
             texture = self.wall_texture(tile)
             shades = []
             for shade in range(16):
@@ -30,6 +30,8 @@ class Art:
             "patrol", "aim_volley", "aim_charge", "charge", "recover", "exposed")}
         self.pickups = {kind: self.pickup(kind) for kind in ("health", "shells", "key")}
         self.terminal = self.console(CYAN, "ENERGIA")
+        self.reactor_terminal = self.console(ORANGE, "REATOR")
+        self.shortcut_sign = self.console(CYAN, "ATALHO")
         self.mod_station = self.console(VIOLET, "MOD")
         self.web_warning = surface((32, 19))
         pygame.draw.polygon(self.web_warning, (54, 27, 69, 220), ((16, 0), (31, 9), (16, 18), (0, 9)))
@@ -134,12 +136,13 @@ class Art:
         if tile == "S":
             for y in range(17, 38, 5):
                 pygame.draw.line(image, (159, 109, 68), (43, y), (38, y + 6))
-        if tile in ("D", "L"):
+        if tile in ("D", "L", "X"):
             pygame.draw.rect(image, (25, 30, 35), (6, 5, 52, 53))
             for x in range(10, 57, 8):
                 pygame.draw.line(image, (108, 61, 61), (x, 7), (x, 56), 3)
             pygame.draw.rect(image, (214, 75, 62), (10, 20, 44, 21), 2)
-            self.text(image, "LIFT" if tile == "L" else "LOCK", (32, 24), 12, (255, 144, 91), "center")
+            title = {"D": "LOCK", "L": "LIFT", "X": "SELADO"}[tile]
+            self.text(image, title, (32, 24), 12, (255, 144, 91), "center")
         return image
 
     def sentinel_sprite(self, state):

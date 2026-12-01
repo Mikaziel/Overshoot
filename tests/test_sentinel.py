@@ -106,7 +106,7 @@ class SentinelTests(unittest.TestCase):
         self.assertAlmostEqual(exposed_hp - sentinel.hp, 105)
         game.render()
 
-    def test_reinforcements_arrive_once_and_extraction_unlocks(self):
+    def test_reinforcements_arrive_once_and_reactor_unlocks(self):
         self.open_arena()
         game, level, sentinel = self.game, self.level, self.sentinel
         starting_total = level.total_enemies
@@ -127,9 +127,11 @@ class SentinelTests(unittest.TestCase):
         game.px, game.py = level.exit
         game.interact()
         self.assertEqual(game.state, "play")
-        for runner in level.enemies:
-            game.damage_enemy(runner, 100, PULSE, 0)
-        game.finish_shot(False)
+        game.px, game.py = level.shutdown_console
+        game.interact()
+        self.assertIsNotNone(game.escape_time)
+        self.assertTrue(level.enemies)
+        game.px, game.py = level.exit
         game.interact()
         self.assertEqual(game.state, "win")
 
