@@ -144,6 +144,8 @@ def wave_roster(wave):
 
 class ArenaLevel(GridLevel):
     name = "ARENA 07"
+    description = "Sala aberta com pilares e linhas de tiro longas."
+    record_suffix = ""
     spawn = (14.5, 20.5, -math.pi / 2)
     spawn_points = ((6.5, 7.5), (22.5, 7.5), (13.5, 6.5), (7.5, 15.5),
                     (21.5, 15.5), (17.5, 6.5), (22.5, 19.5),
@@ -151,11 +153,14 @@ class ArenaLevel(GridLevel):
 
     def __init__(self):
         super().__init__()
+        self.build_layout()
+        self.total_enemies = sum(map(len, WAVES))
+
+    def build_layout(self):
         self.carve(5, 5, 24, 22)
         for x, y in ((9, 8), (9, 9), (19, 8), (19, 10), (11, 13), (11, 14),
                      (17, 13), (17, 14), (8, 18), (20, 18)):
             self.grid[y][x] = "2"
-        self.total_enemies = sum(map(len, WAVES))
 
     def spawn_wave(self, wave, px, py):
         # Use o ponto mais distante primeiro e nunca materialize um inimigo sobre o jogador.
@@ -168,3 +173,24 @@ class ArenaLevel(GridLevel):
             self.enemies.append(Enemy(kind, x, y, hp=ENEMIES[kind]["hp"] * strength, alert=True))
         if extra:
             self.total_enemies += len(self.enemies)
+
+
+class WarehouseArena(ArenaLevel):
+    name = "ARMAZEM"
+    description = "Conteineres, docas e rotas pelas laterais."
+    record_suffix = "-warehouse"
+    spawn_points = ((5.5, 6.5), (23.5, 6.5), (10.5, 3.5), (18.5, 3.5),
+                    (13.5, 6.5), (16.5, 6.5), (3.5, 10.5), (25.5, 11.5),
+                    (7.5, 12.5), (21.5, 12.5), (5.5, 19.5), (23.5, 19.5),
+                    (14.5, 16.5), (9.5, 20.5), (19.5, 20.5))
+
+    def build_layout(self):
+        self.carve(4, 4, 25, 22)
+        self.carve(2, 9, 5, 15)
+        self.carve(24, 8, 27, 15)
+        self.carve(9, 2, 20, 5)
+        for x0, y0, x1, y1 in ((8, 7, 11, 11), (18, 7, 21, 11), (13, 9, 16, 15),
+                               (6, 14, 10, 17), (19, 14, 23, 17),
+                               (11, 17, 13, 19), (16, 17, 18, 19)):
+            for y in range(y0, y1):
+                self.grid[y][x0:x1] = ["H"] * (x1 - x0)

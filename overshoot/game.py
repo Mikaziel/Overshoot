@@ -13,7 +13,7 @@ from .audio import Audio
 from .cargo import CargoLevel, RailLevel, YardLevel
 from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
                           load_checkpoint, write_checkpoint)
-from .config import (CYAN, ENEMIES, ESCAPE_SECONDS, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
+from .config import (CYAN, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
                      MOD_NAMES, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS,
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
@@ -21,13 +21,16 @@ from .config import (CYAN, ENEMIES, ESCAPE_SECONDS, FOV, FPS, HEIGHT, INK, MAX_D
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
 from .contracts import CONTRACTS, ESCAPE_CONTRACT_TIME
 from .records import load_contracts, load_record, record_path, save_contracts, save_record
-from .stages import ArenaLevel, ReactorLevel, WAVES
+from .stages import ArenaLevel, ReactorLevel, WAVES, WarehouseArena
 from .training import (ENCOUNTERS, KITS, TrainingRecord, TrainingSetup, format_time,
                        load_training_records, save_training_records)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ray_circle
 
 
+ARENA_LEVELS = (ArenaLevel, WarehouseArena)
+
 CHOICES = {
+    "arena_map": tuple((level.name, level.description) for level in ARENA_LEVELS),
     "mod": (("RICOCHETE", "A pistola reflete um tiro em metal."),
             ("IMPACTO", "A escopeta empurra criaturas próximas.")),
     "power": (("ILUMINACAO", "Enxergue mais longe e siga pela rota externa."),
@@ -105,7 +108,13 @@ class Game:
         self.sensitivity = MOUSE_SENSITIVITY
         self.score_path = Path(score_path) if score_path is not None else (
             None if headless else record_path())
-        self.best_run = load_record(self.score_path) if self.score_path else (0, 0)
+        self.arena_score_paths = tuple(
+            self.score_path.with_name(f"{self.score_path.stem}{level.record_suffix}{self.score_path.suffix}")
+            if self.score_path else None for level in ARENA_LEVELS
+        )
+        self.arena_records = [load_record(path) if path else (0, 0)
+                              for path in self.arena_score_paths]
+        self.selected_arena = 0
         self.contract_path = self.score_path.with_name("contracts.json") if self.score_path else None
         self.contract_badges = load_contracts(self.contract_path) if self.contract_path else set()
         self.campaign_path = (
@@ -120,10 +129,14 @@ class Game:
         self.reset()
         self.menu_time = 0.0
 
-    def reset(self, mode="campaign", stage=0):
+    def reset(self, mode="campaign", stage=0, *, arena=0):
         self.mode = mode
         self.stage = stage
-        self.level = ArenaLevel() if mode == "arena" else CAMPAIGN_LEVELS[stage]()
+        if mode == "arena":
+            self.selected_arena = arena
+            self.level = ARENA_LEVELS[arena]()
+        else:
+            self.level = CAMPAIGN_LEVELS[stage]()
         self.px, self.py, self.angle = self.level.spawn
         self.health = 100
         self.shells = 12
@@ -195,8 +208,12 @@ class Game:
         pygame.mouse.set_visible(not capture)
         pygame.mouse.get_rel()
 
-    def start(self, mode="campaign", stage=0):
-        self.reset(mode, stage)
+    @property
+    def best_run(self):
+        return self.arena_records[self.selected_arena]
+
+    def start(self, mode="campaign", stage=0, *, arena=0):
+        self.reset(mode, stage, arena=arena)
         self.state = "play"
         self.capture_mouse(True)
         if mode == "arena":
@@ -362,7 +379,7 @@ class Game:
             elif self.mode == "campaign" and self.stage == len(NEXT_CHECKPOINT):
                 self.back_to_menu()
             else:
-                self.start(self.mode, self.stage)
+                self.retry()
         elif self.state == "menu":
             if self.checkpoint:
                 self.resume_checkpoint()
@@ -375,7 +392,7 @@ class Game:
         elif self.mode == "campaign" and self.stage > 0 and self.checkpoint:
             self.resume_checkpoint()
         else:
-            self.start(self.mode, self.stage)
+            self.start(self.mode, self.stage, arena=self.selected_arena)
 
     def update_checkpoint(self, checkpoint):
         self.checkpoint = checkpoint
@@ -499,7 +516,8 @@ class Game:
             self.waves_cleared = self.wave
             self.projectiles.clear()
             self.level.barriers.clear()
-            self.open_choice("endless" if self.wave >= len(WAVES) else "reward")
+            can_extract = self.waves_cleared % EXTRACTION_INTERVAL == 0
+            self.open_choice("endless" if can_extract else "reward")
             return True
         return False
 
@@ -519,7 +537,9 @@ class Game:
     def choose(self, index):
         if self.state != "choice" or not 0 <= index < len(CHOICES[self.choice]):
             return
-        if self.choice == "loadout":
+        if self.choice == "arena_map":
+            self.start("arena", arena=index)
+        elif self.choice == "loadout":
             self.loadout = OVERLOAD_VARIANTS[index]
             self.choice = None
             self.state = "menu"
@@ -585,6 +605,9 @@ class Game:
             self.open_submenu("training_menu")
         elif self.mode == "stage":
             self.open_submenu("stage_menu")
+        elif self.mode == "arena":
+            self.reset()
+            self.open_choice("arena_map")
         else:
             self.back_to_menu()
 
@@ -617,7 +640,7 @@ class Game:
                     elif self.state == "menu":
                         self.running = False
                     elif self.state == "choice":
-                        if self.choice in ("loadout", "new_campaign"):
+                        if self.choice in ("loadout", "new_campaign", "arena_map"):
                             self.choice = None
                             self.state = "menu"
                         elif self.mode != "arena":
@@ -640,7 +663,7 @@ class Game:
                 elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     self.confirm_menu()
                 elif event.key == pygame.K_i and self.state == "menu":
-                    self.start("arena")
+                    self.open_choice("arena_map")
                 elif event.key == pygame.K_t and self.state == "menu":
                     self.open_submenu("training_menu")
                 elif event.key == pygame.K_f and self.state == "menu":
@@ -658,7 +681,7 @@ class Game:
                     if self.state == "dead":
                         self.retry()
                     else:
-                        self.start(self.mode, self.stage)
+                        self.start(self.mode, self.stage, arena=self.selected_arena)
                 elif self.state == "play":
                     if event.key in (pygame.K_1, pygame.K_2):
                         self.switch_weapon(event.key - pygame.K_1)
@@ -687,7 +710,7 @@ class Game:
                         elif self.checkpoint and MENU_NEW_CAMPAIGN.collidepoint(cursor):
                             self.select_new_campaign()
                         elif MENU_ARENA.collidepoint(cursor):
-                            self.start("arena")
+                            self.open_choice("arena_map")
                         elif MENU_TRAINING.collidepoint(cursor):
                             self.open_submenu("training_menu")
                         elif MENU_STAGES.collidepoint(cursor):
@@ -910,7 +933,7 @@ class Game:
             return targets[0], None
         if wall.distance >= max_distance:
             return None, None
-        if can_bounce and wall.tile in ("2", "C", "W"):
+        if can_bounce and wall.tile in ("2", "C", "W", "H"):
             bounce_x = x + dx * (wall.distance - .025)
             bounce_y = y + dy * (wall.distance - .025)
             self.spark(bounce_x, bounce_y, PULSE, 5)
@@ -1242,9 +1265,10 @@ class Game:
         elif self.mode == "arena":
             result = (self.waves_cleared, self.score)
             if result > self.best_run:
-                self.best_run = result
-                if self.score_path:
-                    save_record(self.score_path, result)
+                self.arena_records[self.selected_arena] = result
+                path = self.arena_score_paths[self.selected_arena]
+                if path:
+                    save_record(path, result)
 
     def complete_training_attempt(self, state):
         elapsed = ESCAPE_SECONDS - self.escape_time if self.escape_time is not None else self.elapsed
@@ -1904,6 +1928,8 @@ class Game:
                     color = ORANGE
                 if tile == "C" and known:
                     color = (222, 170, 87)
+                if tile == "H" and known:
+                    color = (75, 125, 130)
                 if tile == "B" and known:
                     color = VIOLET
                 if self.escape_time is not None and (x, y) in self.level.pending_doors:
@@ -1985,9 +2011,7 @@ class Game:
         if self.checkpoint_write_failed:
             text(self.screen, "FALHA AO GRAVAR O CHECKPOINT", (WIDTH // 2, 119), 9, ORANGE, "center")
         self.menu_button("[I] INCURSAO", MENU_ARENA, CYAN)
-        waves, score = self.best_run
-        arena_label = f"RECORDE {waves} ONDAS | {score} PTS" if score else "CINCO ONDAS + EXTRAS"
-        text(self.screen, arena_label, (MENU_ARENA.centerx, 196), 8, MUTED, "center")
+        text(self.screen, "2 ARENAS | ONDAS EXTRAS", (MENU_ARENA.centerx, 196), 8, MUTED, "center")
         self.menu_button("[T] TREINO", MENU_TRAINING, (177, 142, 204))
         text(self.screen, "SENTINELA / FUGA", (MENU_TRAINING.centerx, 196), 8, MUTED, "center")
         self.menu_button("[F] FASES", MENU_STAGES, CYAN)
@@ -2104,6 +2128,7 @@ class Game:
             "endless": f"ONDA {self.waves_cleared} CONCLUIDA",
             "loadout": "SELECIONE A SOBRECARGA",
             "new_campaign": "INICIAR NOVA CAMPANHA",
+            "arena_map": "ESCOLHA A ARENA",
         }[self.choice]
         text(self.screen, title, (WIDTH // 2, 48), 20, PAPER, "center")
         if self.choice == "power":
@@ -2125,10 +2150,18 @@ class Game:
             d.rect(self.screen, (31, 48, 57) if rect.collidepoint(cursor) else (18, 30, 39), rect)
             d.rect(self.screen, accent, (rect.x, rect.y, 2, rect.h))
             text(self.screen, f"[{index + 1}] {label}", (rect.x + 13, rect.y + 5), 11, accent)
+            if self.choice == "arena_map":
+                waves, points = self.arena_records[index]
+                record = f"{waves} ONDAS | {points} PTS" if waves or points else "SEM RECORDE"
+                text(self.screen, record, (rect.right - 13, rect.y + 7), 8, MUTED, "right")
             if self.choice == "reward" and index == 2:
                 detail = "Encha a barra de Sobrecarga." if self.mod else "Escolha um mod para esta incursão."
             text(self.screen, detail, (rect.x + 13, rect.y + 21), 8, PAPER)
-        if self.mode != "arena":
+        if self.choice in ("endless", "reward"):
+            next_extraction = (self.waves_cleared // EXTRACTION_INTERVAL + 1) * EXTRACTION_INTERVAL
+            text(self.screen, f"PROXIMA EXTRACAO NA ONDA {next_extraction}",
+                 (WIDTH // 2, 231), 9, MUTED, "center")
+        elif self.mode != "arena":
             text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 231), 9, MUTED, "center")
 
     def draw_contracts(self):
@@ -2174,6 +2207,8 @@ class Game:
                 button = "VOLTAR AO MENU  >"
             elif self.mode == "stage":
                 title, button = "FASE CONCLUIDA", "VOLTAR AS FASES  >"
+            elif self.mode == "arena":
+                title, button = "EXTRACAO CONCLUIDA", "JOGAR NOVAMENTE  >"
             else:
                 button = "JOGAR NOVAMENTE  >"
         else:
@@ -2200,8 +2235,8 @@ class Game:
              (WIDTH // 2, 125), 10, PAPER, "center")
         self.menu_button(button)
         if self.state == "pause":
-            label = {"training": "VOLTAR AO TREINO", "stage": "VOLTAR AS FASES"}.get(
-                self.mode, "VOLTAR AO MENU")
+            label = {"training": "VOLTAR AO TREINO", "stage": "VOLTAR AS FASES",
+                     "arena": "VOLTAR AS ARENAS"}.get(self.mode, "VOLTAR AO MENU")
             self.menu_button(label, PAUSE_BACK_BUTTON, (140, 185, 181))
             text(self.screen, "ESC / ENTER CONTINUAR     BACKSPACE / DELETE VOLTAR",
                  (WIDTH // 2, 236), 9, MUTED, "center")
@@ -2214,7 +2249,7 @@ class Game:
                 detail += f"   |   {len(self.completed_contracts)} CONTRATOS CONCLUIDOS"
             text(self.screen, detail, (WIDTH // 2, 202), 9, MUTED, "center")
             shortcut = "R RETOMAR CHECKPOINT" if can_retry else "R REINICIAR"
-            back = "FASES" if self.mode == "stage" else "MENU"
+            back = {"stage": "FASES", "arena": "ARENAS"}.get(self.mode, "MENU")
             text(self.screen, f"{shortcut}   ESC {back}", (WIDTH // 2, 228), 9, MUTED, "center")
 
     def render(self):
@@ -2233,7 +2268,7 @@ class Game:
         self.render_world()
         if self.state == "menu":
             self.draw_menu()
-        elif self.state == "choice" and self.choice in ("loadout", "new_campaign"):
+        elif self.state == "choice" and self.choice in ("loadout", "new_campaign", "arena_map"):
             self.draw_overlay()
         else:
             self.draw_hud()

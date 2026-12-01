@@ -176,10 +176,20 @@ class V04Tests(unittest.TestCase):
         self.assertEqual(game.wave, len(WAVES) + 1)
         self.assertGreater(len(game.level.enemies), len(WAVES[-1]))
         self.assertEqual(game.level.total_enemies, initial_total + len(game.level.enemies))
+        for wave in range(6, 15):
+            self.assertEqual(game.wave, wave)
+            self.clear_wave()
+            if wave == 10:
+                self.assertEqual(game.choice, "endless")
+                game.choose(1)
+            self.assertEqual(game.choice, "reward")
+            game.choose(0)
+        self.assertEqual(game.wave, 15)
         self.clear_wave()
+        self.assertEqual(game.choice, "endless")
         game.choose(0)
         self.assertEqual(game.state, "win")
-        self.assertEqual(load_record(self.scores), (game.wave, game.score))
+        self.assertEqual(load_record(self.scores), (15, game.score))
 
 
 if __name__ == "__main__":

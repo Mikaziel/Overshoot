@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.7.2 — Arsenal da Sentinela**
+**Versão 0.8.0 — Armazém**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -21,10 +21,13 @@ Um FPS retrô pixelado em Python e Pygame.
   No pátio, o trilho dobra entre quatro setores e a mesma regra libera cada
   parada e a saída final. Segure **Tab** para localizar as criaturas que
   ainda bloqueiam a parada, os trilhos já explorados e o vagão.
-- **Incursão** — encare cinco ondas na Arena 07. Entre elas, escolha vida,
-  cartuchos ou uma melhoria. A partir da quinta onda, escolha entre
-  extrair para registrar a pontuação ou enfrentar outra onda mais forte.
-  O recorde compara primeiro as ondas completas e depois os pontos.
+- **Incursão** — abra o menu com **I** e escolha **Arena 07** ou **Armazém**.
+  Use as docas laterais e pilhas de contêineres do Armazém para circular e
+  se proteger. Cada arena tem cinco ondas iniciais. Entre elas, escolha
+  vida, cartuchos ou uma melhoria. A cada cinco ondas concluídas (5, 10, 15
+  e assim por diante), escolha entre extrair ou seguir para a recompensa.
+  Nas demais ondas, a recompensa aparece direto. Cada arena tem seu
+  próprio recorde, que compara primeiro as ondas completas e depois os pontos.
 - **Contratos** — abra o painel com **C** no menu para ver três desafios da
   campanha. Eles valem pontos e o jogo guarda os que você já completou.
 
@@ -94,7 +97,8 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 |---|---|
 | Enter ou botão do menu | Iniciar campanha ou retomar checkpoint |
 | N no menu | Começar uma nova campanha |
-| I ou botão Incursão | Iniciar o modo de ondas |
+| I ou botão Incursão | Abrir a seleção de arena |
+| 1 / 2 ou clique na seleção de arena | Jogar na Arena 07 ou no Armazém |
 | F ou botão Fases | Abrir a seleção de fases da campanha |
 | 1–4, setas e Enter ou clique em Fases | Entrar direto em uma fase |
 | T ou botão Treino | Abrir Sentinela ou Evacuação para praticar |
@@ -168,11 +172,11 @@ main.py                Entrada simples
 overshoot/cli.py       Opções de execução
 overshoot/config.py    Resolução, armas, cores e balanceamento
 overshoot/world.py     Mapa, raios, navegação e colisões
-overshoot/stages.py    Subnível 03 e Arena 07
+overshoot/stages.py    Subnível 03, Arena 07 e Armazém
 overshoot/cargo.py     Estação de Carga, Pátio de Manobras, trilhos e comportas
 overshoot/sentinel.py  Ataques e comportamento da Sentinela
 overshoot/contracts.py Desafios e bônus da campanha
-overshoot/records.py   Recorde e contratos salvos no Mac
+overshoot/records.py   Recordes e contratos salvos no Mac
 overshoot/training.py  Kits e recordes do Treino de Encontros
 overshoot/checkpoints.py  Formato e leitura do progresso da campanha
 overshoot/art.py       Texturas, sprites, armas e fontes
@@ -195,10 +199,11 @@ Para iniciar sem som ou gerar um quadro de diagnóstico:
 .venv/bin/python main.py --scene play --screenshot /tmp/overshoot.png
 .venv/bin/python main.py --scene cargo --mute
 .venv/bin/python main.py --scene yard --mute
+.venv/bin/python main.py --scene warehouse --mute
 ```
 
 No macOS, os arquivos em `~/Library/Application Support/Overshoot/` guardam
-o recorde da Incursão (`incursion.json`), os contratos (`contracts.json`),
-o checkpoint da campanha (`campaign.json`) e os recordes de treino
-(`training.json`).
+os recordes da Arena 07 (`incursion.json`) e do Armazém (`incursion-warehouse.json`),
+os contratos (`contracts.json`), o checkpoint da campanha (`campaign.json`)
+e os recordes de treino (`training.json`).
 A campanha mantém o inventário ao avançar de fase durante a partida.

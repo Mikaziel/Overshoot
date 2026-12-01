@@ -15,7 +15,7 @@ class Art:
     def __init__(self):
         self.fonts = {}
         self.wall_columns = {}
-        for tile in ("1", "2", "S", "D", "L", "B", "C", "X", "W"):
+        for tile in ("1", "2", "S", "D", "L", "B", "C", "X", "W", "H"):
             texture = self.wall_texture(tile)
             shades = []
             for shade in range(16):
@@ -90,6 +90,21 @@ class Art:
     def wall_texture(self, tile):
         rng = random.Random(17 + ord(tile))
         image = pygame.Surface((64, 64))
+        if tile == "H":
+            image.fill((47, 69, 78))
+            pygame.draw.rect(image, (84, 113, 114), (2, 3, 60, 4))
+            for x in range(5, 63, 8):
+                pygame.draw.line(image, (36, 53, 62), (x, 7), (x, 55), 3)
+                pygame.draw.line(image, (93, 123, 121), (x + 2, 7), (x + 2, 55))
+            pygame.draw.rect(image, (29, 43, 52), (0, 56, 64, 8))
+            pygame.draw.rect(image, (131, 87, 57), (0, 54, 64, 2))
+            for x in (3, 57):
+                for y in (4, 58):
+                    pygame.draw.rect(image, (175, 143, 76), (x, y, 4, 3))
+            pygame.draw.rect(image, (31, 48, 58), (17, 19, 30, 17))
+            pygame.draw.rect(image, (113, 145, 137), (17, 19, 30, 17), 1)
+            self.text(image, "CARGA", (32, 23), 8, (214, 211, 154), "center")
+            return image
         if tile == "W":
             image.fill((27, 37, 42))
             pygame.draw.rect(image, (52, 90, 91), (2, 2, 60, 47))
