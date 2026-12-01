@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.7 — Estação de Carga e Pátio de Manobras**
+**Versão 0.7.1 — Seleção de Fases**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -27,6 +27,12 @@ Um FPS retrô pixelado em Python e Pygame.
   O recorde compara primeiro as ondas completas e depois os pontos.
 - **Contratos** — abra o painel com **C** no menu para ver três desafios da
   campanha. Eles valem pontos e o jogo guarda os que você já completou.
+
+O menu **Fases**, aberto com **F**, lista os mapas na ordem da campanha.
+Clique em uma fase, aperte **1–4** ou use as setas e **Enter**. Cada mapa
+abre desde o início com equipamento básico e funciona como partida avulsa,
+com progresso separado da campanha. Ao concluir, escolha **Voltar às fases**.
+Durante a pausa, o mesmo botão volta à lista.
 
 O **Treino de Encontros** abre direto pelo menu com **T**. Escolha **Sentinela**
 para lutar na arena ou **Evacuação** para começar com os 30 segundos da fuga.
@@ -81,6 +87,8 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | Enter ou botão do menu | Iniciar campanha ou retomar checkpoint |
 | N no menu | Começar uma nova campanha |
 | I ou botão Incursão | Iniciar o modo de ondas |
+| F ou botão Fases | Abrir a seleção de fases da campanha |
+| 1–4, setas e Enter ou clique em Fases | Entrar direto em uma fase |
 | T ou botão Treino | Abrir Sentinela ou Evacuação para praticar |
 | 1 / 2, K e V no treino | Escolher encontro, kit e variante da Sobrecarga |
 | R durante o treino | Recomeçar a tentativa com a mesma configuração |

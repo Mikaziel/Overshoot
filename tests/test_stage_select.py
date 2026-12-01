@@ -1,0 +1,105 @@
+"""Exercita a lista de fases e o isolamento das partidas avulsas."""
+
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+os.environ["SDL_AUDIODRIVER"] = "dummy"
+os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
+
+import pygame
+
+from overshoot.cargo import CargoLevel, YardLevel
+from overshoot.game import Game, MENU_STAGES, PAUSE_BACK_BUTTON, STAGE_ROWS
+from overshoot.stages import ReactorLevel
+from overshoot.world import Level
+
+
+class StageSelectTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.game = Game(headless=True, mute=True, seed=25,
+                         score_path=Path(folder.name) / "incursion.json")
+        self.addCleanup(self.game.close)
+
+    def press(self, key):
+        pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
+        self.game.events()
+
+    def click(self, rect):
+        with patch.object(self.game, "virtual_mouse", return_value=rect.center):
+            pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
+            self.game.events()
+
+    def test_all_stages_open_in_campaign_order_from_a_fresh_game(self):
+        game = self.game
+        self.press(pygame.K_f)
+        self.assertEqual(game.state, "stage_menu")
+        game.render()
+        for index, level in enumerate((Level, ReactorLevel, CargoLevel, YardLevel)):
+            with self.subTest(level=level.name):
+                self.press(pygame.K_1 + index)
+                self.assertEqual((game.state, game.mode, game.stage), ("play", "stage", index))
+                self.assertIsInstance(game.level, level)
+                self.assertEqual((game.px, game.py, game.angle), level.spawn)
+                self.press(pygame.K_ESCAPE)
+                self.press(pygame.K_BACKSPACE)
+                self.assertEqual(game.state, "stage_menu")
+        self.press(pygame.K_ESCAPE)
+        self.assertEqual(game.state, "menu")
+        self.assertFalse(game.campaign_path.exists())
+
+    def test_mouse_and_arrow_selection_pause_and_retry(self):
+        game = self.game
+        self.click(MENU_STAGES)
+        self.press(pygame.K_UP)
+        self.press(pygame.K_RETURN)
+        self.assertEqual((game.state, game.stage), ("play", 3))
+        self.press(pygame.K_ESCAPE)
+        self.click(PAUSE_BACK_BUTTON)
+        self.assertEqual((game.state, game.selected_stage), ("stage_menu", 3))
+
+        self.click(STAGE_ROWS[2])
+        game.hurt(1000)
+        self.press(pygame.K_r)
+        self.assertEqual((game.state, game.mode, game.stage), ("play", "stage", 2))
+        self.assertEqual(game.health, 100)
+        game.hurt(1000)
+        self.press(pygame.K_ESCAPE)
+        self.assertEqual(game.state, "stage_menu")
+
+    def test_single_stages_neither_advance_nor_replace_campaign_checkpoint(self):
+        game = self.game
+        game.start()
+        game.health = 67
+        game.finish("win")
+        checkpoint = game.checkpoint
+        paths = (game.campaign_path, game.contract_path)
+        saved = [path.read_bytes() for path in paths]
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_f)
+
+        self.press(pygame.K_2)
+        game.start_escape()
+        game.finish("win")
+        game.render()
+        self.press(pygame.K_RETURN)
+        self.assertEqual(game.state, "stage_menu")
+        self.press(pygame.K_4)
+        game.finish("win")
+        self.press(pygame.K_RETURN)
+        self.assertEqual(game.state, "stage_menu")
+        self.assertEqual(game.checkpoint, checkpoint)
+        self.assertEqual([path.read_bytes() for path in paths], saved)
+
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_RETURN)
+        self.assertEqual((game.state, game.mode, game.stage, game.health), ("play", "campaign", 1, 67))
+
+
+if __name__ == "__main__":
+    unittest.main()
