@@ -16,6 +16,7 @@ class ReactorLevel(GridLevel):
     escape_spawns = (("runner", 26.8, 21.6), ("runner", 24.6, 19.1),
                      ("runner", 22.2, 16.4), ("spitter", 15.5, 18.4))
     gate = ((24, 14), (25, 14))
+    arena_entry = (24.5, 16.15, math.pi / 2)
     pillars = ((22, 18), (26, 18))
     reinforcement_positions = ((23.6, 21.3), (25.4, 21.3),
                                (21.7, 20.8), (27.25, 20.8),

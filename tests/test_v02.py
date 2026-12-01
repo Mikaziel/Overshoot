@@ -104,8 +104,8 @@ class V02Tests(unittest.TestCase):
 
     def test_reactor_routes_and_campaign_continuation(self):
         g = self.game
-        g.finish("win")
         g.mod = "ricochet"
+        g.finish("win")
         g.confirm_menu()
         self.assertIsInstance(g.level, ReactorLevel)
         self.assertEqual(g.mod, "ricochet")

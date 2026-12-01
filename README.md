@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.4 — Evacuação e Incursões extras**
+**Versão 0.5 — Checkpoints da campanha**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -20,6 +20,14 @@ Um FPS retrô pixelado em Python e Pygame.
   O recorde compara primeiro as ondas completas e depois os pontos.
 - **Contratos** — abra o painel com **C** no menu para ver três desafios da
   campanha. Eles valem pontos e o jogo guarda os que você já completou.
+
+A campanha salva automaticamente ao concluir o Setor 07, ao entrar na arena
+da Sentinela e ao derrotá-la. **Continuar** no menu retoma o último ponto salvo
+mesmo depois de fechar o jogo. Após uma derrota no Subnível 03, **R** retoma
+o checkpoint. Se a derrota ocorrer durante a fuga, você volta antes de acionar
+o terminal, com o equipamento e o tempo total de 30 segundos disponíveis
+para a nova tentativa. O arquivo de campanha é encerrado na extração.
+Escolher **Nova campanha** quando há progresso salvo pede confirmação.
 
 O cenário nasce de um mapa 2D e é desenhado por raycasting. A resolução interna
 é 480 × 270, ampliada sem suavização. A arte e os sons são originais, gerados
@@ -53,7 +61,8 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 
 | Tecla | Ação |
 |---|---|
-| Enter ou botão do menu | Iniciar campanha / continuar |
+| Enter ou botão do menu | Iniciar campanha ou retomar checkpoint |
+| N no menu | Começar uma nova campanha |
 | I ou botão Incursão | Iniciar o modo de ondas |
 | V no menu | Escolher a variante da Sobrecarga |
 | C no menu | Consultar contratos da campanha |
@@ -70,7 +79,7 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | Tab, mantido | Consultar mapa; o combate continua |
 | Esc | Pausar ou continuar. Na tela de resultado, voltar ao menu |
 | Backspace durante a pausa | Voltar ao menu |
-| R, na tela de resultado | Reiniciar |
+| R, na tela de resultado | Reiniciar ou retomar checkpoint após derrota |
 | M | Ativar / silenciar som |
 | F11 | Alternar tela cheia |
 
@@ -118,6 +127,7 @@ overshoot/stages.py    Subnível 03 e Arena 07
 overshoot/sentinel.py  Ataques e comportamento da Sentinela
 overshoot/contracts.py Desafios e bônus da campanha
 overshoot/records.py   Recorde e contratos salvos no Mac
+overshoot/checkpoints.py  Formato e leitura do progresso da campanha
 overshoot/art.py       Texturas, sprites, armas e fontes
 overshoot/audio.py     Efeitos sonoros sintetizados
 overshoot/game.py      Combate, renderização, menus e HUD
@@ -138,6 +148,7 @@ Para iniciar sem som ou gerar um quadro de diagnóstico:
 .venv/bin/python main.py --scene play --screenshot /tmp/overshoot.png
 ```
 
-No macOS, o recorde e os contratos concluídos ficam respectivamente em
-`incursion.json` e `contracts.json` dentro de `~/Library/Application Support/Overshoot/`.
+No macOS, `incursion.json`, `contracts.json` e `campaign.json` em
+`~/Library/Application Support/Overshoot/` guardam o recorde da Incursão,
+os contratos concluídos e o checkpoint da campanha, respectivamente.
 A campanha mantém o inventário ao avançar de fase durante a partida.

@@ -1,0 +1,114 @@
+"""Formato do checkpoint da campanha. A leitura aceita somente dados validados."""
+
+from dataclasses import asdict, dataclass
+import json
+from typing import Optional, Tuple
+
+from .config import ENEMIES, OVERLOAD_MAX
+from .contracts import CONTRACTS
+from .records import write_json
+from .world import GridLevel
+
+
+CHECKPOINT_LABELS = {
+    "sublevel": "INICIO DO SUBNIVEL 03",
+    "sentinel": "ARENA DA SENTINELA",
+    "evacuation": "TERMINAL DE EVACUACAO",
+}
+OVERLOAD_VARIANTS = ("fenda", "onda", "rebote")
+
+
+def integer(value, lower, upper):
+    if type(value) is not int or not lower <= value <= upper:
+        raise ValueError("Número inteiro fora dos limites do checkpoint")
+    return value
+
+
+def number(value, lower, upper):
+    if type(value) not in (int, float) or not lower <= value <= upper:
+        raise ValueError("Número fora dos limites do checkpoint")
+    return float(value)
+
+
+def choice(value, allowed):
+    if value not in allowed:
+        raise ValueError("Opção desconhecida no checkpoint")
+    return value
+
+
+def sequence(value, cap):
+    if not isinstance(value, list) or len(value) > cap:
+        raise ValueError("Lista inválida no checkpoint")
+    return value
+
+
+def coordinates(x, y):
+    return number(x, 0, GridLevel.width - .01), number(y, 0, GridLevel.height - .01)
+
+
+@dataclass(frozen=True)
+class Checkpoint:
+    point: str
+    position: Tuple[float, float, float]
+    health: int
+    shells: int
+    weapon: int
+    charge: int
+    variant: str
+    mod: Optional[str]
+    score: int
+    elapsed: float
+    kills: int
+    shots: int
+    hits: int
+    power: Optional[str]
+    contracts: Tuple[str, ...]
+    pickups: Tuple[Tuple[str, float, float], ...]
+    runners: Tuple[Tuple[float, float, float], ...]
+    seen: Tuple[Tuple[int, int], ...]
+
+    @classmethod
+    def from_json(cls, data):
+        if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
+            raise ValueError("Versão desconhecida do checkpoint")
+        point = choice(data["point"], CHECKPOINT_LABELS)
+        x, y, angle = data["position"]
+        shots = integer(data["shots"], 0, 10_000_000)
+        power = choice(data["power"], (None,) if point == "sublevel" else ("lights", "lift"))
+        return cls(
+            point=point,
+            position=(*coordinates(x, y), number(angle, -7, 7)),
+            health=integer(data["health"], 1, 100),
+            shells=integer(data["shells"], 0, 60),
+            weapon=integer(data["weapon"], 0, 1),
+            charge=integer(data["charge"], 0, OVERLOAD_MAX),
+            variant=choice(data["variant"], OVERLOAD_VARIANTS),
+            mod=choice(data["mod"], (None, "impact", "ricochet")),
+            score=integer(data["score"], 0, 1_000_000_000),
+            elapsed=number(data["elapsed"], 0, 10_000_000),
+            kills=integer(data["kills"], 0, 32),
+            shots=shots,
+            hits=integer(data["hits"], 0, shots),
+            power=power,
+            contracts=tuple(choice(key, CONTRACTS)
+                            for key in sequence(data["contracts"], len(CONTRACTS))),
+            pickups=tuple((choice(kind, ("health", "shells")), *coordinates(x, y))
+                          for kind, x, y in sequence(data["pickups"], 64)),
+            runners=tuple((*coordinates(x, y), number(hp, .001, ENEMIES["runner"]["hp"]))
+                          for x, y, hp in sequence(data["runners"], 2)),
+            seen=tuple((integer(x, 0, GridLevel.width - 1),
+                        integer(y, 0, GridLevel.height - 1))
+                       for x, y in sequence(data["seen"], GridLevel.width * GridLevel.height)),
+        )
+
+
+def load_checkpoint(path):
+    try:
+        return Checkpoint.from_json(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return None
+
+
+def write_checkpoint(path, checkpoint):
+    data = None if checkpoint is None else {"version": 1, **asdict(checkpoint)}
+    return write_json(path, data)

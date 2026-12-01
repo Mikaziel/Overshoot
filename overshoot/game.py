@@ -9,6 +9,8 @@ import pygame
 from . import __version__
 from .art import Art
 from .audio import Audio
+from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
+                          load_checkpoint, write_checkpoint)
 from .config import (CYAN, ENEMIES, ESCAPE_SECONDS, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
                      MOD_NAMES, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS,
@@ -16,7 +18,7 @@ from .config import (CYAN, ENEMIES, ESCAPE_SECONDS, FOV, FPS, HEIGHT, INK, MAX_D
 from .contracts import CONTRACTS, ESCAPE_CONTRACT_TIME
 from .records import load_contracts, load_record, record_path, save_contracts, save_record
 from .stages import ArenaLevel, ReactorLevel, WAVES
-from .world import Barrier, Level, Pickup, Projectile, ray_circle
+from .world import Barrier, Enemy, Level, Pickup, Projectile, ray_circle
 
 
 CHOICES = {
@@ -27,6 +29,8 @@ CHOICES = {
     "loadout": (("FENDA", "Atravessa criaturas alinhadas até atingir uma parede."),
                 ("ONDA", "Atinge e empurra criaturas próximas ao seu redor."),
                 ("REBOTE", "Concentra o dano em um alvo e reflete em metal.")),
+    "new_campaign": (("VOLTAR", "Mantenha o checkpoint salvo."),
+                     ("NOVA CAMPANHA", "Substitua o checkpoint e comece no Setor 07.")),
     "endless": (("EXTRAIR", "Encerre a incursão e guarde o resultado."),
                 ("CONTINUAR", "Escolha um suprimento e encare outra onda.")),
     "reward": (("PRIMEIROS SOCORROS", "Recupere até 35 pontos de vida."),
@@ -37,13 +41,14 @@ MENU_CAMPAIGN = pygame.Rect(55, 151, 176, 38)
 MENU_ARENA = pygame.Rect(249, 151, 176, 38)
 MENU_LOADOUT = pygame.Rect(55, 209, 176, 22)
 MENU_CONTRACTS = pygame.Rect(249, 209, 176, 22)
+MENU_NEW_CAMPAIGN = pygame.Rect(55, 191, 176, 17)
 CONTRACT_BACK = pygame.Rect(158, 214, 164, 28)
 OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
 
 
 class Game:
-    def __init__(self, headless=False, mute=False, seed=None, score_path=None):
+    def __init__(self, headless=False, mute=False, seed=None, score_path=None, persist_campaign=True):
         pygame.mixer.pre_init(22050, -16, 1, 512)
         pygame.init()
         self.headless = headless
@@ -73,6 +78,10 @@ class Game:
         self.best_run = load_record(self.score_path) if self.score_path else (0, 0)
         self.contract_path = self.score_path.with_name("contracts.json") if self.score_path else None
         self.contract_badges = load_contracts(self.contract_path) if self.contract_path else set()
+        self.campaign_path = (
+            self.score_path.with_name("campaign.json") if persist_campaign and self.score_path else None)
+        self.checkpoint = load_checkpoint(self.campaign_path) if self.campaign_path else None
+        self.checkpoint_write_failed = False
         self.loadout = "fenda"
         self.reset()
         self.menu_time = 0.0
@@ -91,6 +100,7 @@ class Game:
         self.medkits_used = 0
         self.completed_contracts = set()
         self.escape_time = None
+        self.evacuation_checkpoint_pending = False
         self.elapsed = 0.0
         self.cooldown = 0.0
         self.overload_charge = 0
@@ -146,17 +156,99 @@ class Game:
     def confirm_menu(self):
         if self.state == "pause":
             self.pause()
-        elif self.state == "win" and self.mode == "campaign" and self.stage == 0:
-            health, shells, mod, charge, score = (
-                self.health, self.shells, self.mod, self.overload_charge, self.score)
-            completed = self.completed_contracts
-            self.start(stage=1)
-            self.health, self.shells = max(health, 45), max(shells, 8)
-            self.mod, self.overload_charge, self.score = mod, charge, score
-            self.completed_contracts = completed
-        elif self.state in ("win", "dead"):
-            self.start(self.mode, self.stage)
+        elif self.state == "dead":
+            self.retry()
+        elif self.state == "win":
+            if self.mode == "campaign" and self.stage == 0 and self.checkpoint:
+                self.resume_checkpoint()
+            else:
+                self.start(self.mode, self.stage)
         elif self.state == "menu":
+            if self.checkpoint:
+                self.resume_checkpoint()
+            else:
+                self.start()
+
+    def retry(self):
+        if self.mode == "campaign" and self.stage == 1 and self.checkpoint:
+            self.resume_checkpoint()
+        else:
+            self.start(self.mode, self.stage)
+
+    def update_checkpoint(self, checkpoint):
+        self.checkpoint = checkpoint
+        self.checkpoint_write_failed = bool(
+            self.campaign_path and not write_checkpoint(self.campaign_path, checkpoint))
+
+    def save_checkpoint(self, point):
+        at_start = point == "sublevel"
+        self.update_checkpoint(Checkpoint(
+            point=point,
+            position=ReactorLevel.spawn if at_start else (self.px, self.py, self.angle),
+            health=max(self.health, 45 if at_start else 1),
+            shells=max(self.shells, 8) if at_start else self.shells,
+            weapon=self.weapon,
+            charge=self.overload_charge,
+            variant=self.overload_variant,
+            mod=self.mod,
+            score=self.score,
+            elapsed=0 if at_start else self.elapsed,
+            kills=0 if at_start else self.kills,
+            shots=0 if at_start else self.shots_fired,
+            hits=0 if at_start else self.shots_hit,
+            power=None if at_start else self.level.power,
+            contracts=tuple(sorted(self.completed_contracts)),
+            pickups=() if at_start else tuple(
+                (item.kind, item.x, item.y) for item in self.level.pickups
+                if not item.taken and item.kind != "key"),
+            runners=tuple((enemy.x, enemy.y, enemy.hp) for enemy in self.level.enemies
+                          if enemy.kind == "runner" and enemy.hp > 0) if point == "evacuation" else (),
+            seen=() if at_start else tuple(sorted(self.discovered)),
+        ))
+
+    def resume_checkpoint(self):
+        saved = self.checkpoint
+        self.start(stage=1)
+        self.health, self.shells, self.weapon = saved.health, saved.shells, saved.weapon
+        self.mod, self.overload_charge = saved.mod, saved.charge
+        self.overload_variant = saved.variant
+        self.score, self.elapsed, self.kills = saved.score, saved.elapsed, saved.kills
+        self.shots_fired, self.shots_hit = saved.shots, saved.hits
+        self.completed_contracts = set(saved.contracts)
+
+        if saved.point != "sublevel":
+            self.restore_reactor_checkpoint(saved)
+        self.notify(f"CHECKPOINT | {CHECKPOINT_LABELS[saved.point]}", 3.5)
+
+    def restore_reactor_checkpoint(self, saved):
+        level = self.level
+        level.set_power(saved.power, [])
+        level.enemies.clear()
+        level.open_gate()
+        self.has_key = True
+        self.px, self.py, self.angle = saved.position
+        level.pickups = [Pickup(kind, x, y) for kind, x, y in saved.pickups if not level.solid(x, y)]
+        if saved.point == "sentinel":
+            if not level.can_stand(self.px, self.py, PLAYER_RADIUS) or not level.enter_sentinel_room(self.px, self.py):
+                self.px, self.py, self.angle = level.arena_entry
+                level.enter_sentinel_room(self.px, self.py)
+        else:
+            if not level.can_stand(self.px, self.py, PLAYER_RADIUS):
+                self.px, self.py = level.shutdown_console
+                self.angle = math.pi / 2
+            level.sentinel_started = True
+            level.sentinel.hp = 0
+            level.enemies = [Enemy("runner", x, y, hp=hp, alert=True) for x, y, hp in saved.runners
+                             if level.can_stand(x, y, ENEMIES["runner"]["radius"])]
+        level.total_enemies = self.kills + len(level.enemies)
+        self.flow = level.flow_field(self.px, self.py)
+        self.discovered = set(saved.seen)
+        self.discover()
+
+    def select_new_campaign(self):
+        if self.checkpoint:
+            self.open_choice("new_campaign")
+        else:
             self.start()
 
     def back_to_menu(self):
@@ -207,9 +299,15 @@ class Game:
         if self.state != "choice" or not 0 <= index < len(CHOICES[self.choice]):
             return
         if self.choice == "loadout":
-            self.loadout = ("fenda", "onda", "rebote")[index]
+            self.loadout = OVERLOAD_VARIANTS[index]
             self.choice = None
             self.state = "menu"
+        elif self.choice == "new_campaign":
+            if index == 1:
+                self.update_checkpoint(None)
+                self.start()
+            else:
+                self.back_to_menu()
         elif self.choice == "endless":
             if index == 0:
                 self.finish("win")
@@ -288,7 +386,7 @@ class Game:
                     elif self.state == "menu":
                         self.running = False
                     elif self.state == "choice":
-                        if self.choice == "loadout":
+                        if self.choice in ("loadout", "new_campaign"):
                             self.choice = None
                             self.state = "menu"
                         elif self.mode != "arena":
@@ -304,12 +402,17 @@ class Game:
                     self.confirm_menu()
                 elif event.key == pygame.K_i and self.state == "menu":
                     self.start("arena")
+                elif event.key == pygame.K_n and self.state == "menu":
+                    self.select_new_campaign()
                 elif event.key == pygame.K_v and self.state == "menu":
                     self.open_choice("loadout")
                 elif event.key == pygame.K_c and self.state == "menu":
                     self.state = "contracts"
                 elif event.key == pygame.K_r and self.state in ("win", "dead"):
-                    self.start(self.mode, self.stage)
+                    if self.state == "dead":
+                        self.retry()
+                    else:
+                        self.start(self.mode, self.stage)
                 elif self.state == "play":
                     if event.key in (pygame.K_1, pygame.K_2):
                         self.switch_weapon(event.key - pygame.K_1)
@@ -332,7 +435,9 @@ class Game:
                     elif self.state == "menu":
                         cursor = self.virtual_mouse()
                         if MENU_CAMPAIGN.collidepoint(cursor):
-                            self.start()
+                            self.confirm_menu()
+                        elif self.checkpoint and MENU_NEW_CAMPAIGN.collidepoint(cursor):
+                            self.select_new_campaign()
                         elif MENU_ARENA.collidepoint(cursor):
                             self.start("arena")
                         elif MENU_LOADOUT.collidepoint(cursor):
@@ -462,6 +567,8 @@ class Game:
             self.finish("win")
 
     def start_escape(self):
+        self.save_checkpoint("evacuation")
+        self.evacuation_checkpoint_pending = False
         self.escape_time = ESCAPE_SECONDS
         self.level.begin_escape(self.px, self.py)
         self.flow_timer = 0
@@ -552,6 +659,9 @@ class Game:
                     self.audio.play("ready", .4)
                     self.notify("SOBRECARGA PRONTA. Pressione [Q].", 3)
         self.level.enemies[:] = [e for e in self.level.enemies if e.hp > 0]
+        if self.evacuation_checkpoint_pending:
+            self.save_checkpoint("evacuation")
+            self.evacuation_checkpoint_pending = False
 
     def shoot(self):
         if self.cooldown > 0 or self.overheat > 0 or self.state != "play":
@@ -623,12 +733,12 @@ class Game:
         self.shots_fired += 1
         self.audio.play("pulse", .57)
         targets = self.fire_pulse()
-        self.finish_shot(bool(targets))
         sentinel_defeated = any(e.kind == "sentinel" and e.hp <= 0 for _, e in targets)
         if not sentinel_defeated and (self.mode == "arena" or self.kills < self.level.total_enemies):
             self.notify(f"{self.overload_variant.upper()} | {len(targets)} alvo(s) | Resfriando...", 1.6)
         if len(targets) >= 3:
             self.award_contract("triple", announce=not sentinel_defeated)
+        self.finish_shot(bool(targets))
 
     def fire_pulse(self):
         if self.overload_variant == "onda":
@@ -678,6 +788,7 @@ class Game:
         self.audio.play("kill", .22)
         self.corpses.append((enemy.x, enemy.y, enemy.kind))
         if enemy.kind == "sentinel":
+            self.evacuation_checkpoint_pending = True
             self.level.open_gate()
             self.flow_timer = 0
             self.projectiles[:] = [p for p in self.projectiles if p.appearance != "plasma"]
@@ -747,6 +858,11 @@ class Game:
                     self.award_contract("escape", announce=False)
             self.score += max(0, 1500 - int(self.elapsed * 3)) + self.health * 5
             self.audio.play("win", .4)
+            if self.mode == "campaign":
+                if not self.stage:
+                    self.save_checkpoint("sublevel")
+                elif self.checkpoint:
+                    self.update_checkpoint(None)
         if self.mode == "arena":
             result = (self.waves_cleared, self.score)
             if result > self.best_run:
@@ -807,6 +923,7 @@ class Game:
                     nx, ny = self.px, self.py
         self.px, self.py = nx, ny
         if self.stage and self.level.enter_sentinel_room(nx, ny):
+            self.save_checkpoint("sentinel")
             self.flow_timer = 0
             self.audio.play("sentinel_aim", .65)
             self.notify("SENTINELA ATIVA. Use as colunas e desvie com o dash.", 4)
@@ -1351,10 +1468,18 @@ class Game:
         pygame.draw.line(self.screen, (91, 58, 47), (25, 29), (455, 29))
         self.art.logo(self.screen, 51, 54, 7)
         text = self.art.text
-        text(self.screen, "FPS RETRO", (WIDTH // 2, 116), 10, MUTED, "center")
-        self.menu_button("[ENTER] CAMPANHA", MENU_CAMPAIGN)
+        if self.checkpoint:
+            label = CHECKPOINT_LABELS[self.checkpoint.point]
+            text(self.screen, label, (MENU_CAMPAIGN.centerx, 135), 8, PULSE, "center")
+            self.menu_button("[ENTER] CONTINUAR", MENU_CAMPAIGN)
+            self.menu_button("[N] NOVA CAMPANHA", MENU_NEW_CAMPAIGN, (157, 131, 103))
+        else:
+            self.menu_button("[ENTER] CAMPANHA", MENU_CAMPAIGN)
+            text(self.screen, f"DUAS FASES | {self.loadout.upper()}",
+                 (MENU_CAMPAIGN.centerx, 196), 8, MUTED, "center")
+        if self.checkpoint_write_failed:
+            text(self.screen, "FALHA AO GRAVAR O CHECKPOINT", (WIDTH // 2, 119), 9, ORANGE, "center")
         self.menu_button("[I] INCURSAO", MENU_ARENA, CYAN)
-        text(self.screen, f"DUAS FASES | {self.loadout.upper()}", (MENU_CAMPAIGN.centerx, 196), 8, MUTED, "center")
         waves, score = self.best_run
         arena_label = f"RECORDE {waves} ONDAS | {score} PTS" if score else "CINCO ONDAS + EXTRAS"
         text(self.screen, arena_label, (MENU_ARENA.centerx, 196), 8, MUTED, "center")
@@ -1373,6 +1498,7 @@ class Game:
             "reward": f"ONDA {self.waves_cleared} CONCLUIDA",
             "endless": f"ONDA {self.waves_cleared} CONCLUIDA",
             "loadout": "SELECIONE A SOBRECARGA",
+            "new_campaign": "INICIAR NOVA CAMPANHA",
         }[self.choice]
         text(self.screen, title, (WIDTH // 2, 48), 20, PAPER, "center")
         if self.choice == "power":
@@ -1385,6 +1511,8 @@ class Game:
                  (WIDTH // 2, 75), 9, MUTED, "center")
         elif self.choice == "loadout":
             text(self.screen, f"SELECIONADA  {self.loadout.upper()}", (WIDTH // 2, 75), 9, MUTED, "center")
+        elif self.choice == "new_campaign":
+            text(self.screen, "VOCE JA TEM UM CHECKPOINT SALVO", (WIDTH // 2, 75), 9, ORANGE, "center")
         accent = VIOLET if self.choice == "mod" else CYAN
         cursor = self.virtual_mouse()
         for index, (label, detail) in enumerate(CHOICES[self.choice]):
@@ -1424,6 +1552,8 @@ class Game:
             return
         text = self.art.text
         next_stage = self.mode == "campaign" and self.stage == 0 and self.state == "win"
+        can_retry = (self.state == "dead" and self.mode == "campaign"
+                     and self.stage == 1 and self.checkpoint is not None)
         if self.state == "pause":
             title, color, button = "PAUSA", PAPER, "CONTINUAR  >"
         elif self.state == "win":
@@ -1432,7 +1562,8 @@ class Game:
             button = "SEGUIR PARA SUBNIVEL 03  >" if next_stage else "JOGAR NOVAMENTE  >"
         else:
             title = "TEMPO ESGOTADO" if self.escape_time == 0 else "SINAL PERDIDO"
-            color, button = ORANGE, "TENTAR NOVAMENTE  >"
+            color = ORANGE
+            button = "RETOMAR CHECKPOINT  >" if can_retry else "TENTAR NOVAMENTE  >"
         text(self.screen, "OVERSHOOT / " + self.level.name, (WIDTH // 2, 37), 10, MUTED, "center")
         text(self.screen, title, (WIDTH // 2, 64), 24, color, "center")
         if self.mode == "arena":
@@ -1442,6 +1573,9 @@ class Game:
             status = f"{self.waves_cleared} ONDAS  |  {self.kills} BAIXAS"
         else:
             status = f"{self.kills:02d}/{self.level.total_enemies} BAIXAS"
+        if can_retry:
+            text(self.screen, CHECKPOINT_LABELS[self.checkpoint.point],
+                 (WIDTH // 2, 100), 9, PULSE, "center")
         if self.state == "win" and self.stage and self.escape_time is not None:
             text(self.screen, f"{self.escape_time:.1f} s DE SOBRA",
                  (WIDTH // 2, 100), 10, PULSE, "center")
@@ -1458,7 +1592,8 @@ class Game:
             if self.mode == "campaign":
                 detail += f"   |   {len(self.completed_contracts)} CONTRATOS CONCLUIDOS"
             text(self.screen, detail, (WIDTH // 2, 202), 9, MUTED, "center")
-            text(self.screen, "R REINICIAR   ESC MENU", (WIDTH // 2, 228), 9, MUTED, "center")
+            shortcut = "R RETOMAR CHECKPOINT" if can_retry else "R REINICIAR"
+            text(self.screen, f"{shortcut}   ESC MENU", (WIDTH // 2, 228), 9, MUTED, "center")
 
     def render(self):
         if self.state == "contracts":
@@ -1467,7 +1602,7 @@ class Game:
         self.render_world()
         if self.state == "menu":
             self.draw_menu()
-        elif self.state == "choice" and self.choice == "loadout":
+        elif self.state == "choice" and self.choice in ("loadout", "new_campaign"):
             self.draw_overlay()
         else:
             self.draw_hud()

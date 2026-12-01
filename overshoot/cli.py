@@ -27,7 +27,7 @@ def main():
             print("Instale a dependencia: python3 -m pip install -r requirements.txt", file=sys.stderr)
             return 1
         raise
-    game = Game(headless=headless, mute=args.mute)
+    game = Game(headless=headless, mute=args.mute, persist_campaign=args.scene == "menu")
     if args.scene == "play":
         game.start()
     elif args.scene == "reactor":
