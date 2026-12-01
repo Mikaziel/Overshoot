@@ -1,0 +1,49 @@
+"""Entrada do jogo e opções de diagnóstico sem abrir uma janela."""
+
+import argparse
+import os
+import sys
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Overshoot — FPS pixelado em Python")
+    parser.add_argument("--mute", action="store_true", help="iniciar sem som")
+    parser.add_argument("--headless", action="store_true", help="executar sem janela")
+    parser.add_argument("--frames", type=int, default=0, help="encerrar depois de N quadros")
+    parser.add_argument("--scene", choices=("menu", "play"), default="menu")
+    parser.add_argument("--screenshot", help="salvar um quadro em PNG e encerrar")
+    args = parser.parse_args()
+    if args.frames < 0:
+        parser.error("--frames deve ser maior ou igual a zero")
+    headless = args.headless or bool(args.screenshot)
+    if headless:
+        os.environ["SDL_VIDEODRIVER"] = "dummy"
+        os.environ["SDL_AUDIODRIVER"] = "dummy"
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+    try:
+        from .game import Game
+    except ModuleNotFoundError as exc:
+        if exc.name == "pygame":
+            print("Instale a dependencia: python3 -m pip install -r requirements.txt", file=sys.stderr)
+            return 1
+        raise
+    game = Game(headless=headless, mute=args.mute)
+    if args.scene == "play":
+        game.start()
+    if args.screenshot or args.frames or headless:
+        try:
+            for _ in range(args.frames or 1):
+                game.events()
+                if not game.running:
+                    break
+                game.update(1 / 60)
+                game.render()
+                game.present()
+            if args.screenshot:
+                game.screenshot(args.screenshot)
+            print(f"Overshoot OK | estado={game.state} | vida={game.health} | criaturas={len(game.level.enemies)}")
+        finally:
+            game.close()
+    else:
+        game.run()
+    return 0

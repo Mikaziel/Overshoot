@@ -1,0 +1,62 @@
+"""Efeitos sintetizados em memória, com funcionamento sem dispositivo de áudio."""
+
+from array import array
+import io
+import math
+import random
+import wave
+
+import pygame
+
+
+class Audio:
+    def __init__(self, enabled=True):
+        self.muted = not enabled
+        self.sounds = {}
+        try:
+            if not pygame.mixer.get_init():
+                pygame.mixer.init(22050, -16, 1, 512)
+            for name, duration, frequency, noise in (
+                ("pistol", .14, 140, .8), ("shotgun", .30, 80, .95),
+                ("hurt", .17, 95, .5), ("hit", .065, 190, .65),
+                ("pickup", .19, 660, .02), ("key", .40, 880, .02),
+                ("door", .4, 72, .4), ("dash", .13, 260, .6),
+                ("spit", .17, 210, .25), ("kill", .24, 105, .45),
+                ("empty", .05, 380, .3), ("win", .65, 523, .01),
+            ):
+                self.sounds[name] = self.synthesize(duration, frequency, noise, name)
+        except (pygame.error, OSError):
+            self.sounds.clear()
+
+    def synthesize(self, duration, frequency, noise, name):
+        rate = 22050
+        rng = random.Random(name)
+        samples = array("h")
+        phase = 0.0
+        for i in range(int(duration * rate)):
+            t = i / rate
+            envelope = (1 - t / duration) ** 2 * min(1, t * 900)
+            pitch = frequency * (1 + (1 - t / duration) * 1.8)
+            if name in ("key", "win"):
+                pitch = frequency * (1, 1.25, 1.5, 2)[min(3, int(t / duration * 4))]
+            phase += 2 * math.pi * pitch / rate
+            value = math.sin(phase) * (1 - noise) + rng.uniform(-1, 1) * noise
+            samples.append(int(value * envelope * 13000))
+        stream = io.BytesIO()
+        with wave.open(stream, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(rate)
+            wav.writeframes(samples.tobytes())
+        stream.seek(0)
+        return pygame.mixer.Sound(stream)
+
+    def play(self, name, volume=.45):
+        if not self.muted and name in self.sounds:
+            self.sounds[name].set_volume(volume)
+            self.sounds[name].play()
+
+    def toggle(self):
+        self.muted = not self.muted
+        if self.muted and pygame.mixer.get_init():
+            pygame.mixer.stop()

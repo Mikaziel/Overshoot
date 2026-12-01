@@ -1,0 +1,271 @@
+"""Arte original desenhada em pixels; nenhum arquivo externo é necessário."""
+
+import random
+
+import pygame
+
+from .config import CYAN, HEIGHT, INK, ORANGE, PAPER, WIDTH
+
+
+def surface(size):
+    return pygame.Surface(size, pygame.SRCALPHA)
+
+
+class Art:
+    def __init__(self):
+        self.fonts = {}
+        self.wall_columns = {}
+        for tile in ("1", "2", "S", "D"):
+            texture = self.wall_texture(tile)
+            shades = []
+            for shade in range(16):
+                darkened = texture.copy()
+                factor = 40 + int(215 * shade / 15)
+                darkened.fill((factor, factor, factor), special_flags=pygame.BLEND_RGB_MULT)
+                shades.append([darkened.subsurface((u, 0, 1, 64)).copy() for u in range(64)])
+            self.wall_columns[tile] = shades
+        self.monsters = {kind: [self.monster(kind, frame) for frame in range(4)]
+                         for kind in ("runner", "spitter", "brute")}
+        self.pickups = {kind: self.pickup(kind) for kind in ("health", "shells", "key")}
+        self.weapons = [self.weapon(0), self.weapon(1)]
+        self.background = pygame.Surface((WIDTH, HEIGHT))
+        for y in range(HEIGHT):
+            if y < HEIGHT * .45:
+                t = y / (HEIGHT * .45)
+                color = (int(13 + t * 12), int(20 + t * 12), int(28 + t * 10))
+            else:
+                t = (y - HEIGHT * .45) / (HEIGHT * .55)
+                color = (int(21 + t * 17), int(27 + t * 19), int(29 + t * 18))
+            pygame.draw.line(self.background, color, (0, y), (WIDTH, y))
+        self.projectile = surface((24, 24))
+        for radius, color in ((10, (59, 75, 26, 70)), (7, (112, 175, 41)),
+                              (4, (199, 244, 92)), (2, (255, 255, 206))):
+            pygame.draw.circle(self.projectile, color, (12, 12), radius)
+        self.exit_sign = surface((64, 35))
+        pygame.draw.rect(self.exit_sign, (13, 37, 37), (0, 0, 64, 35))
+        pygame.draw.rect(self.exit_sign, CYAN, (0, 0, 64, 35), 2)
+        self.text(self.exit_sign, "SAIDA", (32, 5), 16, CYAN, "center")
+        self.text(self.exit_sign, "[ E ]", (32, 23), 10, PAPER, "center")
+
+    def font(self, size):
+        if size not in self.fonts:
+            path = pygame.font.match_font("menlo,dejavusansmono,consolas,courier")
+            self.fonts[size] = pygame.font.Font(path, size)
+        return self.fonts[size]
+
+    def text(self, target, text, pos, size=12, color=PAPER, align="left", shadow=False):
+        image = self.font(size).render(str(text), False, color)
+        rect = image.get_rect()
+        if align == "center":
+            rect.midtop = pos
+        elif align == "right":
+            rect.topright = pos
+        else:
+            rect.topleft = pos
+        if shadow:
+            shade = self.font(size).render(str(text), False, INK)
+            target.blit(shade, rect.move(1, 1))
+        target.blit(image, rect)
+        return rect
+
+    def wall_texture(self, tile):
+        rng = random.Random(17 + ord(tile))
+        image = pygame.Surface((64, 64))
+        base = (63, 78, 83) if tile in ("1", "S") else (94, 66, 55)
+        if tile == "D":
+            base = (69, 42, 46)
+        for y in range(64):
+            for x in range(64):
+                n = rng.randrange(-8, 9)
+                image.set_at((x, y), tuple(max(0, min(255, c + n)) for c in base))
+        for x in (0, 31, 63):
+            pygame.draw.line(image, (20, 29, 34), (x, 0), (x, 64), 2)
+            pygame.draw.line(image, (98, 108, 105), (x + 2, 1), (x + 2, 62))
+        for y in (0, 47, 63):
+            pygame.draw.line(image, (23, 29, 32), (0, y), (64, y), 2)
+        pygame.draw.rect(image, (35, 45, 49), (6, 8, 21, 29))
+        pygame.draw.line(image, (111, 125, 120), (6, 8), (26, 8))
+        for y in range(12, 34, 4):
+            pygame.draw.line(image, (17, 25, 30), (9, y), (24, y))
+        for x in (4, 28, 36, 59):
+            for y in (4, 43, 59):
+                pygame.draw.rect(image, (20, 28, 31), (x, y, 2, 2))
+                image.set_at((x, y), (133, 139, 125))
+        pygame.draw.rect(image, (141, 71, 44), (3, 49, 58, 5))
+        pygame.draw.line(image, (212, 119, 62), (3, 49), (61, 49))
+        if tile == "2":
+            pygame.draw.rect(image, (49, 48, 43), (7, 8, 50, 31))
+            for x in range(-20, 70, 14):
+                pygame.draw.polygon(image, (169, 121, 56), ((x, 9), (x + 7, 9),
+                                    (x + 35, 38), (x + 28, 38)))
+            pygame.draw.rect(image, (32, 35, 35), (6, 7, 52, 33), 2)
+        if tile == "S":
+            for y in range(17, 38, 5):
+                pygame.draw.line(image, (159, 109, 68), (43, y), (38, y + 6))
+        if tile == "D":
+            pygame.draw.rect(image, (25, 30, 35), (6, 5, 52, 53))
+            for x in range(10, 57, 8):
+                pygame.draw.line(image, (108, 61, 61), (x, 7), (x, 56), 3)
+            pygame.draw.rect(image, (214, 75, 62), (10, 20, 44, 21), 2)
+            self.text(image, "LOCK", (32, 24), 12, (255, 144, 91), "center")
+        return image
+
+    def monster(self, kind, frame):
+        image = surface((48, 64))
+        draw = pygame.draw
+        step = (0, 2, 0, -2)[frame]
+        outline = (23, 20, 25)
+        if kind == "runner":
+            skin, light, dark = (156, 65, 57), (207, 108, 76), (94, 41, 44)
+            # Pernas e garras.
+            draw.polygon(image, outline, ((15, 39), (23, 40), (21, 59 + step),
+                                         (8, 61 + step), (12, 54 + step)))
+            draw.polygon(image, dark, ((17, 40), (21, 42), (18, 56 + step), (11, 58 + step)))
+            draw.polygon(image, outline, ((25, 40), (33, 38), (36, 56 - step),
+                                         (42, 61 - step), (28, 61 - step)))
+            draw.polygon(image, skin, ((27, 42), (31, 42), (33, 56 - step), (30, 57 - step)))
+            draw.polygon(image, outline, ((13, 22), (32, 20), (37, 35), (29, 47), (16, 45), (11, 32)))
+            draw.polygon(image, skin, ((15, 24), (30, 23), (33, 34), (26, 44), (19, 41)))
+            draw.polygon(image, light, ((16, 25), (24, 26), (21, 36), (17, 32)))
+            for side in (-1, 1):
+                x = 23 + side * 14
+                draw.polygon(image, outline, ((x, 24), (x + side * 6, 30),
+                                             (x + side * 4, 44), (x - side * 4, 39)))
+                draw.line(image, skin, (x, 28), (x + side * 2, 39), 4)
+                for offset in range(3):
+                    draw.line(image, (223, 202, 149), (x + offset - 1, 40),
+                              (x + side * 2 + offset - 1, 46))
+            draw.polygon(image, (201, 174, 128), ((15, 15), (9, 2), (19, 9), (29, 9), (39, 2), (34, 19)))
+            draw.polygon(image, outline, ((14, 10), (32, 10), (35, 20), (29, 27), (17, 25), (12, 19)))
+            draw.polygon(image, light, ((16, 11), (29, 11), (32, 20), (26, 24), (18, 22)))
+            draw.rect(image, outline, (17, 15, 6, 4))
+            draw.rect(image, outline, (26, 15, 6, 4))
+            draw.rect(image, (255, 221, 95), (18, 16, 4, 2))
+            draw.rect(image, (255, 221, 95), (27, 16, 4, 2))
+            draw.rect(image, (65, 25, 31), (21, 21, 7, 3))
+            for x in (22, 25):
+                draw.rect(image, (238, 214, 164), (x, 21, 2, 2))
+        elif kind == "spitter":
+            draw.ellipse(image, outline, (5, 15, 38, 42))
+            draw.ellipse(image, (87, 112, 60), (8, 17, 32, 37))
+            draw.ellipse(image, (124, 151, 72), (11, 20, 24, 27))
+            for x, y, radius in ((13, 27, 4), (34, 35, 4), (20, 45, 3), (31, 21, 3)):
+                draw.circle(image, (169, 181, 79), (x, y), radius)
+                draw.circle(image, (75, 89, 50), (x + 1, y + 1), radius - 2)
+            for x in (13, 29):
+                draw.rect(image, outline, (x - 1, 49, 8, 12))
+                draw.rect(image, (103, 124, 63), (x, 50, 5, 9 - abs(step)))
+                draw.rect(image, (182, 183, 127), (x - 2, 58 - abs(step), 10, 3))
+            draw.polygon(image, outline, ((13, 10), (17, 5), (31, 6), (37, 17), (31, 29), (15, 26), (10, 18)))
+            draw.polygon(image, (142, 155, 89), ((15, 11), (19, 8), (29, 9), (33, 17), (29, 26), (17, 23)))
+            draw.rect(image, (228, 76, 46), (16, 13, 5, 3))
+            draw.rect(image, (228, 76, 46), (27, 13, 5, 3))
+            draw.ellipse(image, (31, 43, 30), (17, 17, 15, 12))
+            draw.ellipse(image, (184, 220, 87), (21, 22, 8, 6))
+            draw.rect(image, (225, 233, 162), (20, 18, 2, 4))
+            draw.rect(image, (225, 233, 162), (27, 18, 2, 3))
+        else:
+            for x in (11, 28):
+                draw.rect(image, outline, (x - 2, 39, 13, 24))
+                draw.rect(image, (78, 83, 89), (x, 42, 9, 16 - abs(step)))
+                draw.rect(image, (36, 37, 45), (x - 2, 57 - abs(step), 14, 6))
+            draw.polygon(image, outline, ((7, 19), (38, 19), (44, 40), (33, 50), (13, 48), (3, 35)))
+            draw.polygon(image, (105, 108, 110), ((9, 22), (35, 22), (39, 38), (31, 46), (14, 44), (7, 33)))
+            draw.polygon(image, (141, 138, 127), ((11, 23), (22, 25), (18, 37), (11, 34)))
+            draw.polygon(image, (66, 67, 77), ((24, 25), (35, 23), (37, 36), (28, 38)))
+            draw.rect(image, (240, 116, 58), (21, 29, 6, 13))
+            draw.rect(image, (255, 210, 111), (23, 31, 2, 8))
+            for x in (1, 36):
+                draw.rect(image, outline, (x, 23, 11, 23))
+                draw.rect(image, (112, 69, 64), (x + 2, 27, 7, 15))
+                draw.rect(image, (51, 46, 52), (x, 39, 12, 10))
+            draw.polygon(image, (179, 157, 120), ((14, 13), (6, 1), (18, 6), (30, 6), (41, 1), (34, 16)))
+            draw.rect(image, outline, (12, 7, 24, 18))
+            draw.rect(image, (175, 157, 131), (15, 9, 18, 13))
+            draw.rect(image, (55, 40, 44), (16, 13, 16, 5))
+            draw.rect(image, (255, 110, 61), (17, 14, 5, 2))
+            draw.rect(image, (255, 110, 61), (27, 14, 4, 2))
+            draw.rect(image, (45, 37, 42), (19, 20, 11, 5))
+            for x in (20, 24, 28):
+                draw.rect(image, (232, 215, 173), (x, 20, 2, 3))
+        return image
+
+    def pickup(self, kind):
+        image = surface((24, 24))
+        draw = pygame.draw
+        if kind == "health":
+            draw.rect(image, (13, 27, 28), (2, 7, 21, 16))
+            draw.rect(image, (180, 197, 177), (3, 8, 18, 13))
+            draw.rect(image, (229, 227, 200), (4, 9, 16, 3))
+            draw.rect(image, (163, 42, 48), (10, 10, 4, 10))
+            draw.rect(image, (163, 42, 48), (7, 13, 10, 4))
+            draw.rect(image, (99, 117, 111), (8, 5, 8, 3), 1)
+        elif kind == "shells":
+            for x, y in ((4, 8), (10, 5), (16, 9)):
+                draw.rect(image, (38, 24, 25), (x - 1, y - 1, 7, 15))
+                draw.rect(image, (160, 48, 44), (x, y, 5, 10))
+                draw.rect(image, (223, 177, 92), (x, y + 9, 5, 4))
+                draw.line(image, (225, 101, 72), (x, y), (x, y + 8))
+        else:
+            draw.rect(image, (27, 35, 41), (1, 6, 22, 15))
+            draw.rect(image, (219, 81, 65), (2, 7, 20, 13))
+            draw.rect(image, (252, 164, 99), (3, 8, 18, 2))
+            draw.rect(image, (47, 48, 46), (5, 12, 5, 5))
+            draw.rect(image, (240, 215, 154), (6, 13, 3, 3))
+            for y in (13, 16):
+                draw.line(image, (255, 203, 147), (13, y), (19, y))
+        return image
+
+    def weapon(self, index):
+        image = surface((144, 110))
+        d = pygame.draw
+        # Luva e manga do personagem.
+        d.polygon(image, (17, 25, 30), ((76, 65), (106, 65), (137, 110), (65, 110)))
+        d.polygon(image, (91, 77, 64), ((81, 68), (101, 69), (125, 110), (76, 110)))
+        d.polygon(image, (129, 101, 75), ((81, 69), (91, 70), (101, 91), (84, 86)))
+        d.polygon(image, (33, 48, 51), ((88, 89), (113, 86), (136, 110), (86, 110)))
+        d.line(image, (90, 117, 111), (90, 91), (113, 89), 2)
+        if index == 0:
+            d.polygon(image, (12, 18, 24), ((54, 24), (75, 18), (100, 65), (85, 93), (62, 77)))
+            d.polygon(image, (75, 91, 94), ((57, 25), (73, 22), (94, 63), (78, 74), (62, 60)))
+            d.polygon(image, (132, 147, 140), ((57, 25), (72, 22), (78, 33), (62, 38)))
+            d.polygon(image, (40, 55, 61), ((63, 39), (78, 34), (93, 62), (78, 68)))
+            d.line(image, (166, 172, 148), (63, 39), (79, 67), 2)
+            d.rect(image, (15, 26, 32), (61, 25, 11, 9))
+            d.rect(image, (238, 146, 73), (65, 19, 3, 5))
+            for y in (48, 52, 56):
+                d.line(image, (13, 24, 31), (76, y), (84, y - 3), 2)
+            d.polygon(image, (27, 36, 39), ((79, 70), (91, 67), (96, 82), (88, 91), (79, 83)))
+        else:
+            d.polygon(image, (13, 19, 24), ((54, 14), (77, 10), (111, 75), (94, 100), (64, 75)))
+            d.polygon(image, (91, 104, 105), ((57, 15), (75, 13), (102, 65), (80, 75), (64, 47)))
+            d.polygon(image, (146, 155, 145), ((58, 15), (74, 13), (81, 28), (65, 33)))
+            d.rect(image, (18, 28, 34), (61, 17, 7, 9))
+            d.rect(image, (18, 28, 34), (69, 15, 7, 9))
+            d.line(image, (191, 194, 165), (66, 33), (85, 69), 2)
+            d.polygon(image, (111, 60, 42), ((70, 47), (87, 40), (101, 66), (81, 77)))
+            for offset in range(5):
+                d.line(image, (48, 35, 30), (73 + offset * 3, 50 + offset * 4),
+                       (87 + offset * 3, 45 + offset * 4), 2)
+            d.polygon(image, (35, 44, 46), ((83, 78), (102, 70), (109, 87), (96, 100)))
+        return image
+
+    def logo(self, target, x, y, scale=6):
+        glyphs = {
+            "O": ("01110", "11011", "11011", "11011", "11011", "11011", "01110"),
+            "V": ("11011", "11011", "11011", "11011", "11011", "01110", "00100"),
+            "E": ("11111", "11000", "11000", "11110", "11000", "11000", "11111"),
+            "R": ("11110", "11011", "11011", "11110", "11100", "11011", "11011"),
+            "S": ("01111", "11000", "11000", "01110", "00011", "00011", "11110"),
+            "H": ("11011", "11011", "11011", "11111", "11011", "11011", "11011"),
+            "T": ("11111", "00110", "00110", "00110", "00110", "00110", "00110"),
+        }
+        for i, char in enumerate("OVERSHOOT"):
+            for row, line in enumerate(glyphs[char]):
+                for col, on in enumerate(line):
+                    if on == "1":
+                        rect = pygame.Rect(x + (i * 6 + col) * scale + (6 - row),
+                                           y + row * scale, scale, scale)
+                        pygame.draw.rect(target, (104, 36, 35), rect.move(2, 3))
+                        color = PAPER if row < 4 else (211, 193, 157)
+                        pygame.draw.rect(target, color, rect)
