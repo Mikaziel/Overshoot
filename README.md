@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.0 — Armazém**
+**Versão 0.8.1 — Ondas variadas**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -28,6 +28,9 @@ Um FPS retrô pixelado em Python e Pygame.
   e assim por diante), escolha entre extrair ou seguir para a recompensa.
   Nas demais ondas, a recompensa aparece direto. Cada arena tem seu
   próprio recorde, que compara primeiro as ondas completas e depois os pontos.
+  A onda 3 de cada bloco de cinco acende a luz de emergência e muda a
+  composição dos inimigos. A onda 4 traz Flanqueadores e entradas pelos
+  dois lados. O aviso aparece na tela de recompensa antes da próxima onda.
 - **Contratos** — abra o painel com **C** no menu para ver três desafios da
   campanha. Eles valem pontos e o jogo guarda os que você já completou.
 

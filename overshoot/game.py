@@ -21,7 +21,7 @@ from .config import (CYAN, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL, FOV, FP
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
 from .contracts import CONTRACTS, ESCAPE_CONTRACT_TIME
 from .records import load_contracts, load_record, record_path, save_contracts, save_record
-from .stages import ArenaLevel, ReactorLevel, WAVES, WarehouseArena
+from .stages import ArenaLevel, ReactorLevel, WAVE_ALERTS, WAVES, WarehouseArena, wave_condition
 from .training import (ENCOUNTERS, KITS, TrainingRecord, TrainingSetup, format_time,
                        load_training_records, save_training_records)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ray_circle
@@ -504,7 +504,8 @@ class Game:
         self.flow_timer = 0
         self.resume_play()
         self.audio.play("door", .45)
-        self.notify(f"{self.wave_label()}. Sobreviva.", 3)
+        alert = WAVE_ALERTS.get(wave_condition(self.wave), "Sobreviva.")
+        self.notify(f"{self.wave_label()} | {alert}", 3)
 
     def wave_label(self):
         if self.wave <= len(WAVES):
@@ -1593,10 +1594,16 @@ class Game:
         pb = (WIDTH / 2 + b[1] * PROJECTION / b[0], horizon + .55 * PROJECTION / b[0])
         pygame.draw.line(self.screen, color, pa, pb, width)
 
+    @property
+    def emergency_lighting(self):
+        if self.mode == "arena":
+            return wave_condition(self.wave) == "emergency"
+        return self.stage == 1 and (self.level.power != "lights" or self.escape_time is not None)
+
     def render_world(self):
         horizon = HEIGHT * .44 + (math.sin(self.walk_phase) * 1.1 if self.moving else 0)
         horizon -= self.recoil * 2
-        emergency = self.stage == 1 and (self.level.power != "lights" or self.escape_time is not None)
+        emergency = self.emergency_lighting
         backdrop = self.art.emergency_background if emergency else self.art.background
         self.screen.blit(backdrop, (0, 0))
         self.floor_grid(horizon, emergency)
@@ -1688,8 +1695,7 @@ class Game:
         if flash:
             scaled.fill((100, 62, 35), special_flags=pygame.BLEND_RGB_ADD)
         else:
-            emergency = self.stage == 1 and (self.level.power != "lights" or self.escape_time is not None)
-            attenuation = .13 if emergency else .045
+            attenuation = .13 if self.emergency_lighting else .045
             shade = max(65, min(255, int(255 / (1 + depth * attenuation))))
             scaled.fill((shade, shade, shade), special_flags=pygame.BLEND_RGB_MULT)
         start, end = max(0, left), min(WIDTH, left + width)
@@ -2161,6 +2167,9 @@ class Game:
             next_extraction = (self.waves_cleared // EXTRACTION_INTERVAL + 1) * EXTRACTION_INTERVAL
             text(self.screen, f"PROXIMA EXTRACAO NA ONDA {next_extraction}",
                  (WIDTH // 2, 231), 9, MUTED, "center")
+            alert = WAVE_ALERTS.get(wave_condition(self.waves_cleared + 1))
+            if alert:
+                text(self.screen, f"PROXIMA ONDA | {alert}", (WIDTH // 2, 247), 9, ORANGE, "center")
         elif self.mode != "arena":
             text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 231), 9, MUTED, "center")
 

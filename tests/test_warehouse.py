@@ -89,6 +89,24 @@ class WarehouseTests(unittest.TestCase):
                 for enemy in level.enemies:
                     self.assertGreaterEqual(math.dist(point, (enemy.x, enemy.y)), 2)
 
+    def test_special_waves_apply_in_both_arenas_and_lighting_resets(self):
+        game = self.game
+        for index in (0, 1):
+            with self.subTest(arena=index):
+                game.start("arena", arena=index)
+                for wave in range(1, 5):
+                    game.level.enemies.clear()
+                    game.update(0)
+                    self.assertEqual(game.choice, "reward")
+                    game.render()
+                    game.choose(0)
+                    self.assertEqual(game.emergency_lighting, wave == 2)
+                    if wave == 3:
+                        west, east = game.level.enemies[:2]
+                        self.assertEqual((west.kind, east.kind), ("flanker", "flanker"))
+                        self.assertLess(west.x, game.level.spawn[0])
+                        self.assertGreater(east.x, game.level.spawn[0])
+
 
 if __name__ == "__main__":
     unittest.main()

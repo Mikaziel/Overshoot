@@ -1,5 +1,6 @@
 """Mapas do reator e da arena de sobrevivência."""
 
+from itertools import zip_longest
 import math
 
 from .config import ENEMIES
@@ -126,17 +127,32 @@ class ReactorLevel(GridLevel):
 WAVES = (
     ("runner", "runner", "spitter"),
     ("runner", "spitter", "runner", "brute"),
-    ("weaver", "runner", "spitter", "brute", "runner"),
-    ("spitter", "weaver", "runner", "brute", "spitter", "runner"),
+    ("weaver", "runner", "spitter", "spitter", "runner"),
+    ("flanker", "flanker", "weaver", "runner", "brute", "spitter"),
     ("brute", "weaver", "spitter", "runner", "brute", "spitter", "runner"),
 )
+WAVE_PATTERN = ("normal", "normal", "emergency", "flank", "normal")
+WAVE_ALERTS = {
+    "emergency": "LUZ DE EMERGENCIA",
+    "flank": "ATAQUE PELOS DOIS LADOS",
+}
+
+
+def wave_condition(wave):
+    return WAVE_PATTERN[(wave - 1) % len(WAVE_PATTERN)]
 
 
 def wave_roster(wave):
     if wave <= len(WAVES):
         return WAVES[wave - 1]
     extra = wave - len(WAVES)
-    opening = ("runner", "spitter", "weaver", "brute", "runner", "spitter")
+    condition = wave_condition(wave)
+    if condition == "flank":
+        opening = ("flanker", "flanker", "weaver", "brute", "runner", "spitter")
+    elif condition == "emergency":
+        opening = ("runner", "spitter", "weaver", "spitter", "runner", "spitter")
+    else:
+        opening = ("runner", "spitter", "weaver", "brute", "runner", "spitter")
     additions = ("spitter", "weaver", "brute") if extra % 2 else ("brute", "spitter", "brute")
     size = min(9, 7 + (extra + 1) // 2)
     return (opening + additions)[:size]
@@ -166,6 +182,13 @@ class ArenaLevel(GridLevel):
         # Use o ponto mais distante primeiro e nunca materialize um inimigo sobre o jogador.
         spots = [(math.hypot(x - px, y - py), x, y) for x, y in self.spawn_points]
         safe_spots = [(x, y) for distance, x, y in sorted(spots, reverse=True) if distance >= 2.0]
+        if wave_condition(wave) == "flank":
+            center = self.spawn[0]
+            west = [point for point in safe_spots if point[0] <= center - 5]
+            east = [point for point in safe_spots if point[0] >= center + 5]
+            middle = [point for point in safe_spots if abs(point[0] - center) < 5]
+            safe_spots = [point for pair in zip_longest(west, east) for point in pair
+                          if point is not None] + middle
         roster = wave_roster(wave)
         extra = max(0, wave - len(WAVES))
         strength = 1 + min(.90, extra * .075)
