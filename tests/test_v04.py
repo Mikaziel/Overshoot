@@ -31,8 +31,12 @@ class V04Tests(unittest.TestCase):
     def clear_wave(self):
         game = self.game
         for enemy in game.level.enemies:
+            if enemy.kind == "mini_sentinel":
+                enemy.pattern = "exposed"
             game.damage_enemy(enemy, enemy.hp, PULSE, 0)
         game.finish_shot(False)
+        if game.terminal_defense is not None:
+            game.elapsed = game.terminal_defense.until
         game.update(1 / 60)
 
     def take_supply(self):

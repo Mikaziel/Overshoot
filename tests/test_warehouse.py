@@ -19,9 +19,10 @@ from overshoot.config import (DASH_RECHARGE, EXTRACTION_INTERVAL, FAST_DASH_RECH
                               SENTINEL_REWARDS, SHOTGUN, STARTER_WEAPONS, UPGRADED_OVERLOAD_PER_HIT, WEAPONS)
 from overshoot.game import (ARENA_REPORT_BUTTON, ARENA_SUPPLIES, Game, INVENTORY_NEXT_WAVE, INVENTORY_ROWS,
                             INVENTORY_SLOTS, MENU_ARENA)
-from overshoot.incursion import BET_POINTS, BET_TIME_LIMIT, DASH_PULSE_CHARGE
+from overshoot.incursion import (BET_POINTS, BET_TIME_LIMIT, DASH_PULSE_CHARGE,
+                                DEFENSE_SECONDS, TERMINAL_HIT_DAMAGE)
 from overshoot.records import load_record, save_record
-from overshoot.stages import ArenaLevel, WarehouseArena, wave_size
+from overshoot.stages import MINI_SENTINEL_WAVE, ArenaLevel, WarehouseArena, wave_size
 from overshoot.world import Enemy
 
 
@@ -43,6 +44,13 @@ class WarehouseTests(unittest.TestCase):
         with patch.object(self.game, "virtual_mouse", return_value=point):
             pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
             self.game.events()
+
+    def clear_wave(self):
+        game = self.game
+        game.level.enemies.clear()
+        if game.terminal_defense is not None:
+            game.elapsed = game.terminal_defense.until
+        game.update(0)
 
     def test_selector_can_open_and_restart_either_arena(self):
         game = self.game
@@ -108,7 +116,10 @@ class WarehouseTests(unittest.TestCase):
             self.assertEqual(conditions[0], "normal")
             self.assertCountEqual(conditions, ["normal", "normal", "normal", "emergency", "flank"])
             self.assertNotEqual(conditions, previous)
+            self.assertEqual(sum(plan.objective == "defense" for plan in plans[start:start + 5]), 1)
             previous = conditions
+        self.assertEqual([wave for wave, plan in enumerate(plans, 1) if plan.objective == "mini_sentinel"],
+                         [MINI_SENTINEL_WAVE])
 
     def test_special_waves_apply_in_both_arenas_and_lighting_resets(self):
         game = self.game
@@ -124,8 +135,7 @@ class WarehouseTests(unittest.TestCase):
                         self.assertEqual((west.kind, east.kind), ("flanker", "flanker"))
                         self.assertLess(west.x, game.level.spawn[0])
                         self.assertGreater(east.x, game.level.spawn[0])
-                    game.level.enemies.clear()
-                    game.update(0)
+                    self.clear_wave()
                     if wave % EXTRACTION_INTERVAL == 0:
                         self.assertEqual(game.choice, "endless")
                         game.render()
@@ -134,6 +144,97 @@ class WarehouseTests(unittest.TestCase):
                     game.render()
                     game.choose(next(i for i, reward in enumerate(game.reward_offers)
                                      if reward in ARENA_SUPPLIES))
+
+    def start_defense(self, arena):
+        game = self.game
+        game.start("arena", arena=arena)
+        while game.terminal_defense is None:
+            self.clear_wave()
+            game.choose(next(index for index, key in enumerate(game.reward_offers)
+                             if key in ARENA_SUPPLIES))
+
+    def test_defense_requires_time_and_clean_up_in_both_arenas(self):
+        game = self.game
+        for arena in (0, 1):
+            with self.subTest(arena=arena):
+                self.start_defense(arena)
+                defense = game.terminal_defense
+                tx, ty = game.level.defense_terminal
+                self.assertTrue(game.level.can_stand(tx, ty, .28))
+                self.assertAlmostEqual(defense.until - game.elapsed, DEFENSE_SECONDS)
+                runner = Enemy("runner", tx + .5, ty, cooldown=0, alert=True)
+                game.level.enemies = [runner]
+                game.update(.01)
+                self.assertEqual((defense.integrity, game.health), (100 - TERMINAL_HIT_DAMAGE, 100))
+                game.render()
+                game.draw_map()
+                game.open_submenu("pause")
+                game.update(DEFENSE_SECONDS)
+                game.resume_play()
+                self.assertEqual(game.elapsed, .01)
+                game.elapsed = defense.until
+                runner.cooldown = 0
+                game.update(0)
+                self.assertTrue(defense.secured)
+                self.assertEqual(defense.integrity, 100 - TERMINAL_HIT_DAMAGE)
+                self.assertEqual(game.state, "play")
+                self.clear_wave()
+                self.assertEqual(game.waves_cleared, game.wave)
+                self.assertEqual(game.choice, "reward")
+
+    def test_defense_does_not_clear_early_and_loss_keeps_previous_waves(self):
+        game = self.game
+        self.start_defense(0)
+        defense = game.terminal_defense
+        game.level.enemies.clear()
+        game.update(0)
+        self.assertEqual(game.state, "play")
+        self.assertLess(game.waves_cleared, game.wave)
+        cleared = game.waves_cleared
+        defense.integrity = TERMINAL_HIT_DAMAGE
+        tx, ty = game.level.defense_terminal
+        game.level.enemies = [Enemy("runner", tx + .5, ty, cooldown=0, alert=True)]
+        game.update(0)
+        self.assertEqual((game.state, defense.integrity, game.waves_cleared), ("dead", 0, cleared))
+        self.assertEqual(game.health, 100)
+        game.render()
+
+    def test_minisentinel_lock_on_and_exposure_in_both_arenas(self):
+        game = self.game
+        for arena, (x, y) in enumerate(((9.2, 13.5), (6.2, 8.5))):
+            with self.subTest(arena=arena):
+                game.start("arena", arena=arena)
+                self.reach_extraction(5)
+                game.choose(1)
+                while game.wave < MINI_SENTINEL_WAVE:
+                    game.choose(next(index for index, key in enumerate(game.reward_offers)
+                                     if key in ARENA_SUPPLIES))
+                    if game.wave < MINI_SENTINEL_WAVE:
+                        self.clear_wave()
+                boss = game.level.mini_sentinel
+                self.assertIn(boss, game.level.enemies)
+                game.level.enemies = [boss]
+                boss.x, boss.y = x, y
+                game.px, game.py = x + 1.2, y
+                self.assertAlmostEqual(game.damage_enemy(boss, 30, (0, 0, 0), 0), 2.4)
+                game.update(.95)
+                self.assertEqual(boss.pattern, "aim_charge")
+                self.assertEqual(boss.direction, (1, 0))
+                game.render()
+                game.py -= 1.1
+                game.update(.8)
+                self.assertEqual(boss.pattern, "charge")
+                game.update(.4)
+                self.assertTrue(boss.exposed)
+                self.assertEqual(game.health, 100)
+                self.assertEqual(game.damage_enemy(boss, 30, (0, 0, 0), 0), 37.5)
+                game.render()
+                game.damage_enemy(boss, boss.hp, (0, 0, 0), 0)
+                game.finish_shot(True)
+                self.assertEqual(game.level.enemies, [])
+                game.update(0)
+                self.assertEqual((game.waves_cleared, game.choice), (MINI_SENTINEL_WAVE, "endless"))
+                game.render()
 
     def test_dash_and_capacitor_apply_for_one_run(self):
         game = self.game
@@ -147,9 +248,8 @@ class WarehouseTests(unittest.TestCase):
         self.assertEqual(game.dash_cooldown, FAST_DASH_RECHARGE)
         self.assertNotIn("dash", game.available_arena_upgrades())
 
-        game.level.enemies.clear()
         with patch.object(game.rng, "sample", return_value=["capacitor", "armament"]):
-            game.update(0)
+            self.clear_wave()
         game.choose(game.reward_offers.index("capacitor"))
         game.finish_shot(True, charge=True)
         self.assertEqual(game.overload_charge, UPGRADED_OVERLOAD_PER_HIT)
@@ -223,8 +323,7 @@ class WarehouseTests(unittest.TestCase):
     def reach_extraction(self, wave):
         game = self.game
         while game.wave < wave:
-            game.level.enemies.clear()
-            game.update(0)
+            self.clear_wave()
             if game.choice == "endless":
                 self.press(pygame.K_2)
             self.assertEqual(game.choice, "reward")
@@ -232,8 +331,7 @@ class WarehouseTests(unittest.TestCase):
                 self.assertNotIn("sentinel_crate", game.reward_offers)
             game.choose(next(i for i, reward in enumerate(game.reward_offers)
                              if reward in ARENA_SUPPLIES))
-        game.level.enemies.clear()
-        game.update(0)
+        self.clear_wave()
         self.assertEqual((game.wave, game.state, game.choice), (wave, "choice", "endless"))
 
     def test_arena_bet_applies_to_the_next_wave_and_awards_points_once(self):

@@ -13,23 +13,24 @@ from .audio import Audio
 from .cargo import CargoLevel, RailLevel, SortingLevel, YardLevel
 from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
                           load_checkpoint, write_checkpoint)
-from .config import (CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
+from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
                      FAST_DASH_RECHARGE, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
                      MODS, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS, UPGRADED_OVERLOAD_PER_HIT,
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
-                     RAM_GAUNTLET, RED, SENTINEL_CRATE_WAVES, SENTINEL_REWARDS, SHOTGUN,
+                     RAM_GAUNTLET, RED, SENTINEL_CRATE_WAVES, SENTINEL_KINDS, SENTINEL_REWARDS, SHOTGUN,
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
 from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         ESCAPE_TARGET_HEALTH, ESCAPE_TARGET_KILLS, PRECISION_MIN_SHOTS,
                         PRECISION_PERCENT, SECTOR_TARGET_HEALTH, SECTOR_TARGET_SECONDS,
                         YARD_TARGET_SECONDS, ContractProgress)
 from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, BET_POINTS, BET_TIME_LIMIT,
-                        DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, ArenaBet, ArenaRun)
+                        DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, DEFENSE_SECONDS, TERMINAL_HIT_DAMAGE, TERMINAL_INTEGRITY,
+                        ArenaBet, ArenaRun, TerminalDefense)
 from .records import load_contract_progress, load_record, record_path, save_contracts, save_record
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
-from .stages import ArenaLevel, ReactorLevel, WAVE_ALERTS, WAVE_SIZES, WarehouseArena
+from .stages import ArenaLevel, ReactorLevel, WAVE_SIZES, WarehouseArena
 from .training import (ENCOUNTERS, KITS, TrainingRecord, TrainingSetup, format_time,
                        load_training_records, save_training_records)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ReturnLevel, ray_circle
@@ -91,7 +92,7 @@ PAUSE_BACK_BUTTON = pygame.Rect(248, 196, 169, 28)
 MINIMAP_RECT = pygame.Rect(388, 86, 82, 82)
 DAMAGE_POPUP_TIME = .75
 DAMAGE_POPUP_OFFSETS = (0, -19, 19, -36, 36)
-ENEMY_HEIGHTS = {"sentinel": 1.38, "machinist": 1.38, "brute": 1.04}
+ENEMY_HEIGHTS = {"sentinel": 1.38, "machinist": 1.38, "mini_sentinel": 1.08, "brute": 1.04}
 ENEMY_HEALTH_COLOR = (96, 224, 115)
 FPS_RECT = pygame.Rect(413, 214, 57, 15)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
@@ -618,6 +619,9 @@ class Game:
         self.arena_mod_offers = ()
         self.burst_remaining = 0
         self.level.spawn_wave(self.wave, self.px, self.py)
+        plan = self.level.wave_plan(self.wave)
+        self.arena_run.defense = (TerminalDefense(self.elapsed + DEFENSE_SECONDS)
+                                  if plan.objective == "defense" else None)
         self.level.pickups[:] = [item for item in self.level.pickups if not item.taken][-10:]
         self.corpses.clear()
         self.damage_numbers.clear()
@@ -626,8 +630,22 @@ class Game:
         self.flow_timer = 0
         self.resume_play()
         self.audio.play("door", .45)
-        alert = WAVE_ALERTS[self.level.wave_plan(self.wave).condition]
+        alert = plan.alert
+        if plan.objective == "mini_sentinel":
+            alert = "ATRAIA A INVESTIDA CONTRA A COBERTURA DE METAL"
         self.notify(f"{self.wave_label()} | {alert}", 3)
+
+    @property
+    def terminal_defense(self):
+        return self.arena_run.defense if self.arena_run is not None else None
+
+    def update_terminal_defense(self):
+        defense = self.terminal_defense
+        if defense is not None and not defense.secured and self.elapsed >= defense.until:
+            defense.secured = True
+            self.audio.play("key", .45)
+            if self.level.enemies:
+                self.notify("TERMINAL SEGURO. Elimine as criaturas restantes.", 3)
 
     def wave_label(self):
         if self.wave <= len(WAVE_SIZES):
@@ -635,7 +653,8 @@ class Game:
         return f"ONDA EXTRA {self.wave}"
 
     def check_wave_end(self):
-        if self.mode == "arena" and not self.level.enemies:
+        defense = self.terminal_defense
+        if self.mode == "arena" and not self.level.enemies and (defense is None or defense.secured):
             self.waves_cleared = self.wave
             self.resolve_arena_bet(completed=True)
             self.projectiles.clear()
@@ -1280,10 +1299,11 @@ class Game:
         if enemy.kind == "machinist" and not enemy.exposed:
             self.spark(enemy.x, enemy.y, ORANGE, 2)
             return 0
-        shielded = enemy.kind == "sentinel" and not enemy.exposed
+        sentinel = enemy.kind in SENTINEL_KINDS
+        shielded = sentinel and not enemy.exposed
         if shielded:
             amount *= .08
-        elif enemy.kind == "sentinel":
+        elif sentinel:
             amount *= 1.25
             color = PULSE
         if self.arena_run is not None and source is not None:
@@ -1497,7 +1517,7 @@ class Game:
         return damage
 
     def shotgun_impact(self, enemy):
-        if enemy.kind in ("sentinel", "machinist"):
+        if enemy.kind in BOSS_KINDS:
             return
         dx, dy = enemy.x - self.px, enemy.y - self.py
         distance = math.hypot(dx, dy)
@@ -1568,7 +1588,7 @@ class Game:
                 continue
             targets.append((distance, enemy))
             self.damage_enemy(enemy, 76 - distance * 5, PULSE, 10, source="overload")
-            if enemy.hp > 0 and enemy.kind not in ("sentinel", "machinist") and distance > .01:
+            if enemy.hp > 0 and enemy.kind not in BOSS_KINDS and distance > .01:
                 push = 1.15 - distance * .16
                 enemy.x, enemy.y = self.level.move(enemy.x, enemy.y, dx / distance * push,
                     dy / distance * push, ENEMIES[enemy.kind]["radius"])
@@ -1589,6 +1609,11 @@ class Game:
         if enemy.kind == "machinist":
             self.projectiles[:] = [p for p in self.projectiles if p.appearance != "machinist"]
             self.notify("MAQUINISTA DERRUBADO. Siga para a saída.", 4)
+        if enemy.kind == "mini_sentinel":
+            self.spark(enemy.x, enemy.y, PULSE, 24)
+            self.audio.play("sentinel_crash", .58)
+            self.notify("MINISSENTINELA DERRUBADA.", 3)
+            return
         if enemy.kind == "sentinel":
             if enemy.exposed:
                 self.award_contract("exposed_core", announce=False)
@@ -1762,6 +1787,7 @@ class Game:
             self.menu_time += dt
             return
         self.elapsed += dt
+        self.update_terminal_defense()
         if self.damage_numbers:
             self.damage_numbers[:] = [number for number in self.damage_numbers
                                       if self.elapsed - number.hit_at < DAMAGE_POPUP_TIME]
@@ -1820,6 +1846,8 @@ class Game:
         self.flow_timer -= dt
         if self.flow_timer <= 0:
             self.flow = self.level.flow_field(self.px, self.py)
+            if self.terminal_defense is not None and not self.terminal_defense.secured:
+                self.terminal_defense.flow = self.level.flow_field(*self.level.defense_terminal)
             self.flow_timer = .28
             self.discover()
         self.update_burst(dt)
@@ -1952,7 +1980,7 @@ class Game:
             candidates = (
                 (math.hypot(ally.x - source.x, ally.y - source.y), index, ally)
                 for index, ally in enumerate(self.level.enemies)
-                if ally.hp > 0 and ally.kind not in ("amplifier", "sentinel", "machinist")
+                if ally.hp > 0 and ally.kind not in ("amplifier", *BOSS_KINDS)
             )
             source.link = next((ally for distance, _, ally in sorted(candidates)
                                 if distance <= 4 and self.level.line_of_sight(source.x, source.y, ally.x, ally.y)), None)
@@ -1962,20 +1990,23 @@ class Game:
 
     def update_enemies(self, dt):
         amplified = self.link_amplifiers()
+        defense = self.terminal_defense
         for enemy in self.level.enemies:
             if self.state != "play":
                 break
             enemy.cooldown -= dt * (1.6 if id(enemy) in amplified else 1)
             enemy.flash = max(0, enemy.flash - dt)
-            if enemy.kind in ("sentinel", "machinist"):
+            if enemy.kind in BOSS_KINDS:
                 enemy.update(self, dt)
                 continue
             enemy.phase += dt * (7 if enemy.kind == "runner" else 4)
             if enemy.kind == "saboteur" and self.update_saboteur(enemy, dt):
                 continue
-            dx, dy = self.px - enemy.x, self.py - enemy.y
+            targets_terminal = defense is not None and not defense.secured and enemy.kind == "runner"
+            tx, ty = self.level.defense_terminal if targets_terminal else (self.px, self.py)
+            dx, dy = tx - enemy.x, ty - enemy.y
             distance = max(.001, math.hypot(dx, dy))
-            los = self.level.line_of_sight(enemy.x, enemy.y, self.px, self.py)
+            los = self.level.line_of_sight(enemy.x, enemy.y, tx, ty)
             if enemy.kind == "digger" and self.update_digger(enemy, dt, distance, los):
                 continue
             if los and distance < 8:
@@ -2016,17 +2047,27 @@ class Game:
                 enemy.attack = .65
                 enemy.charge_dx, enemy.charge_dy = dx / distance, dy / distance
                 continue
-            if distance < .66 and los and enemy.cooldown <= 0:
-                self.hurt(spec["damage"])
+            reach = .84 if targets_terminal else .66
+            if distance < reach and los and enemy.cooldown <= 0:
+                if targets_terminal:
+                    defense.integrity = max(0, defense.integrity - TERMINAL_HIT_DAMAGE)
+                    self.spark(tx, ty, ORANGE, 5)
+                    self.audio.play("hurt", .28)
+                    if defense.integrity == 0:
+                        self.finish("dead")
+                else:
+                    self.hurt(spec["damage"])
                 enemy.cooldown = 1.0 if enemy.kind == "runner" else 1.7
             elif enemy.kind == "spitter" and los and distance < 8 and enemy.cooldown <= 0:
                 self.projectiles.append(Projectile(enemy.x, enemy.y,
                     dx / distance * 2.8, dy / distance * 2.8, spec["damage"]))
                 enemy.cooldown = 2.3 + self.rng.random() * .5
                 self.audio.play("spit", .16)
-            if distance < .55 or (enemy.kind in ("spitter", "weaver") and los and distance < 4):
+            if distance < (.70 if targets_terminal else .55) or (
+                    enemy.kind in ("spitter", "weaver") and los and distance < 4):
                 continue
-            tx, ty = flank if flank is not None else self.level.waypoint(enemy, self.flow, self.px, self.py)
+            flow = defense.flow if targets_terminal else self.flow
+            tx, ty = flank if flank is not None else self.level.waypoint(enemy, flow, tx, ty)
             mx, my = tx - enemy.x, ty - enemy.y
             length = math.hypot(mx, my)
             if length > .02:
@@ -2158,6 +2199,12 @@ class Game:
         for enemy in self.level.enemies:
             if enemy.burrow_target is not None:
                 self.draw_floor_line((enemy.x, enemy.y), enemy.burrow_target, horizon, ORANGE, 2)
+            if enemy.kind == "mini_sentinel" and enemy.pattern == "aim_charge":
+                dx, dy = enemy.direction
+                reach = enemy.charge_speed * enemy.charge_time
+                hit = self.level.raycast(enemy.x, enemy.y, dx, dy, reach)
+                end = (enemy.x + dx * hit.distance, enemy.y + dy * hit.distance)
+                self.draw_floor_line((enemy.x, enemy.y), end, horizon, ORANGE, 3)
         if isinstance(self.level, SortingLevel):
             boss = self.level.machinist
             if self.level.boss_started and boss.hp > 0 and boss.pattern == "aim_volley":
@@ -2219,6 +2266,8 @@ class Game:
             tall = ENEMY_HEIGHTS.get(enemy.kind, .87)
             if enemy.kind == "sentinel":
                 image = self.art.sentinel_sprites[enemy.pattern]
+            elif enemy.kind == "mini_sentinel":
+                image = self.art.mini_sentinel_sprites[enemy.pattern]
             elif enemy.kind == "machinist":
                 image = self.art.machinist_sprites[enemy.pattern]
             else:
@@ -2227,6 +2276,8 @@ class Game:
                          if enemy.kind == "shield" else self.art.monsters[enemy.kind][frame])
             sprites.append((enemy.x, enemy.y, image, tall, 0,
                             enemy.flash > 0 or enemy.attack > 0 or enemy.burrow_recovery > 0, enemy))
+        if self.terminal_defense is not None:
+            sprites.append((*self.level.defense_terminal, self.art.defense_terminal, .72, 0, False))
         for item in self.level.pickups:
             if not item.taken:
                 bob = .025 + math.sin(self.elapsed * 3 + item.x) * .018
@@ -2238,6 +2289,8 @@ class Game:
         for x, y, kind in self.corpses:
             if kind == "sentinel":
                 flattened = self.art.sentinel_sprites["patrol"]
+            elif kind == "mini_sentinel":
+                flattened = self.art.mini_sentinel_sprites["patrol"]
             elif kind == "machinist":
                 flattened = self.art.machinist_sprites["patrol"]
             elif kind == "shield":
@@ -2463,7 +2516,11 @@ class Game:
             text(self.screen, f"{self.score:05d}", (466, 247), 16, ORANGE, "right")
             text(self.screen, "PONTOS", (466, 239), 8, MUTED, "right")
         subtitle = self.level.name
-        if self.mode == "arena":
+        defense = self.terminal_defense
+        mini_sentinel = self.level.mini_sentinel if self.mode == "arena" else None
+        if defense is not None and not defense.secured:
+            objective = f"{self.wave_label()}  |  DEFENDA O TERMINAL"
+        elif self.mode == "arena":
             objective = f"{self.wave_label()}  |  {len(self.level.enemies)} RESTANTES"
         elif self.escape_time is not None:
             objective = "CORRA PARA A EXTRACAO [TAB]"
@@ -2537,16 +2594,23 @@ class Game:
         if self.hitmarker:
             for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
                 d.line(self.screen, ORANGE, (cx + sx * 7, cy + sy * 7), (cx + sx * 10, cy + sy * 10))
-        active_sentinel = self.stage == 1 and self.level.sentinel_started and self.level.sentinel.hp > 0
+        sentinel = None
+        if self.stage == 1 and self.level.sentinel_started and self.level.sentinel.hp > 0:
+            sentinel = self.level.sentinel
+        elif mini_sentinel is not None and mini_sentinel.hp > 0:
+            sentinel = mini_sentinel
         escape_active = self.escape_time is not None
         on_rails = isinstance(self.level, RailLevel)
         if self.message_time > 0:
             font_image = self.art.font(9).render(self.message, False, PAPER)
-            rect = font_image.get_rect(midtop=(WIDTH // 2, 65 if active_sentinel or escape_active or on_rails else 48))
+            lower = sentinel is not None or defense is not None or escape_active or on_rails
+            rect = font_image.get_rect(midtop=(WIDTH // 2, 65 if lower else 48))
             d.rect(self.screen, INK, rect.inflate(12, 6))
             self.screen.blit(font_image, rect)
-        if active_sentinel:
-            self.draw_sentinel_hud(self.level.sentinel)
+        if sentinel is not None:
+            self.draw_sentinel_hud(sentinel)
+        elif defense is not None:
+            self.draw_terminal_hud(defense)
         elif escape_active:
             self.draw_escape_hud()
         elif isinstance(self.level, SortingLevel) and self.level.boss_started and self.level.machinist.hp > 0:
@@ -2585,6 +2649,18 @@ class Game:
         text = self.art.text
         text(self.screen, ENEMIES[sentinel.kind]["name"], (122, 40), 9, PAPER)
         text(self.screen, label, (358, 41), 7, color, "right")
+
+    def draw_terminal_hud(self, defense):
+        color = (RED if defense.integrity <= 30 else CYAN) if not defense.secured else PULSE
+        self.screen.fill(INK, (138, 38, 204, 22))
+        text = self.art.text
+        text(self.screen, f"TERMINAL | {defense.integrity}%", (145, 40), 9, PAPER)
+        remaining = max(0, defense.until - self.elapsed)
+        status = "SEGURO" if defense.secured else f"{remaining:.1f} s"
+        text(self.screen, status, (335, 40), 9, color, "right")
+        pygame.draw.rect(self.screen, (57, 63, 69), (145, 52, 190, 4))
+        fill = 190 * defense.integrity // TERMINAL_INTEGRITY
+        pygame.draw.rect(self.screen, color, (145, 52, fill, 4))
 
     def draw_escape_hud(self):
         rect = pygame.Rect(138, 38, 204, 22)
@@ -2688,6 +2764,8 @@ class Game:
             elif (int(enemy.x), int(enemy.y)) in self.discovered or remaining <= 3:
                 pygame.draw.circle(target, RED, center, 2)
         markers = [(self.level.exit, CYAN)]
+        if self.terminal_defense is not None:
+            markers.append((self.level.defense_terminal, PULSE))
         chest = self.reward_chest_position
         if chest is not None:
             markers.append((chest, VIOLET))
@@ -2900,7 +2978,7 @@ class Game:
             next_extraction = (self.waves_cleared // EXTRACTION_INTERVAL + 1) * EXTRACTION_INTERVAL
             text(self.screen, f"PROXIMA EXTRACAO NA ONDA {next_extraction}",
                  (WIDTH // 2, 231), 9, MUTED, "center")
-            alert = WAVE_ALERTS[self.level.wave_plan(self.waves_cleared + 1).condition]
+            alert = self.level.wave_plan(self.waves_cleared + 1).alert
             text(self.screen, f"PROXIMA ONDA | {alert}", (WIDTH // 2, 247), 9, ORANGE, "center")
         elif self.mode != "arena" or self.choice == "mod":
             text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 231), 9, MUTED, "center")
@@ -2965,6 +3043,8 @@ class Game:
                 button = "JOGAR NOVAMENTE  >"
         else:
             title = "TEMPO ESGOTADO" if self.escape_time == 0 else "SINAL PERDIDO"
+            if self.terminal_defense is not None and self.terminal_defense.integrity == 0:
+                title = "TERMINAL DESTRUÍDO"
             color = ORANGE
             button = "RETOMAR CHECKPOINT  >" if can_retry else "TENTAR NOVAMENTE  >"
         text(self.screen, "OVERSHOOT / " + self.level.name, (WIDTH // 2, 37), 10, MUTED, "center")

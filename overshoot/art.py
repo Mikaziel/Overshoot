@@ -30,6 +30,9 @@ class Art:
                                for front in (False, True)}
         self.sentinel_sprites = {state: self.sentinel_sprite(state) for state in (
             "patrol", "aim_volley", "aim_charge", "charge", "recover", "exposed")}
+        self.mini_sentinel_sprites = {state: self.sentinel_sprite(state, compact=True)
+                                      for state in self.sentinel_sprites}
+        self.defense_terminal = self.console(CYAN, "DEFESA")
         self.pickups = {kind: self.pickup(kind) for kind in ("health", "shells", "key")}
         self.terminal = self.console(CYAN, "ENERGIA")
         self.machinist_sprites = {state: self.machinist_sprite(state)
@@ -196,11 +199,13 @@ class Art:
             self.text(image, title, (32, 24), 12, (255, 144, 91), "center")
         return image
 
-    def sentinel_sprite(self, state):
+    def sentinel_sprite(self, state, *, compact=False):
         image = surface((76, 84))
         d = pygame.draw
         outline = (16, 21, 27)
         steel, edge, shade = (89, 111, 122), (147, 177, 174), (47, 57, 69)
+        if compact:
+            steel, edge, shade = (59, 129, 128), (139, 206, 191), (33, 65, 76)
         exposed = state == "exposed"
         warning = state in ("aim_charge", "charge", "aim_volley")
         light = PULSE if exposed else (ORANGE if warning else VIOLET)

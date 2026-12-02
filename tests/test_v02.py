@@ -139,6 +139,8 @@ class V02Tests(unittest.TestCase):
                 g.damage_enemy(enemy, enemy.hp, (255, 0, 0), 0)
             g.finish_shot(True)
             wanted = ("health", "armament", "charge", "shells", None)[wave - 1]
+            if g.terminal_defense is not None:
+                g.elapsed = g.terminal_defense.until
             with patch.object(g.rng, "choice", return_value="health"), patch.object(
                     g.rng, "sample", side_effect=lambda pool, count: sorted(
                         pool, key=lambda key: key != wanted)[:count]):

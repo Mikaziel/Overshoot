@@ -6,7 +6,7 @@ import math
 from random import Random
 
 from .config import ENEMIES
-from .sentinel import Sentinel
+from .sentinel import MiniSentinel, Sentinel
 from .world import Enemy, GridLevel, Pickup
 
 
@@ -127,10 +127,13 @@ class ReactorLevel(GridLevel):
 
 
 WAVE_SIZES = (3, 4, 5, 6, 7)
+MINI_SENTINEL_WAVE = 10
 WAVE_ALERTS = {
     "normal": "ILUMINAÇÃO NORMAL",
     "emergency": "LUZ DE EMERGÊNCIA",
     "flank": "ATAQUE PELOS DOIS LADOS",
+    "defense": "DEFENDA O TERMINAL",
+    "mini_sentinel": "MINISSENTINELA",
 }
 
 
@@ -138,6 +141,11 @@ WAVE_ALERTS = {
 class ArenaWave:
     condition: str
     roster: tuple[str, ...]
+    objective: str = ""
+
+    @property
+    def alert(self):
+        return WAVE_ALERTS[self.objective or self.condition]
 
 
 def wave_size(wave):
@@ -151,6 +159,7 @@ class ArenaLevel(GridLevel):
     name = "ARENA 07"
     description = "Sala aberta com pilares e linhas de tiro longas."
     record_suffix = ""
+    defense_terminal = (14.5, 14.5)
     spawn = (14.5, 20.5, -math.pi / 2)
     spawn_points = ((6.5, 7.5), (22.5, 7.5), (13.5, 6.5), (7.5, 15.5),
                     (21.5, 15.5), (17.5, 6.5), (22.5, 19.5),
@@ -161,17 +170,33 @@ class ArenaLevel(GridLevel):
         self.build_layout()
         self.wave_rng = rng if rng is not None else Random()
         self.wave_blocks = []
+        self.mini_sentinel = None
 
     def draw_wave_block(self):
-        events = ["normal", "normal", "emergency", "flank"]
-        self.wave_rng.shuffle(events)
-        if self.wave_blocks and events == [wave.condition for wave in self.wave_blocks[-1][1:]]:
-            events = events[1:] + events[:1]
         start = len(self.wave_blocks) * len(WAVE_SIZES) + 1
-        return tuple(self.draw_wave(start + index, event)
+        boss_block = start + len(WAVE_SIZES) - 1 == MINI_SENTINEL_WAVE
+        events = ["normal", "emergency", "flank"]
+        if not boss_block:
+            events.append("normal")
+        self.wave_rng.shuffle(events)
+        if self.wave_blocks:
+            previous = [wave.condition for wave in self.wave_blocks[-1][1:1 + len(events)]]
+            if events == previous:
+                events = events[1:] + events[:1]
+        defense = events.index("normal") + 1
+        if boss_block:
+            events.append("normal")
+        return tuple(self.draw_wave(start + index, event, index == defense)
                      for index, event in enumerate(("normal", *events)))
 
-    def draw_wave(self, wave, condition):
+    def draw_wave(self, wave, condition, defense):
+        if wave == MINI_SENTINEL_WAVE:
+            return ArenaWave(condition, ("mini_sentinel", "runner", "spitter"), "mini_sentinel")
+        if defense:
+            attackers = ("runner",) * (2 if wave <= len(WAVE_SIZES) else 3)
+            guards = ("spitter", "spitter", "weaver", "weaver", "flanker", "flanker")
+            return ArenaWave(condition, attackers + tuple(
+                self.wave_rng.sample(guards, wave_size(wave) - len(attackers))), "defense")
         roster = ("flanker", "flanker") if condition == "flank" else ("runner", "spitter")
         if wave == 1:
             pool = ("runner", "spitter")
@@ -195,12 +220,21 @@ class ArenaLevel(GridLevel):
                      (17, 13), (17, 14), (8, 18), (20, 18)):
             self.grid[y][x] = "2"
 
+    def protected_cells(self):
+        return super().protected_cells() | {tuple(map(int, self.defense_terminal))}
+
     def spawn_wave(self, wave, px, py):
-        # Use o ponto mais distante primeiro e nunca materialize um inimigo sobre o jogador.
+        # Garanta distância do jogador antes de ordenar os pontos pelo objetivo da onda.
         spots = [(math.hypot(x - px, y - py), x, y) for x, y in self.spawn_points]
         safe_spots = [(x, y) for distance, x, y in sorted(spots, reverse=True) if distance >= 2.0]
         plan = self.wave_plan(wave)
-        if plan.condition == "flank":
+        if plan.objective == "defense":
+            def distance_to_terminal(point):
+                distance = math.dist(point, self.defense_terminal)
+                return distance < 2.5, distance
+
+            safe_spots.sort(key=distance_to_terminal)
+        elif plan.condition == "flank":
             center = self.spawn[0]
             west = [point for point in safe_spots if point[0] <= center - 5]
             east = [point for point in safe_spots if point[0] >= center + 5]
@@ -209,8 +243,10 @@ class ArenaLevel(GridLevel):
                           if point is not None] + middle
         extra = max(0, wave - len(WAVE_SIZES))
         strength = 1 + min(.90, extra * .075)
-        spawned = [Enemy(kind, x, y, hp=ENEMIES[kind]["hp"] * strength, alert=True)
+        spawned = [MiniSentinel(x, y) if kind == "mini_sentinel" else
+                   Enemy(kind, x, y, hp=ENEMIES[kind]["hp"] * strength, alert=True)
                    for kind, (x, y) in zip(plan.roster, safe_spots)]
+        self.mini_sentinel = spawned[0] if plan.objective == "mini_sentinel" else None
         self.enemies.extend(spawned)
         self.total_enemies += len(spawned)
 
@@ -219,6 +255,7 @@ class WarehouseArena(ArenaLevel):
     name = "ARMAZEM"
     description = "Conteineres, docas e rotas pelas laterais."
     record_suffix = "-warehouse"
+    defense_terminal = (14.5, 16.5)
     spawn_points = ((5.5, 6.5), (23.5, 6.5), (10.5, 3.5), (18.5, 3.5),
                     (13.5, 6.5), (16.5, 6.5), (3.5, 10.5), (25.5, 11.5),
                     (7.5, 12.5), (21.5, 12.5), (5.5, 19.5), (23.5, 19.5),

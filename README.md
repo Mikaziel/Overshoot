@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.5 — Apostas e builds**
+**Versão 0.9.6 — Defesa de terminal e Minissentinela**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -48,6 +48,14 @@ Um FPS retrô pixelado em Python e Pygame.
   e a onda de flanco traz Flanqueadores pelos dois lados. A primeira onda
   do bloco começa com iluminação normal. O aviso da próxima onda aparece
   entre as rodadas e corresponde ao evento que será jogado.
+  Em cada bloco, uma onda pede que você **defenda o terminal por 25 segundos**.
+  Priorize os Corredores, que avançam para danificá-lo. A barra no topo
+  indica a integridade, e o mapa marca a posição do terminal. Quando o
+  tempo acabar, elimine os sobreviventes. Se o terminal for destruído,
+  a incursão termina com o total de ondas já concluídas.
+  Na **onda 10** das duas arenas, enfrente a **Minissentinela**. A linha
+  laranja no chão avisa a direção da investida. Conduza a carga contra
+  um pilar ou contêiner metálico e desvie para expor o núcleo por 4 segundos.
   Na extração, a opção **Apostar** propõe um desafio para a próxima onda.
   Termine a onda sem ativar a Sobrecarga, sem sofrer dano ou dentro do
   tempo indicado para ganhar **350 pontos**, conforme a aposta oferecida.

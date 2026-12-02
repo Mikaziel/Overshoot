@@ -64,9 +64,14 @@ WEAPONS = (
      "detail": "Avanco curto. Causa dano no primeiro contato."},
 )
 
+SENTINEL_KINDS = ("sentinel", "mini_sentinel")
+BOSS_KINDS = (*SENTINEL_KINDS, "machinist")
+
 ENEMIES = {
     "sentinel": {"name": "SENTINELA", "hp": 350, "speed": 1.02,
                  "radius": 0.39, "damage": 26, "score": 1000},
+    "mini_sentinel": {"name": "MINISSENTINELA", "hp": 195, "speed": 1.48,
+                      "radius": 0.32, "damage": 19, "score": 800},
     "runner": {"name": "CORREDOR", "hp": 48, "speed": 1.05,
                "radius": 0.20, "damage": 9, "score": 100},
     "spitter": {"name": "CUSPIDOR", "hp": 72, "speed": 0.65,

@@ -1,10 +1,13 @@
-"""Apostas e dados da partida atual de Incursão."""
+"""Objetivos, apostas e dados da partida atual de Incursão."""
 
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Optional
 
 
+DEFENSE_SECONDS = 25
+TERMINAL_INTEGRITY = 100
+TERMINAL_HIT_DAMAGE = 6
 BET_POINTS = 350
 BET_TIME_LIMIT = 28
 ARENA_BETS = {
@@ -18,6 +21,14 @@ DASH_PULSE_CHARGE = 12
 SWAP_CHAIN_SECONDS = 2.5
 SWAP_BONUS_SECONDS = 1.5
 SWAP_MULTIPLIER = 1.25
+
+
+@dataclass
+class TerminalDefense:
+    until: float
+    integrity: int = TERMINAL_INTEGRITY
+    secured: bool = False
+    flow: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -37,6 +48,7 @@ class ArenaRun:
     upgrades: set = field(default_factory=set)
     activations: Counter = field(default_factory=Counter)
     history: list = field(default_factory=list)
+    defense: Optional[TerminalDefense] = None
     bet_offer: Optional[str] = None
     bet: Optional[ArenaBet] = None
     bet_outcome: Optional[bool] = None
