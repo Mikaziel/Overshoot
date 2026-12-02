@@ -232,3 +232,52 @@ class YardLevel(RailLevel):
             Pickup("shells", 10.5, 10.5),
             Pickup("health", 3.5, 6.5),
         ]
+
+
+class SortingLevel(RailLevel):
+    name = "TERMINAL DE TRIAGEM"
+    spawn = (14.5, 21.0, -math.pi / 2)
+    exit = (19.5, 4.5)
+    switch = (17.5, 20.5)
+    routes = ("short", "long")
+    branch_trips = {
+        "short": (
+            RailTrip(((14, 19), (14, 13)), tuple((x, 16) for x in range(12, 17)), ((12, 16),)),
+            RailTrip(((14, 13), (14, 6)), tuple((x, 10) for x in range(12, 17)), ((16, 10),)),
+        ),
+        "long": (
+            RailTrip(((14, 19), (6, 19), (6, 13)), tuple((x, 16) for x in range(3, 10)), ((4, 16),)),
+            RailTrip(((6, 13), (6, 6), (14, 6)), tuple((x, 10) for x in range(3, 10)), ((8, 10),)),
+        ),
+    }
+    branch_guards = {
+        "short": ((("runner", 12.5, 20.5),),
+                  (("shield", 15.5, 14.5), ("flanker", 13.5, 12.5)),
+                  (("amplifier", 18.5, 6.5), ("spitter", 20.5, 6.5))),
+        "long": ((("runner", 7.5, 20.5),),
+                 (("amplifier", 5.5, 13.5), ("flanker", 8.5, 12.5)),
+                 (("brute", 17.5, 6.5), ("spitter", 20.5, 5.5))),
+    }
+
+    def __init__(self, branch=None):
+        self.branch = branch
+        self.trips = self.branch_trips[branch or "short"]
+        self.guard_placements = self.branch_guards[branch] if branch else ((), (), ())
+        super().__init__()
+
+    def build_layout(self):
+        self.carve(3, 4, 24, 8)
+        self.carve(3, 18, 24, 22)
+        self.carve(12, 7, 17, 19)
+        self.carve(3, 7, 10, 19)
+        for x, y in ((4, 14), (9, 12), (7, 8), (17, 5), (21, 6)):
+            self.grid[y][x] = "2"
+        for branch in self.routes:
+            if branch != self.branch:
+                for x, y in self.branch_trips[branch][0].gates:
+                    self.grid[y][x] = "X"
+        if self.branch == "long":
+            self.pickups = [Pickup("health", 4.5, 13.5), Pickup("shells", 5.5, 11.5)]
+
+    def dispatch(self):
+        return self.branch is not None and super().dispatch()

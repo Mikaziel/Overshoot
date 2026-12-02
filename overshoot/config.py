@@ -75,6 +75,8 @@ ENEMIES = {
                "radius": 0.23, "damage": 8, "score": 200},
     "flanker": {"name": "FLANQUEADOR", "hp": 85, "speed": 1.42,
                 "radius": 0.22, "damage": 11, "score": 220},
+    "amplifier": {"name": "AMPLIFICADOR", "hp": 80, "speed": .57,
+                  "radius": .23, "damage": 9, "score": 250},
     "shield": {"name": "ESCUDEIRO", "hp": 115, "speed": .69,
                "radius": .29, "damage": 15, "score": 250},
     "brute": {"name": "BRUTAMONTE", "hp": 190, "speed": 0.48,

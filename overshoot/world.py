@@ -33,6 +33,7 @@ class Enemy:
     charge_dy: float = 0
     web_cell: Optional[Tuple[int, int]] = None
     shield_angle: float = 0
+    link: Optional["Enemy"] = field(default=None, repr=False, compare=False)
     max_hp: float = field(init=False)
 
     def shield_blocks(self, x, y):

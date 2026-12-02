@@ -16,6 +16,7 @@ CHECKPOINT_LABELS = {
     "evacuation": "TERMINAL DE EVACUACAO",
     "cargo": "ESTACAO DE CARGA",
     "yard": "PATIO DE MANOBRAS",
+    "sorting": "TERMINAL DE TRIAGEM",
 }
 OVERLOAD_VARIANTS = ("fenda", "onda", "rebote")
 
@@ -79,7 +80,7 @@ class Checkpoint:
         point = choice(data["point"], CHECKPOINT_LABELS)
         x, y, angle = data["position"]
         shots = integer(data["shots"], 0, 10_000_000)
-        power = choice(data["power"], (None,) if point in ("sublevel", "cargo", "yard") else ("lights", "lift"))
+        power = choice(data["power"], (None,) if point in ("sublevel", "cargo", "yard", "sorting") else ("lights", "lift"))
         reward = data.get("sentinel_reward")
         if reward is not None and (type(reward) is not int or reward not in SENTINEL_REWARDS):
             raise ValueError("Recompensa da Sentinela inválida")

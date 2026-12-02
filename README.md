@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.12 — Emboscada no Pátio**
+**Versão 0.9.0 — Terminal de Triagem**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -23,6 +23,10 @@ Um FPS retrô pixelado em Python e Pygame.
   ainda bloqueiam a parada, os trilhos já explorados e o vagão.
   Na primeira curva do Pátio, uma doca lateral se abre e um Escudeiro
   sai para interceptar o vagão. Use a passagem lateral para flanqueá-lo.
+  Depois da plataforma do Pátio, siga para o **Terminal de Triagem**. Use
+  **E** na alavanca para escolher o ramal curto, com corredores estreitos, ou
+  o ramal longo, com mais cobertura e suprimentos. O **Amplificador** fortalece
+  os ataques de um aliado próximo enquanto o vínculo estiver visível.
 - **Incursão** — abra o menu com **I** e escolha **Arena 07** ou **Armazém**.
   Use as docas laterais e pilhas de contêineres do Armazém para circular e
   se proteger. Cada arena tem cinco ondas iniciais. Entre as ondas, escolha
@@ -61,7 +65,7 @@ Um FPS retrô pixelado em Python e Pygame.
   por campanha.
 
 O menu **Fases**, aberto com **F**, lista os mapas na ordem da campanha.
-Clique em uma fase, aperte **1–4** ou use as setas e **Enter**. Cada mapa
+Clique em uma fase, aperte **1–5** ou use as setas e **Enter**. Cada mapa
 abre desde o início com equipamento básico e funciona como partida avulsa,
 com progresso separado da campanha. Ao concluir, escolha **Voltar às fases**.
 Durante a pausa, o mesmo botão volta à lista.
@@ -89,7 +93,7 @@ Subnível 03, **R** retoma o checkpoint. Se a derrota ocorrer durante a fuga, vo
 o terminal, com o equipamento e o tempo total de 30 segundos disponíveis
 para a nova tentativa. Na Estação de Carga ou no Pátio de Manobras, **R**
 volta à primeira parada do mapa atual com o equipamento da chegada.
-O checkpoint é apagado ao concluir a campanha na plataforma do pátio.
+O Pátio salva a entrada do Terminal de Triagem. A plataforma da Triagem conclui a campanha.
 Escolher **Nova campanha** quando há progresso salvo pede confirmação.
 
 O cenário nasce de um mapa 2D e é desenhado por raycasting. A resolução interna
@@ -149,7 +153,7 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | I ou botão Incursão | Abrir a seleção de arena |
 | 1 / 2 ou clique na seleção de arena | Jogar na Arena 07 ou no Armazém |
 | F ou botão Fases | Abrir a seleção de fases da campanha |
-| 1–4, setas e Enter ou clique em Fases | Entrar direto em uma fase |
+| 1–5, setas e Enter ou clique em Fases | Entrar direto em uma fase |
 | T ou botão Treino | Abrir Sentinela ou Evacuação para praticar |
 | 1 / 2, K e V no treino | Escolher encontro, kit e variante da Sobrecarga |
 | R durante o treino | Recomeçar a tentativa com a mesma configuração |

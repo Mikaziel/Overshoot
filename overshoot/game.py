@@ -10,7 +10,7 @@ import pygame
 from . import __version__
 from .art import Art
 from .audio import Audio
-from .cargo import CargoLevel, RailLevel, YardLevel
+from .cargo import CargoLevel, RailLevel, SortingLevel, YardLevel
 from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
                           load_checkpoint, write_checkpoint)
 from .config import (CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
@@ -37,6 +37,8 @@ ARENA_LEVELS = (ArenaLevel, WarehouseArena)
 
 CHOICES = {
     "arena_map": tuple((level.name, level.description) for level in ARENA_LEVELS),
+    "rail_route": (("RAMAL CURTO", "Corredor estreito e percurso direto."),
+                   ("RAMAL LONGO", "Percurso maior com cobertura e suprimentos.")),
     "power": (("ILUMINACAO", "Enxergue mais longe e siga pela rota externa."),
               ("ELEVADOR", "Abra o atalho central com luz de emergência.")),
     "loadout": (("FENDA", "Atravessa criaturas alinhadas até atingir uma parede."),
@@ -83,16 +85,17 @@ ENEMY_HEIGHTS = {"sentinel": 1.38, "brute": 1.04}
 ENEMY_HEALTH_COLOR = (96, 224, 115)
 FPS_RECT = pygame.Rect(413, 214, 57, 15)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
-CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel)
-NEXT_CHECKPOINT = ("sublevel", "cargo", "yard")
+CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel)
+NEXT_CHECKPOINT = ("sublevel", "cargo", "yard", "sorting")
 ENTRY_STAGES = {point: stage for stage, point in enumerate(NEXT_CHECKPOINT, start=1)}
 STAGE_BRIEFINGS = (
     "Encontre o cartao e libere a saida.",
     "Derrote a Sentinela e fuja do subnivel.",
     "Escolte o vagao em dois trechos.",
     "Leve o vagao pelas curvas e limpe a plataforma.",
+    "Escolha um ramal e entregue a carga.",
 )
-STAGE_ROWS = tuple(pygame.Rect(44, 53 + stage * 39, 392, 34) for stage in range(len(CAMPAIGN_LEVELS)))
+STAGE_ROWS = tuple(pygame.Rect(44, 52 + stage * 27, 392, 25) for stage in range(len(CAMPAIGN_LEVELS)))
 STAGE_KEYS = tuple(pygame.K_1 + stage for stage in range(len(CAMPAIGN_LEVELS)))
 STAGE_BACK_BUTTON = pygame.Rect(44, 219, 152, 28)
 STAGE_START_BUTTON = pygame.Rect(244, 219, 192, 28)
@@ -228,6 +231,7 @@ class Game:
             "SUBNIVEL 03. Encontre o terminal de energia.",
             "ESTACAO DE CARGA. Limpe o setor para despachar o vagao.",
             "PATIO DE MANOBRAS. Limpe o setor para despachar o vagao.",
+            "TRIAGEM. Use a alavanca para escolher o ramal.",
         )[stage]
         self.message_time = 4.5
         self.projectiles = []
@@ -714,6 +718,13 @@ class Game:
                 self.finish("win")
             else:
                 self.open_wave_rewards()
+        elif self.choice == "rail_route":
+            branch = SortingLevel.routes[index]
+            self.level = SortingLevel(branch)
+            self.flow_timer = 0
+            self.audio.play("door")
+            self.notify("RAMAL " + ("CURTO" if branch == "short" else "LONGO") + " SELECIONADO. Limpe o setor.")
+            self.resume_play()
         elif self.choice == "power":
             route = ("lights", "lift")[index]
             if self.level.set_power(route, self.actors()):
@@ -1009,6 +1020,11 @@ class Game:
 
     def cargo_interaction(self, hit):
         level = self.level
+        if isinstance(level, SortingLevel) and level.branch is None:
+            if self.is_near(level.switch, 1.25):
+                return "rail_route", "[E] ESCOLHER RAMAL"
+            if hit.tile == "W" and hit.distance < 1.65:
+                return None, "USE A ALAVANCA PARA ESCOLHER O RAMAL"
         if self.is_near(level.exit, 1.3):
             if level.can_extract:
                 return "exit", "[E] SAIR PELA PLATAFORMA"
@@ -1050,7 +1066,7 @@ class Game:
             self.notify("SEM ENERGIA. Ative o terminal perto do ponto inicial.")
         elif action == "guarded":
             self.notify("ARENA BLOQUEADA. Elimine as criaturas do Subnivel.")
-        elif action in ("power", "mod"):
+        elif action in ("power", "mod", "rail_route"):
             self.open_choice(action)
         elif action in ("locked_cart", "locked_exit", "sealed"):
             self.notify(hint)
@@ -1673,11 +1689,28 @@ class Game:
                 message = f"PARADA {level.stop + 1}. Use a passagem lateral aberta."
             self.notify(message, 4)
 
+    def link_amplifiers(self):
+        amplified = set()
+        for source in self.level.enemies:
+            if source.kind != "amplifier":
+                continue
+            candidates = (
+                (math.hypot(ally.x - source.x, ally.y - source.y), index, ally)
+                for index, ally in enumerate(self.level.enemies)
+                if ally.hp > 0 and ally.kind not in ("amplifier", "sentinel")
+            )
+            source.link = next((ally for distance, _, ally in sorted(candidates)
+                                if distance <= 4 and self.level.line_of_sight(source.x, source.y, ally.x, ally.y)), None)
+            if source.hp > 0 and source.link is not None:
+                amplified.add(id(source.link))
+        return amplified
+
     def update_enemies(self, dt):
+        amplified = self.link_amplifiers()
         for enemy in self.level.enemies:
             if self.state != "play":
                 break
-            enemy.cooldown -= dt
+            enemy.cooldown -= dt * (1.6 if id(enemy) in amplified else 1)
             enemy.flash = max(0, enemy.flash - dt)
             if enemy.kind == "sentinel":
                 enemy.update(self, dt)
@@ -1936,6 +1969,8 @@ class Game:
         if self.level.exit is not None and (self.stage != 1 or self.escape_time is not None):
             ex, ey = self.level.exit
             sprites.append((ex, ey - .32, self.art.exit_sign, .38, .43, False))
+        if isinstance(self.level, SortingLevel) and self.level.branch is None:
+            sprites.append((*self.level.switch, self.art.rail_switch, .63, 0, False))
         if self.level.power_station and self.escape_time is None:
             sprites.append((*self.level.power_station, self.art.terminal, .63, 0, False))
         if self.stage == 1:
@@ -1956,6 +1991,9 @@ class Game:
         sprites.sort(key=lambda obj: self.project(obj[0], obj[1])[0], reverse=True)
         for sprite in sprites:
             self.draw_sprite(*sprite, horizon=horizon)
+        for source in self.level.enemies:
+            if source.link is not None and source.link.hp > 0:
+                self.draw_amplifier_link(source, horizon)
         for p in self.particles:
             depth, lateral = self.project(p["x"], p["y"])
             if depth <= .1:
@@ -1968,6 +2006,25 @@ class Game:
         if self.state == "play" and self.damage_numbers:
             self.draw_damage_numbers(horizon)
         self.draw_weapon()
+
+    def draw_amplifier_link(self, source, horizon):
+        endpoints = []
+        for enemy in (source, source.link):
+            depth, lateral = self.project(enemy.x, enemy.y)
+            if depth < .12:
+                return
+            x = int(WIDTH / 2 + lateral * PROJECTION / depth)
+            if not self.sprite_center_visible(x, depth):
+                return
+            endpoints.append((x, int(horizon - .03 * PROJECTION / depth), depth))
+        (x1, y1, d1), (x2, y2, d2) = endpoints
+        steps = max(1, min(80, abs(x2 - x1) // 2 + 1))
+        for step in range(steps + 1):
+            t = step / steps
+            x, y = round(x1 + t * (x2 - x1)), round(y1 + t * (y2 - y1))
+            depth = 1 / ((1 - t) / d1 + t / d2)
+            if self.sprite_center_visible(x, depth):
+                pygame.draw.circle(self.screen, VIOLET, (x, y), 1)
 
     def draw_sprite(self, x, y, image, tall, z, flash, enemy=None, *, horizon):
         depth, lateral = self.project(x, y)
@@ -2122,7 +2179,9 @@ class Game:
             objective = "CORRA PARA A EXTRACAO [TAB]"
         elif isinstance(self.level, RailLevel):
             guards = len(self.level.blocking_enemies)
-            if guards:
+            if isinstance(self.level, SortingLevel) and self.level.branch is None:
+                objective = "ESCOLHA O RAMAL NA ALAVANCA [E]"
+            elif guards:
                 area = "A PLATAFORMA" if self.level.delivered else "O SETOR"
                 count = f"FALTAM {guards}" if guards > 1 else "FALTA 1"
                 objective = f"LIMPE {area}  |  {count}"
@@ -2359,7 +2418,7 @@ class Game:
             self.menu_button("[N] NOVA CAMPANHA", MENU_NEW_CAMPAIGN, (157, 131, 103))
         else:
             self.menu_button("[ENTER] CAMPANHA", MENU_CAMPAIGN)
-            text(self.screen, f"QUATRO FASES | {self.loadout.upper()}",
+            text(self.screen, f"{len(CAMPAIGN_LEVELS)} FASES | {self.loadout.upper()}",
                  (MENU_CAMPAIGN.centerx, 196), 8, MUTED, "center")
         if self.checkpoint_write_failed:
             text(self.screen, "FALHA AO GRAVAR O CHECKPOINT", (WIDTH // 2, 119), 9, ORANGE, "center")
@@ -2389,12 +2448,12 @@ class Game:
             draw.rect(self.screen, (46, 56, 62) if hover else (26, 37, 46), rect)
             if selected or hover:
                 draw.rect(self.screen, accent, rect, 1)
-            text(self.screen, str(index + 1), (60, rect.y + 9), 13, accent, "center")
-            text(self.screen, level.name, (80, rect.y + 5), 11, PAPER)
-            text(self.screen, briefing, (80, rect.y + 21), 8, MUTED)
+            text(self.screen, str(index + 1), (60, rect.y + 6), 13, accent, "center")
+            text(self.screen, level.name, (80, rect.y + 2), 11, PAPER)
+            text(self.screen, briefing, (80, rect.y + 15), 8, MUTED)
         self.menu_button("[ESC] VOLTAR", STAGE_BACK_BUTTON, (140, 185, 181))
         self.menu_button("[ENTER] JOGAR", STAGE_START_BUTTON)
-        text(self.screen, "SETAS ESCOLHER  |  1-4 ABRIR FASE", (WIDTH // 2, 253), 8, MUTED, "center")
+        text(self.screen, f"SETAS ESCOLHER  |  1-{len(CAMPAIGN_LEVELS)} ABRIR FASE", (WIDTH // 2, 253), 8, MUTED, "center")
 
     def draw_inventory(self):
         self.screen.fill(INK)
@@ -2480,6 +2539,7 @@ class Game:
         title = {
             "mod": "ESCOLHA UM MOD",
             "power": "REDIRECIONE A ENERGIA",
+            "rail_route": "ESCOLHA O RAMAL",
             "reward": f"ONDA {self.waves_cleared} CONCLUIDA",
             "endless": f"ONDA {self.waves_cleared} CONCLUIDA",
             "loadout": "SELECIONE A SOBRECARGA",
@@ -2579,7 +2639,7 @@ class Game:
             title, color, button = "PAUSA", PAPER, "CONTINUAR  >"
         elif self.state == "win":
             title = ("SETOR SOB CONTROLE", "EXTRACAO CONCLUIDA", "CARGA ENTREGUE",
-                     "CAMPANHA CONCLUIDA")[self.stage]
+                     "PATIO LIBERADO", "CAMPANHA CONCLUIDA")[self.stage]
             color = CYAN
             if next_stage:
                 button = f"SEGUIR PARA {CAMPAIGN_LEVELS[self.stage + 1].name}  >"

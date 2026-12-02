@@ -13,7 +13,7 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 
 import pygame
 
-from overshoot.cargo import CargoLevel, YardLevel
+from overshoot.cargo import CargoLevel, SortingLevel, YardLevel
 from overshoot.checkpoints import load_checkpoint
 from overshoot.config import CYAN
 from overshoot.game import Game, PAUSE_BACK_BUTTON
@@ -182,9 +182,10 @@ class CargoTests(unittest.TestCase):
         game.update(0)
         self.assertEqual(game.state, "win")
         self.assertEqual(game.kills, 11)
-        self.assertIsNone(load_checkpoint(game.campaign_path))
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "sorting")
         game.confirm_menu()
-        self.assertEqual(game.state, "menu")
+        self.assertIsInstance(game.level, SortingLevel)
+        self.assertEqual(game.state, "play")
 
     def test_yard_cart_turns_and_all_sections_have_a_lateral_route(self):
         level = YardLevel()
@@ -245,6 +246,53 @@ class CargoTests(unittest.TestCase):
                 pygame.event.post(event)
                 game.events()
             self.assertEqual(game.state, "menu")
+
+    def test_sorting_branches_open_through_switch_and_complete(self):
+        game = self.new_game()
+        for index in range(2):
+            game.start("stage", 4)
+            self.assertFalse(game.level.dispatch())
+            game.px, game.py = game.level.switch
+            game.interact()
+            self.assertEqual(game.choice, "rail_route")
+            game.render()
+            game.choose(index)
+            level = game.level
+            self.assertEqual(level.branch, SortingLevel.routes[index])
+            for trip in level.trips:
+                reachable = level.flow_field(*level.spawn[:2])
+                self.assertTrue(level.blocking_enemies)
+                for enemy in level.blocking_enemies:
+                    self.assertIn((int(enemy.x), int(enemy.y)), reachable)
+                    enemy.hp = 0
+                self.assertTrue(level.dispatch())
+                level.advance(20, [])
+                self.assertTrue(set(trip.bypass).issubset(level.flow_field(*level.spawn[:2])))
+            for enemy in level.blocking_enemies:
+                enemy.hp = 0
+            game.px, game.py = level.exit
+            game.interact()
+            self.assertEqual(game.state, "win")
+            game.render()
+
+    def test_amplifier_boost_ends_when_it_dies_or_a_wall_blocks_the_link(self):
+        game = self.new_game()
+        game.start("stage", 4)
+        source = Enemy("amplifier", 14.5, 20.5)
+        ally = Enemy("runner", 12.5, 20.5)
+        game.level.enemies = [source, ally]
+        game.update_enemies(.25)
+        self.assertAlmostEqual(ally.cooldown, .4)
+        self.assertIs(source.link, ally)
+        game.level.grid[20][13] = "1"
+        game.update_enemies(.1)
+        self.assertIsNone(source.link)
+        self.assertAlmostEqual(ally.cooldown, .3)
+        game.level.grid[20][13] = "0"
+        source.hp = 0
+        game.finish_shot(False)
+        game.update_enemies(.15)
+        self.assertAlmostEqual(ally.cooldown, .15)
 
     def test_flanker_moves_off_axis_then_fires(self):
         game = self.new_game()

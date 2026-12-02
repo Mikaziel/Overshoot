@@ -25,13 +25,14 @@ class Art:
                 shades.append([darkened.subsurface((u, 0, 1, 64)).copy() for u in range(64)])
             self.wall_columns[tile] = shades
         self.monsters = {kind: [self.monster(kind, frame) for frame in range(4)]
-                         for kind in ("runner", "spitter", "brute", "weaver", "flanker")}
+                         for kind in ("runner", "spitter", "brute", "weaver", "flanker", "amplifier")}
         self.shield_sprites = {front: [self.shield_sprite(frame, front) for frame in range(4)]
                                for front in (False, True)}
         self.sentinel_sprites = {state: self.sentinel_sprite(state) for state in (
             "patrol", "aim_volley", "aim_charge", "charge", "recover", "exposed")}
         self.pickups = {kind: self.pickup(kind) for kind in ("health", "shells", "key")}
         self.terminal = self.console(CYAN, "ENERGIA")
+        self.rail_switch = self.console(PULSE, "RAMAL")
         self.reactor_terminal = self.console(ORANGE, "REATOR")
         self.shortcut_sign = self.console(CYAN, "ATALHO")
         self.mod_station = self.console(VIOLET, "MOD")
@@ -325,6 +326,14 @@ class Art:
             draw.polygon(image, steel, ((18, 12), (24, 8), (30, 11), (32, 17), (27, 21), (20, 20)))
             draw.rect(image, outline, (19, 13, 13, 5))
             draw.line(image, (254, 197, 99), (21, 15), (30, 15), 2)
+        elif kind == "amplifier":
+            draw.ellipse(image, outline, (7, 14, 34, 43))
+            draw.ellipse(image, (87, 42, 119), (10, 17, 28, 37))
+            draw.circle(image, VIOLET, (24, 33), 11 + abs(step), 2)
+            draw.circle(image, PAPER, (24, 33), 5)
+            for x in (12, 35):
+                draw.line(image, VIOLET, (x, 22), (x, 7 - step), 3)
+                draw.circle(image, PULSE, (x, 7 - step), 3)
         elif kind == "weaver":
             body, shade = (117, 63, 147), (68, 40, 93)
             for side in (-1, 1):
