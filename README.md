@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.6 — Mods da Incursão**
+**Versão 0.8.7 — Renovação de contratos**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -49,8 +49,11 @@ Um FPS retrô pixelado em Python e Pygame.
   Na Incursão, **Ciclo rápido** reduz o intervalo dos tiros da escopeta
   para 0,65 s, **Quarto pulso** adiciona um disparo à rajada da Carabina
   e **Abalo** faz a Manopla atingir criaturas próximas do impacto.
-- **Contratos** — abra o painel com **C** no menu para ver três desafios da
-  campanha. Eles valem pontos e o jogo guarda os que você já completou.
+- **Contratos** — abra o painel com **C** no menu. São nove desafios de
+  campanha em três listas. Ao concluir os três da lista ativa, clique em
+  **Atualizar** ou pressione **R** para liberar a próxima. A lista ativa e
+  os desafios concluídos ficam salvos. Se um novo contrato pedir uma fase
+  anterior ao seu checkpoint, você pode completá-lo em uma nova campanha.
 
 O menu **Fases**, aberto com **F**, lista os mapas na ordem da campanha.
 Clique em uma fase, aperte **1–4** ou use as setas e **Enter**. Cada mapa
@@ -127,6 +130,7 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | R durante o treino | Recomeçar a tentativa com a mesma configuração |
 | V no menu | Escolher a variante da Sobrecarga |
 | C no menu | Consultar contratos da campanha |
+| R no painel de contratos | Liberar a próxima lista após concluir os três contratos |
 | W, A, S, D | Mover |
 | Mouse | Mirar na horizontal |
 | Setas esquerda / direita | Mirar sem mouse |

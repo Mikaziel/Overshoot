@@ -6,6 +6,8 @@ from pathlib import Path
 import sys
 from tempfile import NamedTemporaryFile
 
+from .contracts import CONTRACT_BOARDS, CONTRACTS
+
 
 def record_path():
     if sys.platform == "darwin":
@@ -33,17 +35,27 @@ def save_record(path, record):
 
 
 def load_contracts(path):
+    return load_contract_progress(path)[1]
+
+
+def load_contract_progress(path):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, list):
-            return {key for key in data if isinstance(key, str)}
-    except (OSError, ValueError):
-        pass
-    return set()
+    except (OSError, ValueError, RecursionError):
+        return 0, set()
+    if isinstance(data, dict):
+        board, badges = data.get("board"), data.get("badges")
+    else:
+        board, badges = 0, data
+    if type(board) is not int or not 0 <= board < len(CONTRACT_BOARDS):
+        board = 0
+    if not isinstance(badges, list):
+        return 0, set()
+    return board, {key for key in badges if isinstance(key, str) and key in CONTRACTS}
 
 
-def save_contracts(path, contracts):
-    return write_json(path, sorted(contracts))
+def save_contracts(path, contracts, board=0):
+    return write_json(path, {"board": board, "badges": sorted(contracts)})
 
 
 def write_json(path, data):
