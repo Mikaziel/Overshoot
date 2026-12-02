@@ -242,6 +242,10 @@ class SortingLevel(RailLevel):
     arena_gate = ((17, 5), (17, 6), (17, 7))
     boss_entry = (18.5, 6.5, 0.0)
     receivers = ((21.5, 3.5), (21.5, 9.5))
+    data_origin = (4.5, 6.5)
+    data_terminal = (9.5, 6.5)
+    maintenance_door = (6, 3)
+    saboteur_entry = (13.5, 6.5)
     switch = (17.5, 20.5)
     routes = ("short", "long")
     branch_trips = {
@@ -272,9 +276,17 @@ class SortingLevel(RailLevel):
         self.boss_started = False
         self.arena_open = False
         self.total_enemies += 1
+        self.data_position = self.data_origin
+        self.carrying_data = False
+        self.data_status = "search"
+        self.data_remaining = 0
+        self.saboteur_started = False
 
     def build_layout(self):
         self.carve(3, 4, 17, 8)
+        self.carve(4, 1, 9, 3)
+        x, y = self.maintenance_door
+        self.grid[y][x] = "X"
         self.carve(18, 2, 27, 12)
         for x, y in self.arena_gate:
             self.grid[y][x] = "X"
@@ -318,5 +330,25 @@ class SortingLevel(RailLevel):
         self.open_boss_arena()
         self.start_boss()
 
+    def start_data_transfer(self):
+        self.carrying_data = False
+        self.data_position = None
+        self.data_status = "upload"
+        self.data_remaining = 6
+        if not self.saboteur_started:
+            self.saboteur_started = True
+            self.enemies.append(Enemy("saboteur", *self.saboteur_entry, alert=True))
+            self.total_enemies += 1
+
+    def open_maintenance(self, supplies=True):
+        self.data_position = None
+        self.data_status = "done"
+        x, y = self.maintenance_door
+        self.grid[y][x] = "0"
+        if supplies:
+            self.pickups.extend((Pickup("health", 5.5, 2.5),
+                                 Pickup("shells", 6.5, 1.5), Pickup("shells", 7.5, 2.5)))
+
     def protected_cells(self):
-        return super().protected_cells() | set(self.arena_gate)
+        data_cells = {tuple(map(int, point)) for point in (self.data_terminal, self.saboteur_entry)}
+        return super().protected_cells() | set(self.arena_gate) | data_cells | {self.maintenance_door}

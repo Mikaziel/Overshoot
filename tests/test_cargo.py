@@ -280,6 +280,9 @@ class CargoTests(unittest.TestCase):
         game.start(stage=4)
         game.level = SortingLevel("long")
         level = game.level
+        level.open_maintenance()
+        taken = level.pickups[-1]
+        taken.taken = True
         for trip in level.trips:
             for enemy in level.blocking_enemies:
                 enemy.hp = 0
@@ -296,6 +299,9 @@ class CargoTests(unittest.TestCase):
         level = game.level
         boss = level.machinist
         self.assertEqual(level.branch, "long")
+        self.assertEqual(level.data_status, "done")
+        self.assertEqual(level.tile(*level.maintenance_door), "0")
+        self.assertNotIn((taken.x, taken.y), [(item.x, item.y) for item in level.pickups])
         self.assertTrue(level.delivered)
         self.assertEqual(len(level.enemies), 1)
         self.assertEqual(game.damage_enemy(boss, 24, CYAN, 0), 0)
@@ -316,6 +322,40 @@ class CargoTests(unittest.TestCase):
         game.px, game.py = level.exit
         game.interact()
         self.assertEqual(game.state, "win")
+
+    def test_data_cargo_can_be_dropped_and_retries_after_sabotage(self):
+        game = self.new_game()
+        game.start("stage", 4)
+        game.level = SortingLevel("short")
+        level = game.level
+        game.px, game.py = level.data_position
+        game.interact()
+        self.assertTrue(game.carrying_data)
+        game.shoot()
+        self.assertEqual(game.shots_fired, 0)
+        pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_g))
+        game.events()
+        self.assertFalse(game.carrying_data)
+        self.assertEqual(level.data_position, (game.px, game.py))
+        game.interact()
+        game.px, game.py = level.data_terminal
+        game.interact()
+        saboteur, = [enemy for enemy in level.enemies if enemy.kind == "saboteur"]
+        for _ in range(100):
+            game.update_saboteur(saboteur, .05)
+            game.update_data_transfer(.05)
+            if level.data_status != "upload":
+                break
+        self.assertEqual(level.data_status, "interrupted")
+        self.assertEqual(level.tile(*level.maintenance_door), "X")
+        game.damage_enemy(saboteur, saboteur.hp, CYAN, 0)
+        game.finish_shot(False)
+        game.interact()
+        game.update_data_transfer(6)
+        self.assertEqual(level.data_status, "done")
+        self.assertEqual(level.tile(*level.maintenance_door), "0")
+        self.assertTrue(any(item.kind == "health" for item in level.pickups))
+        game.render()
 
     def test_amplifier_boost_ends_when_it_dies_or_a_wall_blocks_the_link(self):
         game = self.new_game()

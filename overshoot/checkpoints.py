@@ -74,6 +74,7 @@ class Checkpoint:
     sentinel_reward: Optional[int] = None
     reward_claimed: bool = False
     rail_branch: Optional[str] = None
+    rail_data_delivered: bool = False
 
     @classmethod
     def from_json(cls, data):
@@ -84,6 +85,9 @@ class Checkpoint:
         shots = integer(data["shots"], 0, 10_000_000)
         power = choice(data["power"], ("lights", "lift") if point in ("sentinel", "evacuation") else (None,))
         rail_branch = choice(data.get("rail_branch"), ("short", "long") if point == "machinist" else (None,))
+        rail_data_delivered = data.get("rail_data_delivered", False)
+        if type(rail_data_delivered) is not bool or (rail_data_delivered and point != "machinist"):
+            raise ValueError("Estado da carga de dados inválido")
         reward = data.get("sentinel_reward")
         if reward is not None and (type(reward) is not int or reward not in SENTINEL_REWARDS):
             raise ValueError("Recompensa da Sentinela inválida")
@@ -123,6 +127,7 @@ class Checkpoint:
             sentinel_reward=reward,
             reward_claimed=claimed,
             rail_branch=rail_branch,
+            rail_data_delivered=rail_data_delivered,
         )
 
 

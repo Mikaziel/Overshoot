@@ -513,6 +513,7 @@ class Game:
             hits=0 if at_start else self.shots_hit,
             power=self.level.power if point in ("sentinel", "evacuation") else None,
             rail_branch=self.level.branch if point == "machinist" else None,
+            rail_data_delivered=point == "machinist" and self.level.data_status == "done",
             contracts=tuple(sorted(self.completed_contracts)),
             pickups=() if at_start else tuple(
                 (item.kind, item.x, item.y) for item in self.level.pickups
@@ -538,6 +539,8 @@ class Game:
         if saved.point == "machinist":
             self.level = SortingLevel(saved.rail_branch)
             self.level.restore_boss_arena()
+            if saved.rail_data_delivered:
+                self.level.open_maintenance(supplies=False)
             self.level.total_enemies = saved.kills + 1
             self.level.pickups = [Pickup(kind, x, y) for kind, x, y in saved.pickups]
             self.discovered = set(saved.seen)
@@ -878,6 +881,10 @@ class Game:
                         self.dash()
                     elif event.key == pygame.K_q:
                         self.overload()
+                    elif event.key == pygame.K_g and self.carrying_data:
+                        self.level.carrying_data = False
+                        self.level.data_position = (self.px, self.py)
+                        self.notify("UNIDADE NO CHÃO. Use [E] para recolher.")
                     elif event.key == pygame.K_TAB:
                         self.map_held = True
             elif event.type == pygame.KEYUP:
@@ -1029,8 +1036,20 @@ class Game:
                 return "exit", "[E] EXTRAIR"
         return None, ""
 
+    @property
+    def carrying_data(self):
+        return isinstance(self.level, SortingLevel) and self.level.carrying_data
+
     def cargo_interaction(self, hit):
         level = self.level
+        if isinstance(level, SortingLevel) and level.branch is not None:
+            if self.is_near(level.data_terminal, 1.15):
+                if level.carrying_data or level.data_status == "interrupted":
+                    return "data_transfer", "[E] INICIAR TRANSFERÊNCIA"
+                if level.data_status == "upload":
+                    return None, f"PROTEJA O TERMINAL  {level.data_remaining:.1f} s"
+            if self.is_near(level.data_position, .85):
+                return "data_pickup", "[E] RECOLHER UNIDADE DE DADOS"
         if isinstance(level, SortingLevel) and level.branch is None:
             if self.is_near(level.switch, 1.25):
                 return "rail_route", "[E] ESCOLHER RAMAL"
@@ -1087,6 +1106,17 @@ class Game:
             self.start_escape()
         elif action == "reward_chest":
             self.claim_sentinel_reward()
+        elif action == "data_pickup":
+            self.level.carrying_data = True
+            self.level.data_position = None
+            self.burst_remaining = 0
+            self.lunge_time = 0
+            self.audio.play("pickup")
+            self.notify("LEVE A UNIDADE ATÉ O TERMINAL. [G] LARGAR.", 4)
+        elif action == "data_transfer":
+            self.level.start_data_transfer()
+            self.audio.play("ready")
+            self.notify("TRANSFERÊNCIA INICIADA. Detenha o Sabotador!", 4)
         elif action == "cart":
             if self.level.dispatch():
                 self.flow_timer = 0
@@ -1229,6 +1259,8 @@ class Game:
             self.finish("win")
 
     def shoot(self):
+        if self.carrying_data:
+            return
         if self.cooldown > 0 or self.overheat > 0 or self.lunge_time > 0 or self.state != "play":
             return
         weapon = self.active_weapon
@@ -1361,6 +1393,8 @@ class Game:
             enemy.cooldown = max(.45, enemy.cooldown)
 
     def overload(self):
+        if self.carrying_data:
+            return
         if self.state != "play" or self.overheat > 0 or self.lunge_time > 0:
             return
         if self.overload_charge < OVERLOAD_MAX:
@@ -1670,6 +1704,7 @@ class Game:
         self.update_enemies(dt)
         if self.state != "play":
             return
+        self.update_data_transfer(dt)
         self.update_projectiles(dt)
         if self.state != "play":
             return
@@ -1717,6 +1752,45 @@ class Game:
                 message = f"PARADA {level.stop + 1}. Use a passagem lateral aberta."
             self.notify(message, 4)
 
+    def update_data_transfer(self, dt):
+        level = self.level
+        if not isinstance(level, SortingLevel) or level.data_status != "upload":
+            return
+        level.data_remaining -= dt
+        if level.data_remaining <= 0:
+            level.open_maintenance()
+            self.flow_timer = 0
+            self.audio.play("key")
+            self.notify("TRANSFERÊNCIA CONCLUÍDA. Sala de manutenção aberta.", 4)
+
+    def update_saboteur(self, enemy, dt):
+        level = self.level
+        if level.data_status != "upload":
+            enemy.attack = 0
+            return False
+        tx, ty = level.data_terminal
+        if math.hypot(enemy.x - tx, enemy.y - ty) <= .65:
+            if enemy.attack <= 0:
+                enemy.attack = 1.3
+                self.audio.play("ready", .4)
+                self.notify("SABOTADOR NO TERMINAL! Interrompa-o.", 2)
+            else:
+                enemy.attack = max(0, enemy.attack - dt)
+                if enemy.attack == 0:
+                    level.data_status = "interrupted"
+                    self.notify("TRANSFERÊNCIA INTERROMPIDA. Reative o terminal [E].", 4)
+            return True
+        enemy.attack = 0
+        flow = level.flow_field(tx, ty)
+        wx, wy = level.waypoint(enemy, flow, tx, ty)
+        dx, dy = wx - enemy.x, wy - enemy.y
+        distance = math.hypot(dx, dy)
+        if distance > 0:
+            ratio = min(1, ENEMIES["saboteur"]["speed"] * dt / distance)
+            enemy.x, enemy.y = level.move(enemy.x, enemy.y, dx * ratio, dy * ratio,
+                                          ENEMIES["saboteur"]["radius"])
+        return True
+
     def link_amplifiers(self):
         amplified = set()
         for source in self.level.enemies:
@@ -1744,6 +1818,8 @@ class Game:
                 enemy.update(self, dt)
                 continue
             enemy.phase += dt * (7 if enemy.kind == "runner" else 4)
+            if enemy.kind == "saboteur" and self.update_saboteur(enemy, dt):
+                continue
             dx, dy = self.px - enemy.x, self.py - enemy.y
             distance = max(.001, math.hypot(dx, dy))
             los = self.level.line_of_sight(enemy.x, enemy.y, self.px, self.py)
@@ -2016,6 +2092,10 @@ class Game:
         if isinstance(self.level, SortingLevel):
             if self.level.branch is None:
                 sprites.append((*self.level.switch, self.art.rail_switch, .63, 0, False))
+            else:
+                sprites.append((*self.level.data_terminal, self.art.data_terminal, .63, 0, False))
+                if self.level.data_position is not None:
+                    sprites.append((*self.level.data_position, self.art.data_drive, .34, .05, False))
             for position in self.level.receivers:
                 sprites.append((*position, self.art.receiver, .64, 0, False))
         if self.level.power_station and self.escape_time is None:
@@ -2297,6 +2377,8 @@ class Game:
         elif on_rails:
             self.draw_cargo_hud()
         _, hint = self.interaction()
+        if self.carrying_data and not hint:
+            hint = "UNIDADE DE DADOS  |  [G] LARGAR"
         if hint:
             text(self.screen, hint, (WIDTH // 2, 204), 10, CYAN, "center", True)
         if self.health <= 25 and int(self.elapsed * 3) % 2:

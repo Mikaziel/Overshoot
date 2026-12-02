@@ -75,6 +75,8 @@ ENEMIES = {
                "radius": 0.23, "damage": 8, "score": 200},
     "flanker": {"name": "FLANQUEADOR", "hp": 85, "speed": 1.42,
                 "radius": 0.22, "damage": 11, "score": 220},
+    "saboteur": {"name": "SABOTADOR", "hp": 67, "speed": 1.4,
+                 "radius": .22, "damage": 10, "score": 200},
     "machinist": {"name": "MAQUINISTA", "hp": 365, "speed": 0,
                   "radius": .42, "damage": 24, "score": 1500},
     "amplifier": {"name": "AMPLIFICADOR", "hp": 80, "speed": .57,

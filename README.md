@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.1 — Chefe Maquinista**
+**Versão 0.9.2 — Carga opcional e Sabotador**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -30,6 +30,11 @@ Um FPS retrô pixelado em Python e Pygame.
   Após entregar a carga, entre na arena do **Maquinista**. Ponha um receptor
   entre você e o chefe. Quando o pulso acertar o receptor, o núcleo fica
   exposto por alguns segundos. A campanha salva o progresso na entrada da arena.
+  No Terminal, recupere a unidade de dados e entregue-a ao leitor com **E**.
+  A unidade ocupa as mãos durante o transporte. Pressione **G** para
+  largá-la e liberar o combate. Impeça que o **Sabotador** interrompa a
+  transferência. Se ele conseguir, use **E** no leitor para reiniciá-la.
+  A transferência libera uma sala de manutenção com suprimentos.
 - **Incursão** — abra o menu com **I** e escolha **Arena 07** ou **Armazém**.
   Use as docas laterais e pilhas de contêineres do Armazém para circular e
   se proteger. Cada arena tem cinco ondas iniciais. Entre as ondas, escolha

@@ -25,7 +25,7 @@ class Art:
                 shades.append([darkened.subsurface((u, 0, 1, 64)).copy() for u in range(64)])
             self.wall_columns[tile] = shades
         self.monsters = {kind: [self.monster(kind, frame) for frame in range(4)]
-                         for kind in ("runner", "spitter", "brute", "weaver", "flanker", "amplifier")}
+                         for kind in ("runner", "spitter", "brute", "weaver", "flanker", "amplifier", "saboteur")}
         self.shield_sprites = {front: [self.shield_sprite(frame, front) for frame in range(4)]
                                for front in (False, True)}
         self.sentinel_sprites = {state: self.sentinel_sprite(state) for state in (
@@ -36,6 +36,12 @@ class Art:
                                   for state in ("patrol", "aim_volley", "exposed")}
         self.receiver = self.console(CYAN, "RECEPTOR")
         self.rail_switch = self.console(PULSE, "RAMAL")
+        self.data_terminal = self.console(VIOLET, "DADOS")
+        self.data_drive = surface((32, 24))
+        pygame.draw.rect(self.data_drive, INK, (2, 4, 28, 18))
+        pygame.draw.rect(self.data_drive, (93, 73, 137), (4, 6, 24, 14))
+        pygame.draw.rect(self.data_drive, PULSE, (7, 9, 10, 6))
+        pygame.draw.line(self.data_drive, PAPER, (21, 9), (24, 9), 2)
         self.reactor_terminal = self.console(ORANGE, "REATOR")
         self.shortcut_sign = self.console(CYAN, "ATALHO")
         self.mod_station = self.console(VIOLET, "MOD")
@@ -338,6 +344,13 @@ class Art:
             draw.polygon(image, steel, ((18, 12), (24, 8), (30, 11), (32, 17), (27, 21), (20, 20)))
             draw.rect(image, outline, (19, 13, 13, 5))
             draw.line(image, (254, 197, 99), (21, 15), (30, 15), 2)
+        elif kind == "saboteur":
+            image = self.monster("flanker", frame)
+            draw.rect(image, INK, (13, 9, 24, 14))
+            draw.rect(image, (144, 87, 44), (15, 11, 20, 10))
+            draw.rect(image, ORANGE, (18, 14, 13, 3))
+            draw.line(image, PULSE, (11, 42), (4, 53), 3)
+            draw.circle(image, CYAN, (4, 53), 3)
         elif kind == "amplifier":
             draw.ellipse(image, outline, (7, 14, 34, 43))
             draw.ellipse(image, (87, 42, 119), (10, 17, 28, 37))
