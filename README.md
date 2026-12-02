@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.11 — Contratos renováveis**
+**Versão 0.8.12 — Emboscada no Pátio**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -21,6 +21,8 @@ Um FPS retrô pixelado em Python e Pygame.
   No pátio, o trilho dobra entre quatro setores e a mesma regra libera cada
   parada e a saída final. Segure **Tab** para localizar as criaturas que
   ainda bloqueiam a parada, os trilhos já explorados e o vagão.
+  Na primeira curva do Pátio, uma doca lateral se abre e um Escudeiro
+  sai para interceptar o vagão. Use a passagem lateral para flanqueá-lo.
 - **Incursão** — abra o menu com **I** e escolha **Arena 07** ou **Armazém**.
   Use as docas laterais e pilhas de contêineres do Armazém para circular e
   se proteger. Cada arena tem cinco ondas iniciais. Entre as ondas, escolha

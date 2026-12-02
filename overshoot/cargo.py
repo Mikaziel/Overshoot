@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import math
 from typing import Tuple
 
-from .world import GridLevel, Pickup
+from .world import Enemy, GridLevel, Pickup
 
 
 Cell = Tuple[int, int]
@@ -26,6 +26,7 @@ class RailTrip:
 
 class RailLevel(GridLevel):
     step_seconds = .24
+    ambush = None
 
     def __init__(self):
         super().__init__()
@@ -48,6 +49,7 @@ class RailLevel(GridLevel):
         self.cart_step = 0
         self.cart_blocked = False
         self.pending_seals = set()
+        self.ambush_open = False
 
     @staticmethod
     def build_rails(route):
@@ -108,6 +110,7 @@ class RailLevel(GridLevel):
             self.cart_elapsed -= self.step_seconds
             self.cart_cell = next_cell
             self.cart_step += 1
+            self.open_ambush()
             changed = True
             if self.cart_step == len(steps):
                 trip = self.trips[self.stop]
@@ -116,6 +119,22 @@ class RailLevel(GridLevel):
                 self.pending_seals.update(set(trip.gates).difference(trip.bypass))
                 self.close_pending_seals(actors)
         return changed
+
+    def open_ambush(self):
+        if self.ambush is None or self.ambush_open:
+            return
+        trigger, gate, position = self.ambush
+        if self.cart_cell != trigger:
+            return
+        self.ambush_open = True
+        x, y = gate
+        self.grid[y][x] = "0"
+        enemy = Enemy("shield", *position, alert=True)
+        self.enemies.append(enemy)
+        guards = list(self.guards_by_stop)
+        guards[self.cart_target] += (enemy,)
+        self.guards_by_stop = tuple(guards)
+        self.total_enemies += 1
 
     def close_pending_seals(self, actors):
         closed = set()
@@ -128,7 +147,10 @@ class RailLevel(GridLevel):
         return bool(closed)
 
     def protected_cells(self):
-        return super().protected_cells() | self.track_cells | self.gate_cells
+        protected = super().protected_cells() | self.track_cells | self.gate_cells
+        if self.ambush:
+            protected.add(self.ambush[1])
+        return protected
 
 
 class CargoLevel(RailLevel):
@@ -169,6 +191,7 @@ class YardLevel(RailLevel):
     spawn = (4.5, 21.0, -math.pi / 2)
     exit = (9.5, 2.6)
     step_seconds = .32
+    ambush = ((4, 16), (2, 16), (1.5, 16.5))
     trips = (
         RailTrip(((4, 19), (4, 16), (17, 16)),
                  ((13, 14), (13, 16), (13, 19), (13, 20)), ((13, 19), (13, 20))),
@@ -189,6 +212,8 @@ class YardLevel(RailLevel):
 
     def build_layout(self):
         self.carve(2, 2, 26, 22)
+        self.carve(1, 15, 2, 18)
+        self.grid[16][2] = "X"
         for y in range(2, 22):
             self.grid[y][13] = "1"
         self.grid[12][2:26] = ["1"] * 24

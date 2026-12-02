@@ -26,6 +26,8 @@ class Art:
             self.wall_columns[tile] = shades
         self.monsters = {kind: [self.monster(kind, frame) for frame in range(4)]
                          for kind in ("runner", "spitter", "brute", "weaver", "flanker")}
+        self.shield_sprites = {front: [self.shield_sprite(frame, front) for frame in range(4)]
+                               for front in (False, True)}
         self.sentinel_sprites = {state: self.sentinel_sprite(state) for state in (
             "patrol", "aim_volley", "aim_charge", "charge", "recover", "exposed")}
         self.pickups = {kind: self.pickup(kind) for kind in ("health", "shells", "key")}
@@ -231,6 +233,19 @@ class Art:
             d.line(image, edge, (26, 33), (50, 33), 2)
             for y in (39, 44):
                 d.rect(image, light, (33, y, 10, 2))
+        return image
+
+    def shield_sprite(self, frame, front):
+        image = self.monster("flanker", frame)
+        draw = pygame.draw
+        if front:
+            draw.polygon(image, INK, ((5, 22), (40, 22), (40, 47), (23, 56), (5, 47)))
+            draw.polygon(image, (56, 94, 106), ((8, 25), (37, 25), (37, 45), (23, 52), (8, 45)))
+            draw.lines(image, CYAN, False, ((8, 44), (8, 25), (37, 25)), 2)
+            draw.rect(image, PAPER, (19, 31, 8, 3))
+        else:
+            draw.rect(image, CYAN, (4, 26, 4, 20))
+            draw.rect(image, ORANGE, (21, 32, 8, 9))
         return image
 
     def monster(self, kind, frame):

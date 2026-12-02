@@ -32,7 +32,19 @@ class Enemy:
     charge_dx: float = 0
     charge_dy: float = 0
     web_cell: Optional[Tuple[int, int]] = None
+    shield_angle: float = 0
     max_hp: float = field(init=False)
+
+    def shield_blocks(self, x, y):
+        if self.kind != "shield":
+            return False
+        dx, dy = x - self.x, y - self.y
+        return dx * math.cos(self.shield_angle) + dy * math.sin(self.shield_angle) > .55 * math.hypot(dx, dy)
+
+    def turn_shield(self, dx, dy, dt):
+        difference = (math.atan2(dy, dx) - self.shield_angle + math.pi) % math.tau - math.pi
+        limit = 1.5 * dt
+        self.shield_angle += max(-limit, min(limit, difference))
 
     def __post_init__(self):
         base = ENEMIES[self.kind]["hp"]

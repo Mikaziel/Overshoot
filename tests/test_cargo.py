@@ -158,6 +158,8 @@ class CargoTests(unittest.TestCase):
 
             for enemy in level.blocking_enemies:
                 self.assertEqual(game.interaction()[0], "locked_cart")
+                if enemy.kind == "shield":
+                    enemy.shield_angle = math.atan2(enemy.y - game.py, enemy.x - game.px)
                 game.damage_enemy(enemy, 1000, CYAN, 0)
                 game.finish_shot(False)
             self.assertEqual(game.interaction()[0], "cart")
@@ -179,7 +181,7 @@ class CargoTests(unittest.TestCase):
         self.assertEqual(game.interaction()[0], "exit")
         game.update(0)
         self.assertEqual(game.state, "win")
-        self.assertEqual(game.kills, 10)
+        self.assertEqual(game.kills, 11)
         self.assertIsNone(load_checkpoint(game.campaign_path))
         game.confirm_menu()
         self.assertEqual(game.state, "menu")
@@ -205,6 +207,31 @@ class CargoTests(unittest.TestCase):
             reachable = level.flow_field(*level.spawn[:2])
             self.assertTrue(set(trip.bypass).issubset(reachable))
             self.assertEqual(exit_cell in reachable, level.delivered)
+
+    def test_ambush_opens_once_in_motion_and_shield_can_be_flanked(self):
+        game = self.new_game()
+        game.start("stage", 3)
+        level = game.level
+        for guard in level.blocking_enemies:
+            guard.hp = 0
+        game.finish_shot(False)
+        self.assertEqual(level.tile(2, 16), "X")
+        self.assertTrue(level.dispatch())
+        for _ in range(3):
+            game.update_cargo(level.step_seconds)
+        self.assertEqual(level.cart_cell, (4, 16))
+        self.assertIsNotNone(level.cart_target)
+        self.assertEqual(level.tile(2, 16), "0")
+        shield, = (enemy for enemy in level.enemies if enemy.kind == "shield")
+        game.px, game.py = shield.x + 1, shield.y
+        self.assertEqual(game.damage_enemy(shield, 30, CYAN, 0), 0)
+        game.px, game.py = shield.x, shield.y + 1
+        self.assertEqual(game.damage_enemy(shield, 30, CYAN, 0), 30)
+        game.render()
+        game.update_cargo(10)
+        self.assertEqual(level.stop, 1)
+        self.assertIn(shield, level.blocking_enemies)
+        self.assertEqual(sum(enemy.kind == "shield" for enemy in level.enemies), 1)
 
     def test_pause_can_return_to_menu_with_mac_key_or_button(self):
         game = self.new_game()

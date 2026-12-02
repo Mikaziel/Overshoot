@@ -1126,6 +1126,14 @@ class Game:
         return None, wall.cell if wall.tile == "B" else None
 
     def damage_enemy(self, enemy, amount, color, sparks, *, display=True):
+        if enemy.shield_blocks(self.px, self.py):
+            enemy.alert = True
+            if enemy.flash <= 0:
+                self.spark(enemy.x, enemy.y, CYAN, 5)
+                self.audio.play("ricochet", .3)
+                enemy.flash = .12
+                self.notify("ESCUDO FRONTAL. Use o dash para flanquear.", 1.8)
+            return 0
         shielded = enemy.kind == "sentinel" and not enemy.exposed
         if shielded:
             amount *= .08
@@ -1649,9 +1657,13 @@ class Game:
     def update_cargo(self, dt):
         level = self.level
         previous_stop = level.stop
+        ambush_open = level.ambush_open
         if level.advance(dt, self.actors()):
             self.flow_timer = 0
-        if level.stop != previous_stop:
+        if level.ambush_open and not ambush_open:
+            self.audio.play("door")
+            self.notify("DOCA ABERTA! Use o vagão como cobertura.", 4)
+        elif level.stop != previous_stop:
             self.audio.play("key", .55)
             if level.can_extract:
                 message = "CARGA ENTREGUE. Alcance a plataforma ao norte."
@@ -1679,6 +1691,8 @@ class Game:
             if not enemy.alert:
                 continue
             spec = ENEMIES[enemy.kind]
+            if enemy.kind == "shield" and los:
+                enemy.turn_shield(dx, dy, dt)
             flank = None
             if enemy.kind == "flanker" and los:
                 facing = (-dx * math.cos(self.angle) - dy * math.sin(self.angle)) / distance
@@ -1897,7 +1911,8 @@ class Game:
                 image = self.art.sentinel_sprites[enemy.pattern]
             else:
                 frame = int(enemy.phase) % 4 if enemy.alert else 0
-                image = self.art.monsters[enemy.kind][frame]
+                image = (self.art.shield_sprites[enemy.shield_blocks(self.px, self.py)][frame]
+                         if enemy.kind == "shield" else self.art.monsters[enemy.kind][frame])
             sprites.append((enemy.x, enemy.y, image, tall, 0,
                             enemy.flash > 0 or enemy.attack > 0, enemy))
         for item in self.level.pickups:
@@ -1909,7 +1924,12 @@ class Game:
             image = self.art.plasma if plasma else self.art.projectile
             sprites.append((p.x, p.y, image, .20 if plasma else .22, .43, plasma))
         for x, y, kind in self.corpses:
-            flattened = self.art.sentinel_sprites["patrol"] if kind == "sentinel" else self.art.monsters[kind][0]
+            if kind == "sentinel":
+                flattened = self.art.sentinel_sprites["patrol"]
+            elif kind == "shield":
+                flattened = self.art.shield_sprites[False][0]
+            else:
+                flattened = self.art.monsters[kind][0]
             corpse = pygame.transform.scale(flattened, (48, 12))
             corpse.fill((120, 75, 68), special_flags=pygame.BLEND_RGB_MULT)
             sprites.append((x, y, corpse, .13, 0, False))
