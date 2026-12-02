@@ -1,7 +1,9 @@
 """Mapas do reator e da arena de sobrevivência."""
 
+from dataclasses import dataclass
 from itertools import zip_longest
 import math
+from random import Random
 
 from .config import ENEMIES
 from .sentinel import Sentinel
@@ -124,38 +126,25 @@ class ReactorLevel(GridLevel):
                 | {tuple(map(math.floor, point)) for point in (self.shutdown_console, self.reward_chest)})
 
 
-WAVES = (
-    ("runner", "runner", "spitter"),
-    ("runner", "spitter", "runner", "brute"),
-    ("weaver", "runner", "spitter", "spitter", "runner"),
-    ("flanker", "flanker", "weaver", "runner", "brute", "spitter"),
-    ("brute", "weaver", "spitter", "runner", "brute", "spitter", "runner"),
-)
-WAVE_PATTERN = ("normal", "normal", "emergency", "flank", "normal")
+WAVE_SIZES = (3, 4, 5, 6, 7)
 WAVE_ALERTS = {
-    "emergency": "LUZ DE EMERGENCIA",
+    "normal": "ILUMINAÇÃO NORMAL",
+    "emergency": "LUZ DE EMERGÊNCIA",
     "flank": "ATAQUE PELOS DOIS LADOS",
 }
 
 
-def wave_condition(wave):
-    return WAVE_PATTERN[(wave - 1) % len(WAVE_PATTERN)]
+@dataclass(frozen=True)
+class ArenaWave:
+    condition: str
+    roster: tuple[str, ...]
 
 
-def wave_roster(wave):
-    if wave <= len(WAVES):
-        return WAVES[wave - 1]
-    extra = wave - len(WAVES)
-    condition = wave_condition(wave)
-    if condition == "flank":
-        opening = ("flanker", "flanker", "weaver", "brute", "runner", "spitter")
-    elif condition == "emergency":
-        opening = ("runner", "spitter", "weaver", "spitter", "runner", "spitter")
-    else:
-        opening = ("runner", "spitter", "weaver", "brute", "runner", "spitter")
-    additions = ("spitter", "weaver", "brute") if extra % 2 else ("brute", "spitter", "brute")
-    size = min(9, 7 + (extra + 1) // 2)
-    return (opening + additions)[:size]
+def wave_size(wave):
+    if wave <= len(WAVE_SIZES):
+        return WAVE_SIZES[wave - 1]
+    extra = wave - len(WAVE_SIZES)
+    return min(9, WAVE_SIZES[-1] + (extra + 1) // 2)
 
 
 class ArenaLevel(GridLevel):
@@ -165,12 +154,40 @@ class ArenaLevel(GridLevel):
     spawn = (14.5, 20.5, -math.pi / 2)
     spawn_points = ((6.5, 7.5), (22.5, 7.5), (13.5, 6.5), (7.5, 15.5),
                     (21.5, 15.5), (17.5, 6.5), (22.5, 19.5),
-                    (6.5, 19.5), (12.5, 8.5), (19.5, 9.5))
+                    (6.5, 19.5), (12.5, 8.5), (19.5, 9.5), (14.5, 17.5), (14.5, 10.5))
 
-    def __init__(self):
+    def __init__(self, rng=None):
         super().__init__()
         self.build_layout()
-        self.total_enemies = sum(map(len, WAVES))
+        self.wave_rng = rng if rng is not None else Random()
+        self.wave_blocks = []
+
+    def draw_wave_block(self):
+        events = ["normal", "normal", "emergency", "flank"]
+        self.wave_rng.shuffle(events)
+        if self.wave_blocks and events == [wave.condition for wave in self.wave_blocks[-1][1:]]:
+            events = events[1:] + events[:1]
+        start = len(self.wave_blocks) * len(WAVE_SIZES) + 1
+        return tuple(self.draw_wave(start + index, event)
+                     for index, event in enumerate(("normal", *events)))
+
+    def draw_wave(self, wave, condition):
+        roster = ("flanker", "flanker") if condition == "flank" else ("runner", "spitter")
+        if wave == 1:
+            pool = ("runner", "spitter")
+        elif condition == "emergency":
+            pool = ("runner", "runner", "runner", "spitter", "spitter", "weaver", "weaver")
+        else:
+            pool = ("runner", "runner", "spitter", "spitter", "weaver")
+            if wave >= 4:
+                pool += ("brute",) if wave <= len(WAVE_SIZES) else ("brute", "brute", "flanker")
+        return ArenaWave(condition, roster + tuple(self.wave_rng.sample(pool, wave_size(wave) - len(roster))))
+
+    def wave_plan(self, wave):
+        block, offset = divmod(wave - 1, len(WAVE_SIZES))
+        while len(self.wave_blocks) <= block:
+            self.wave_blocks.append(self.draw_wave_block())
+        return self.wave_blocks[block][offset]
 
     def build_layout(self):
         self.carve(5, 5, 24, 22)
@@ -182,20 +199,20 @@ class ArenaLevel(GridLevel):
         # Use o ponto mais distante primeiro e nunca materialize um inimigo sobre o jogador.
         spots = [(math.hypot(x - px, y - py), x, y) for x, y in self.spawn_points]
         safe_spots = [(x, y) for distance, x, y in sorted(spots, reverse=True) if distance >= 2.0]
-        if wave_condition(wave) == "flank":
+        plan = self.wave_plan(wave)
+        if plan.condition == "flank":
             center = self.spawn[0]
             west = [point for point in safe_spots if point[0] <= center - 5]
             east = [point for point in safe_spots if point[0] >= center + 5]
             middle = [point for point in safe_spots if abs(point[0] - center) < 5]
             safe_spots = [point for pair in zip_longest(west, east) for point in pair
                           if point is not None] + middle
-        roster = wave_roster(wave)
-        extra = max(0, wave - len(WAVES))
+        extra = max(0, wave - len(WAVE_SIZES))
         strength = 1 + min(.90, extra * .075)
-        for kind, (x, y) in zip(roster, safe_spots):
-            self.enemies.append(Enemy(kind, x, y, hp=ENEMIES[kind]["hp"] * strength, alert=True))
-        if extra:
-            self.total_enemies += len(self.enemies)
+        spawned = [Enemy(kind, x, y, hp=ENEMIES[kind]["hp"] * strength, alert=True)
+                   for kind, (x, y) in zip(plan.roster, safe_spots)]
+        self.enemies.extend(spawned)
+        self.total_enemies += len(spawned)
 
 
 class WarehouseArena(ArenaLevel):

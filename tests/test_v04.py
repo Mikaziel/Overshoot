@@ -16,7 +16,7 @@ from overshoot.config import ESCAPE_SECONDS, OVERLOAD_MAX, PULSE
 from overshoot.contracts import CONTRACTS
 from overshoot.game import ARENA_SUPPLIES, Game
 from overshoot.records import load_contracts, load_record
-from overshoot.stages import WAVES
+from overshoot.stages import WAVE_SIZES
 from overshoot.world import Enemy, Pickup
 
 
@@ -168,7 +168,7 @@ class V04Tests(unittest.TestCase):
     def test_extra_wave_continues_with_reward_and_saves_higher_record(self):
         game = self.game
         game.start("arena")
-        for _ in range(1, len(WAVES)):
+        for _ in range(1, len(WAVE_SIZES)):
             self.clear_wave()
             self.take_supply()
         self.clear_wave()
@@ -178,8 +178,8 @@ class V04Tests(unittest.TestCase):
         game.choose(1)
         self.assertEqual(game.choice, "reward")
         self.take_supply()
-        self.assertEqual(game.wave, len(WAVES) + 1)
-        self.assertGreater(len(game.level.enemies), len(WAVES[-1]))
+        self.assertEqual(game.wave, len(WAVE_SIZES) + 1)
+        self.assertGreater(len(game.level.enemies), WAVE_SIZES[-1])
         self.assertEqual(game.level.total_enemies, initial_total + len(game.level.enemies))
         for wave in range(6, 15):
             self.assertEqual(game.wave, wave)

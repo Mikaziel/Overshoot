@@ -27,7 +27,7 @@ from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
 from .records import load_contract_progress, load_record, record_path, save_contracts, save_record
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
-from .stages import ArenaLevel, ReactorLevel, WAVE_ALERTS, WAVES, WarehouseArena, wave_condition
+from .stages import ArenaLevel, ReactorLevel, WAVE_ALERTS, WAVE_SIZES, WarehouseArena
 from .training import (ENCOUNTERS, KITS, TrainingRecord, TrainingSetup, format_time,
                        load_training_records, save_training_records)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ReturnLevel, ray_circle
@@ -175,7 +175,7 @@ class Game:
         self.stage = stage
         if mode == "arena":
             self.selected_arena = arena
-            self.level = ARENA_LEVELS[arena]()
+            self.level = ARENA_LEVELS[arena](random.Random(self.rng.getrandbits(64)))
         else:
             self.level = CAMPAIGN_LEVELS[stage]()
         self.px, self.py, self.angle = self.level.spawn
@@ -614,12 +614,12 @@ class Game:
         self.flow_timer = 0
         self.resume_play()
         self.audio.play("door", .45)
-        alert = WAVE_ALERTS.get(wave_condition(self.wave), "Sobreviva.")
+        alert = WAVE_ALERTS[self.level.wave_plan(self.wave).condition]
         self.notify(f"{self.wave_label()} | {alert}", 3)
 
     def wave_label(self):
-        if self.wave <= len(WAVES):
-            return f"ONDA {self.wave}/{len(WAVES)}"
+        if self.wave <= len(WAVE_SIZES):
+            return f"ONDA {self.wave}/{len(WAVE_SIZES)}"
         return f"ONDA EXTRA {self.wave}"
 
     def check_wave_end(self):
@@ -2077,7 +2077,7 @@ class Game:
     @property
     def emergency_lighting(self):
         if self.mode == "arena":
-            return wave_condition(self.wave) == "emergency"
+            return self.wave > 0 and self.level.wave_plan(self.wave).condition == "emergency"
         return self.stage == 1 and (self.level.power != "lights" or self.escape_time is not None)
 
     def render_world(self):
@@ -2776,9 +2776,8 @@ class Game:
             next_extraction = (self.waves_cleared // EXTRACTION_INTERVAL + 1) * EXTRACTION_INTERVAL
             text(self.screen, f"PROXIMA EXTRACAO NA ONDA {next_extraction}",
                  (WIDTH // 2, 231), 9, MUTED, "center")
-            alert = WAVE_ALERTS.get(wave_condition(self.waves_cleared + 1))
-            if alert:
-                text(self.screen, f"PROXIMA ONDA | {alert}", (WIDTH // 2, 247), 9, ORANGE, "center")
+            alert = WAVE_ALERTS[self.level.wave_plan(self.waves_cleared + 1).condition]
+            text(self.screen, f"PROXIMA ONDA | {alert}", (WIDTH // 2, 247), 9, ORANGE, "center")
         elif self.mode != "arena" or self.choice == "mod":
             text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 231), 9, MUTED, "center")
 

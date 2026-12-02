@@ -2,6 +2,7 @@
 
 import math
 import os
+from random import Random
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -19,7 +20,7 @@ from overshoot.config import (DASH_RECHARGE, EXTRACTION_INTERVAL, FAST_DASH_RECH
 from overshoot.game import (ARENA_SUPPLIES, Game, INVENTORY_NEXT_WAVE, INVENTORY_ROWS,
                             INVENTORY_SLOTS, MENU_ARENA)
 from overshoot.records import load_record, save_record
-from overshoot.stages import ArenaLevel, WarehouseArena, wave_roster
+from overshoot.stages import ArenaLevel, WarehouseArena, wave_size
 
 
 class WarehouseTests(unittest.TestCase):
@@ -89,28 +90,48 @@ class WarehouseTests(unittest.TestCase):
             for wave in (1, 5, 6, 12):
                 level.enemies.clear()
                 level.spawn_wave(wave, *point)
-                self.assertEqual(len(level.enemies), len(wave_roster(wave)))
+                self.assertEqual(len(level.enemies), wave_size(wave))
                 for enemy in level.enemies:
                     self.assertGreaterEqual(math.dist(point, (enemy.x, enemy.y)), 2)
+
+    def test_each_block_is_random_and_the_plan_is_stable(self):
+        arena = ArenaLevel(Random(19))
+        other = ArenaLevel(Random(21))
+        plans = [arena.wave_plan(wave) for wave in range(1, 16)]
+        self.assertNotEqual(plans, [other.wave_plan(wave) for wave in range(1, 16)])
+        self.assertEqual(plans, [arena.wave_plan(wave) for wave in range(1, 16)])
+        previous = None
+        for start in range(0, len(plans), 5):
+            conditions = [plan.condition for plan in plans[start:start + 5]]
+            self.assertEqual(conditions[0], "normal")
+            self.assertCountEqual(conditions, ["normal", "normal", "normal", "emergency", "flank"])
+            self.assertNotEqual(conditions, previous)
+            previous = conditions
 
     def test_special_waves_apply_in_both_arenas_and_lighting_resets(self):
         game = self.game
         for index in (0, 1):
             with self.subTest(arena=index):
                 game.start("arena", arena=index)
-                for wave in range(1, 5):
-                    game.level.enemies.clear()
-                    game.update(0)
-                    self.assertEqual(game.choice, "reward")
-                    game.render()
-                    game.choose(next(i for i, reward in enumerate(game.reward_offers)
-                                     if reward in ARENA_SUPPLIES))
-                    self.assertEqual(game.emergency_lighting, wave == 2)
-                    if wave == 3:
+                for wave in range(1, 11):
+                    plan = game.level.wave_plan(wave)
+                    self.assertEqual(tuple(enemy.kind for enemy in game.level.enemies), plan.roster)
+                    self.assertEqual(game.emergency_lighting, plan.condition == "emergency")
+                    if plan.condition == "flank":
                         west, east = game.level.enemies[:2]
                         self.assertEqual((west.kind, east.kind), ("flanker", "flanker"))
                         self.assertLess(west.x, game.level.spawn[0])
                         self.assertGreater(east.x, game.level.spawn[0])
+                    game.level.enemies.clear()
+                    game.update(0)
+                    if wave % EXTRACTION_INTERVAL == 0:
+                        self.assertEqual(game.choice, "endless")
+                        game.render()
+                        game.choose(1)
+                    self.assertEqual(game.choice, "reward")
+                    game.render()
+                    game.choose(next(i for i, reward in enumerate(game.reward_offers)
+                                     if reward in ARENA_SUPPLIES))
 
     def test_dash_and_capacitor_apply_for_one_run(self):
         game = self.game

@@ -16,7 +16,7 @@ import pygame
 from overshoot.config import OVERLOAD_MAX
 from overshoot.game import Game
 from overshoot.records import load_record
-from overshoot.stages import ReactorLevel, WAVES
+from overshoot.stages import ReactorLevel, WAVE_SIZES
 from overshoot.world import Enemy
 
 
@@ -131,9 +131,9 @@ class V02Tests(unittest.TestCase):
     def test_arena_waves_reward_and_record(self):
         g = self.game
         g.start("arena")
-        self.assertEqual((g.wave, len(g.level.enemies)), (1, len(WAVES[0])))
+        self.assertEqual((g.wave, len(g.level.enemies)), (1, WAVE_SIZES[0]))
         g.health = 44
-        for wave in range(1, len(WAVES) + 1):
+        for wave in range(1, len(WAVE_SIZES) + 1):
             self.assertEqual(g.wave, wave)
             for enemy in list(g.level.enemies):
                 g.damage_enemy(enemy, enemy.hp, (255, 0, 0), 0)
@@ -143,7 +143,7 @@ class V02Tests(unittest.TestCase):
                     g.rng, "sample", side_effect=lambda pool, count: sorted(
                         pool, key=lambda key: key != wanted)[:count]):
                 g.update(1 / 60)
-            if wave < len(WAVES):
+            if wave < len(WAVE_SIZES):
                 self.assertEqual((g.state, g.choice), ("choice", "reward"))
                 g.render()
                 before = g.shells
@@ -162,8 +162,8 @@ class V02Tests(unittest.TestCase):
         self.assertEqual((g.state, g.choice), ("choice", "endless"))
         g.choose(0)
         self.assertEqual(g.state, "win")
-        self.assertEqual(g.kills, sum(map(len, WAVES)))
-        self.assertEqual(load_record(self.scores), (len(WAVES), g.score))
+        self.assertEqual(g.kills, sum(WAVE_SIZES))
+        self.assertEqual(load_record(self.scores), (len(WAVE_SIZES), g.score))
         g.start("arena")
         g.finish("dead")
         self.assertEqual(load_record(self.scores), g.best_run)

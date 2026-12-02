@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.3 — Volta ao Setor 07**
+**Versão 0.9.4 — Ondas sorteadas**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -43,9 +43,11 @@ Um FPS retrô pixelado em Python e Pygame.
   e assim por diante), escolha entre extrair ou seguir para a recompensa.
   Nas demais ondas, a recompensa aparece direto. Cada arena tem seu
   próprio recorde, que compara primeiro as ondas completas e depois os pontos.
-  A onda 3 de cada bloco de cinco acende a luz de emergência e muda a
-  composição dos inimigos. A onda 4 traz Flanqueadores e entradas pelos
-  dois lados. O aviso aparece na tela de recompensa antes da próxima onda.
+  No começo de cada bloco de cinco, o jogo sorteia a composição das
+  ondas e a ordem de dois eventos. A luz de emergência reduz a visibilidade
+  e a onda de flanco traz Flanqueadores pelos dois lados. A primeira onda
+  do bloco começa com iluminação normal. O aviso da próxima onda aparece
+  entre as rodadas e corresponde ao evento que será jogado.
   **Dash rápido** reduz a recarga de 1,6 para 1,15 s, e o **Capacitor** aumenta
   de 17 para 25 a carga por acerto. Uma vez escolhido, cada bônus sai do sorteio.
   A **Reserva mista** oferece 18 de vida e 4 cartuchos. **Mod de arma**
