@@ -151,7 +151,9 @@ class WarehouseTests(unittest.TestCase):
         game.overload_per_hit = UPGRADED_OVERLOAD_PER_HIT
         game.mod = "impact"
         game.overload_charge = OVERLOAD_MAX
-        game.open_wave_rewards()
+        with patch.object(game.rng, "choice", return_value="health"), patch.object(
+                game.rng, "sample", return_value=["shells", "supplies"]):
+            game.open_wave_rewards()
         self.assertEqual(set(game.reward_offers), set(ARENA_SUPPLIES))
         game.health, game.shells = 90, 58
         game.choose(game.reward_offers.index("supplies"))
@@ -163,12 +165,36 @@ class WarehouseTests(unittest.TestCase):
         game.level.enemies.clear()
         with patch.object(game.rng, "sample", return_value=["armament", "dash"]) as draw:
             game.update(0)
-            offers = game.reward_offers
-            game.choose(offers.index("armament"))
-            self.assertEqual(game.choice, "mod")
-            self.press(pygame.K_ESCAPE)
-            self.assertEqual((game.choice, game.wave, game.reward_offers), ("reward", 1, offers))
             draw.assert_called_once()
+        offers = game.reward_offers
+        choice = offers.index("armament")
+        game.choose(choice)
+        self.assertEqual(game.choice, "mod")
+        mods = game.mod_options()
+        self.assertEqual(len(set(mods)), 2)
+        self.assertTrue(set(mods) <= {"ricochet", "impact", "quick_cycle"})
+        self.press(pygame.K_ESCAPE)
+        self.assertEqual((game.choice, game.wave, game.reward_offers), ("reward", 1, offers))
+        with patch.object(game.rng, "sample") as draw:
+            game.choose(choice)
+            self.assertEqual(game.mod_options(), mods)
+            draw.assert_not_called()
+
+    def test_arena_mod_draw_can_replace_existing_mod_with_sentinel_weapon_mod(self):
+        game = self.game
+        game.start("arena", arena=1)
+        game.mod = "impact"
+        game.arena_sentinel_weapons.extend(SENTINEL_REWARDS)
+        self.assertIn("armament", game.available_arena_upgrades())
+        with patch.object(game.rng, "sample", return_value=["fourth_pulse", "shockwave"]) as draw:
+            game.apply_arena_reward("armament")
+        eligible, count = draw.call_args.args
+        self.assertEqual(set(eligible), {"ricochet", "quick_cycle", "fourth_pulse", "shockwave"})
+        self.assertEqual(count, 2)
+        game.render()
+        self.press(pygame.K_2)
+        self.assertEqual((game.mod, game.wave, game.state), ("shockwave", 2, "play"))
+        self.assertEqual(game.arena_mod_offers, ())
 
     def reach_extraction(self, wave):
         game = self.game

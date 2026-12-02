@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.5 — Caixa da Sentinela na onda 15**
+**Versão 0.8.6 — Mods da Incursão**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -34,8 +34,10 @@ Um FPS retrô pixelado em Python e Pygame.
   dois lados. O aviso aparece na tela de recompensa antes da próxima onda.
   **Dash rápido** reduz a recarga de 1,6 para 1,15 s, e o **Capacitor** aumenta
   de 17 para 25 a carga por acerto. Uma vez escolhido, cada bônus sai do sorteio.
-  A **Reserva mista** oferece 18 de vida e 4 cartuchos. Você pode voltar da
-  escolha de mod com **Esc** para rever as mesmas recompensas.
+  A **Reserva mista** oferece 18 de vida e 4 cartuchos. **Mod de arma**
+  sorteia duas opções para armas que você já possui. Você pode trocar o
+  mod ativo em outra onda. **Esc** volta às mesmas recompensas e reabrir
+  a escolha na mesma onda mantém os dois mods sorteados.
   Se continuar após a **onda 5**, uma das três opções é a **Caixa da
   Sentinela**. Se escolher outra recompensa, a caixa reaparece na próxima
   extração. A primeira caixa aberta sorteia a **Carabina Sentinela** ou a
@@ -44,6 +46,9 @@ Um FPS retrô pixelado em Python e Pygame.
   Ela entrega a arma que falta. As armas ficam no inventário até o fim da
   incursão. Equipe a arma com **1** ou **2** e pressione **Enter** para iniciar
   a próxima onda.
+  Na Incursão, **Ciclo rápido** reduz o intervalo dos tiros da escopeta
+  para 0,65 s, **Quarto pulso** adiciona um disparo à rajada da Carabina
+  e **Abalo** faz a Manopla atingir criaturas próximas do impacto.
 - **Contratos** — abra o painel com **C** no menu para ver três desafios da
   campanha. Eles valem pontos e o jogo guarda os que você já completou.
 

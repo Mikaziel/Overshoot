@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 import json
 from typing import Optional, Tuple
 
-from .config import ENEMIES, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
+from .config import CAMPAIGN_MODS, ENEMIES, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
 from .contracts import CONTRACTS
 from .records import write_json
 from .world import GridLevel
@@ -99,7 +99,7 @@ class Checkpoint:
             weapon=integer(data["weapon"], 0, 1),
             charge=integer(data["charge"], 0, OVERLOAD_MAX),
             variant=choice(data["variant"], OVERLOAD_VARIANTS),
-            mod=choice(data["mod"], (None, "impact", "ricochet")),
+            mod=choice(data["mod"], (None, *CAMPAIGN_MODS)),
             score=integer(data["score"], 0, 1_000_000_000),
             elapsed=number(data["elapsed"], 0, 10_000_000),
             kills=integer(data["kills"], 0, 32),

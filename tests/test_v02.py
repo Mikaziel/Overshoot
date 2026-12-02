@@ -152,8 +152,9 @@ class V02Tests(unittest.TestCase):
                     self.assertEqual(g.health, 79)
                 elif wave == 2:
                     self.assertEqual(g.choice, "mod")
+                    offered_mod = g.mod_options()[0]
                     g.choose(0)
-                    self.assertEqual(g.mod, "ricochet")
+                    self.assertEqual(g.mod, offered_mod)
                 elif wave == 3:
                     self.assertEqual(g.overload_charge, OVERLOAD_MAX)
                 else:

@@ -161,6 +161,42 @@ class SentinelRewardTests(unittest.TestCase):
         self.assertLessEqual(game.px, 6.8)
         self.assertEqual((enemy.hp, game.shots_hit, game.lunge_time), (48, 0, 0))
 
+    def test_rifle_mod_adds_a_fourth_pulse_without_charging_overload_twice(self):
+        game = self.start_with_weapon(PULSE_RIFLE)
+        game.mod = "fourth_pulse"
+        enemy = Enemy("brute", 7.5, 20.5, hp=150)
+        game.level.enemies = [enemy]
+        game.shoot()
+        game.update_burst(.3)
+        self.assertEqual((game.shots_fired, game.shots_hit, game.burst_remaining), (4, 4, 0))
+        self.assertEqual(enemy.hp, 150 - 4 * WEAPONS[PULSE_RIFLE]["damage"])
+        self.assertEqual(game.overload_charge, OVERLOAD_PER_HIT)
+
+    def test_gauntlet_mod_spreads_damage_within_range_and_respects_walls(self):
+        game = self.start_with_weapon(RAM_GAUNTLET)
+        game.mod = "shockwave"
+        game.py = 20.215
+        near = Enemy("runner", 7.25, game.py)
+        exposed = Enemy("brute", 8.35, 20.5)
+        blocked = Enemy("runner", 7.25, 18.825, hp=190)
+        distant = Enemy("brute", 9.5, 20.5)
+        game.level.grid[19][7] = "1"
+        game.level.enemies = [near, exposed, blocked, distant]
+        game.shoot()
+        game.update(.25)
+        self.assertEqual((game.kills, game.shots_fired, game.shots_hit), (1, 1, 1))
+        self.assertEqual((exposed.hp, blocked.hp, distant.hp), (160, 190, 190))
+
+    def test_shotgun_mod_shortens_the_interval_only_for_the_shotgun(self):
+        game = self.start_with_weapon(PULSE_RIFLE)
+        game.mod = "quick_cycle"
+        game.shoot()
+        self.assertEqual(game.cooldown, WEAPONS[PULSE_RIFLE]["interval"])
+        game.switch_weapon(1)
+        game.cooldown = 0
+        game.shoot()
+        self.assertEqual((game.cooldown, game.shells, game.burst_remaining), (.65, 11, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

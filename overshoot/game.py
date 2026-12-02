@@ -13,9 +13,9 @@ from .audio import Audio
 from .cargo import CargoLevel, RailLevel, YardLevel
 from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
                           load_checkpoint, write_checkpoint)
-from .config import (CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
+from .config import (CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
                      FAST_DASH_RECHARGE, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
-                     MOD_NAMES, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
+                     MODS, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS, UPGRADED_OVERLOAD_PER_HIT,
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
                      RAM_GAUNTLET, RED, SENTINEL_CRATE_WAVES, SENTINEL_REWARDS, SHOTGUN,
@@ -32,8 +32,6 @@ ARENA_LEVELS = (ArenaLevel, WarehouseArena)
 
 CHOICES = {
     "arena_map": tuple((level.name, level.description) for level in ARENA_LEVELS),
-    "mod": (("RICOCHETE", "A pistola reflete um tiro em metal."),
-            ("IMPACTO", "A escopeta empurra criaturas próximas.")),
     "power": (("ILUMINACAO", "Enxergue mais longe e siga pela rota externa."),
               ("ELEVADOR", "Abra o atalho central com luz de emergência.")),
     "loadout": (("FENDA", "Atravessa criaturas alinhadas até atingir uma parede."),
@@ -48,7 +46,7 @@ ARENA_REWARDS = {
     "health": ("PRIMEIROS SOCORROS", "Recupere até 35 pontos de vida."),
     "shells": ("CARTUCHOS", "Receba até 10 cartuchos para a escopeta."),
     "supplies": ("RESERVA MISTA", "Recupere 18 de vida e receba 4 cartuchos."),
-    "armament": ("MOD DE ARMA", "Instale um mod para esta incursão."),
+    "armament": ("MOD DE ARMA", "Escolha um de dois mods sorteados."),
     "charge": ("RECARGA", "Encha a barra de Sobrecarga."),
     "dash": ("DASH RAPIDO", "Recarga reduzida de 1,6 para 1,15 s."),
     "capacitor": ("CAPACITOR", "Cada acerto carrega 25 da Sobrecarga."),
@@ -184,6 +182,7 @@ class Game:
         self.wave = 0
         self.waves_cleared = 0
         self.reward_offers = ()
+        self.arena_mod_offers = ()
         self.choice = None
         self.recoil = 0.0
         self.muzzle = 0.0
@@ -526,6 +525,8 @@ class Game:
     def start_wave(self):
         self.wave += 1
         self.reward_offers = ()
+        self.arena_mod_offers = ()
+        self.burst_remaining = 0
         self.level.spawn_wave(self.wave, self.px, self.py)
         self.level.pickups[:] = [item for item in self.level.pickups if not item.taken][-10:]
         self.corpses.clear()
@@ -568,10 +569,8 @@ class Game:
         self.capture_mouse(True)
 
     def available_arena_upgrades(self):
-        upgrades = []
-        if self.mod is None:
-            upgrades.append("armament")
-        elif self.overload_charge < OVERLOAD_MAX or self.overheat > 0:
+        upgrades = ["armament"]
+        if self.mod is not None and (self.overload_charge < OVERLOAD_MAX or self.overheat > 0):
             upgrades.append("charge")
         if self.dash_recharge == DASH_RECHARGE:
             upgrades.append("dash")
@@ -601,7 +600,12 @@ class Game:
     def choice_options(self):
         if self.choice == "reward":
             return tuple(ARENA_REWARDS[key] for key in self.reward_offers)
+        if self.choice == "mod":
+            return tuple((MODS[key].name, MODS[key].detail) for key in self.mod_options())
         return CHOICES[self.choice]
+
+    def mod_options(self):
+        return self.arena_mod_offers if self.mode == "arena" else CAMPAIGN_MODS
 
     def apply_arena_reward(self, reward):
         if reward == "sentinel_crate":
@@ -611,6 +615,10 @@ class Game:
             self.open_inventory(weapon, after_wave=True)
             return
         if reward == "armament":
+            if not self.arena_mod_offers:
+                eligible = [key for key, mod in MODS.items()
+                            if key != self.mod and mod.weapon in self.owned_weapons]
+                self.arena_mod_offers = tuple(self.rng.sample(eligible, 2))
             self.open_choice("mod")
             return
         if reward == "health":
@@ -661,13 +669,13 @@ class Game:
                 self.notify("ELEVADOR OCUPADO. Tente novamente quando estiver livre.")
             self.resume_play()
         elif self.choice == "mod":
-            self.mod = ("ricochet", "impact")[index]
-            self.notify(f"MOD INSTALADO. {MOD_NAMES[self.mod]}.", 3.5)
-            self.audio.play("key")
+            self.mod = self.mod_options()[index]
             if self.mode == "arena":
                 self.start_wave()
             else:
                 self.resume_play()
+            self.notify(f"MOD INSTALADO. {MODS[self.mod].name}.", 3.5)
+            self.audio.play("key")
         elif self.choice == "reward":
             self.apply_arena_reward(self.reward_offers[index])
 
@@ -1096,9 +1104,9 @@ class Game:
             self.notify("SEM CARTUCHOS. Troque de arma [1/2].", 2)
             return
         spec = WEAPONS[weapon]
-        self.cooldown = spec["interval"]
+        self.cooldown = .65 if weapon == SHOTGUN and self.mod == "quick_cycle" else spec["interval"]
         if weapon == PULSE_RIFLE:
-            self.burst_remaining = spec["burst"]
+            self.burst_remaining = spec["burst"] + (self.mod == "fourth_pulse")
             self.burst_timer, self.burst_charged = 0.0, False
             self.update_burst(0)
         elif weapon == RAM_GAUNTLET:
@@ -1184,10 +1192,20 @@ class Game:
                     self.recoil = 2.4
                     self.audio.play("sentinel_crash", .45)
                     self.damage_enemy(enemy, spec["damage"], PULSE, 12)
+                    if self.mod == "shockwave":
+                        self.gauntlet_shockwave(enemy)
                     self.finish_shot(True, charge=True)
                     return x, y
             x, y = nx, ny
         return x, y
+
+    def gauntlet_shockwave(self, impact):
+        for enemy in self.level.enemies:
+            if enemy is impact or enemy.hp <= 0:
+                continue
+            if (math.hypot(enemy.x - impact.x, enemy.y - impact.y) <= 1.4
+                    and self.level.line_of_sight(impact.x, impact.y, enemy.x, enemy.y)):
+                self.damage_enemy(enemy, 30, VIOLET, 6)
 
     def shotgun_impact(self, enemy):
         if enemy.kind == "sentinel":
@@ -1914,7 +1932,7 @@ class Game:
         if self.mode == "stage":
             subtitle += " / AVULSA"
         if self.mod:
-            subtitle += " / " + MOD_NAMES[self.mod]
+            subtitle += " / " + MODS[self.mod].name
         d.rect(self.screen, INK, (10, 10, 235, 24))
         d.rect(self.screen, ORANGE, (10, 10, 2, 24))
         text(self.screen, subtitle, (18, 13), 8, MUTED)
@@ -2242,6 +2260,9 @@ class Game:
             text(self.screen, f"SELECIONADA  {self.loadout.upper()}", (WIDTH // 2, 75), 9, MUTED, "center")
         elif self.choice == "new_campaign":
             text(self.screen, "VOCE JA TEM UM CHECKPOINT SALVO", (WIDTH // 2, 75), 9, ORANGE, "center")
+        elif self.choice == "mod" and self.mod:
+            text(self.screen, f"MOD ATUAL: {MODS[self.mod].name} | TROCAR MOD",
+                 (WIDTH // 2, 75), 9, MUTED, "center")
         accent = VIOLET if self.choice == "mod" else CYAN
         cursor = self.virtual_mouse()
         for index, (label, detail) in enumerate(self.choice_options()):

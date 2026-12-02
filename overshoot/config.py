@@ -1,6 +1,7 @@
 """Ajustes do piloto. As medidas do mundo são em blocos do mapa."""
 
 import math
+from typing import NamedTuple
 
 WIDTH, HEIGHT = 480, 270
 FOV = math.radians(70)
@@ -29,12 +30,27 @@ FAST_DASH_RECHARGE = 1.15
 ESCAPE_SECONDS = 30.0
 EXTRACTION_INTERVAL = 5
 SENTINEL_CRATE_WAVES = (5, 15)
-MOD_NAMES = {"ricochet": "RICOCHETE", "impact": "IMPACTO"}
 
 
 PISTOL, SHOTGUN, PULSE_RIFLE, RAM_GAUNTLET = range(4)
 STARTER_WEAPONS = (PISTOL, SHOTGUN)
 SENTINEL_REWARDS = (PULSE_RIFLE, RAM_GAUNTLET)
+
+
+class WeaponMod(NamedTuple):
+    weapon: int
+    name: str
+    detail: str
+
+
+MODS = {
+    "ricochet": WeaponMod(PISTOL, "RICOCHETE", "A pistola reflete um tiro em metal."),
+    "impact": WeaponMod(SHOTGUN, "IMPACTO", "A escopeta empurra criaturas próximas."),
+    "quick_cycle": WeaponMod(SHOTGUN, "CICLO RAPIDO", "Escopeta com intervalo entre tiros de 0,65 s."),
+    "fourth_pulse": WeaponMod(PULSE_RIFLE, "QUARTO PULSO", "Carabina com quatro pulsos por rajada."),
+    "shockwave": WeaponMod(RAM_GAUNTLET, "ABALO", "A Manopla atinge criaturas próximas do impacto."),
+}
+CAMPAIGN_MODS = ("ricochet", "impact")
 
 WEAPONS = (
     {"name": "PISTOLA", "interval": 0.28, "damage": 24, "pellets": 1,
