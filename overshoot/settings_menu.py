@@ -3,6 +3,7 @@
 import pygame
 
 from .config import CYAN, INK, MUTED, ORANGE, PAPER
+from .settings import DAMAGE_STYLES
 
 
 SETTINGS_TABS = tuple(pygame.Rect(38 + index * 136, 52, 132, 24) for index in range(3))
@@ -11,7 +12,15 @@ SOUND_MINUS = pygame.Rect(52, 132, 28, 25)
 SOUND_PLUS = pygame.Rect(400, 132, 28, 25)
 SOUND_LEVEL = pygame.Rect(88, 132, 304, 25)
 SOUND_MUTE = pygame.Rect(52, 179, 180, 25)
-MINIMAP_TOGGLE = pygame.Rect(52, 141, 252, 28)
+INTERFACE_OPTIONS = (
+    ("minimap", "Minimapa"),
+    ("damage_numbers", "Números de dano"),
+    ("damage_style", "Modo de exibição"),
+    ("enemy_health", "Barras de vida dos inimigos"),
+    ("show_fps", "Contador de FPS"),
+)
+INTERFACE_ROWS = tuple(pygame.Rect(48, 92 + index * 23, 384, 21)
+                       for index in range(len(INTERFACE_OPTIONS)))
 CONTROL_COLUMNS = (
     (("Mover", "W A S D"), ("Mirar", "Mouse / ← →"), ("Atirar", "Clique esquerdo"),
      ("Correr", "Shift"), ("Dash", "Espaço"), ("Sobrecarga", "Q"), ("Interagir", "E"),
@@ -25,6 +34,7 @@ CONTROL_COLUMNS = (
 class SettingsMenu:
     def __init__(self):
         self.section = 0
+        self.interface_row = 0
 
     def key(self, game, key):
         if pygame.K_1 <= key <= pygame.K_3:
@@ -34,8 +44,12 @@ class SettingsMenu:
                 self.set_volume(game, game.settings.volume - 10)
             elif key == pygame.K_RIGHT:
                 self.set_volume(game, game.settings.volume + 10)
-        elif self.section == 2 and key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            game.update_settings(minimap=not game.settings.minimap)
+        elif self.section == 2:
+            if key in (pygame.K_UP, pygame.K_DOWN):
+                direction = 1 if key == pygame.K_DOWN else -1
+                self.interface_row = (self.interface_row + direction) % len(INTERFACE_OPTIONS)
+            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.change_interface_option(game)
 
     def click(self, game, cursor):
         for index, rect in enumerate(SETTINGS_TABS):
@@ -54,8 +68,21 @@ class SettingsMenu:
                 self.set_volume(game, (segment + 1) * 10)
             elif SOUND_MUTE.collidepoint(cursor):
                 game.toggle_sound()
-        elif self.section == 2 and MINIMAP_TOGGLE.collidepoint(cursor):
-            game.update_settings(minimap=not game.settings.minimap)
+        elif self.section == 2:
+            for index, rect in enumerate(INTERFACE_ROWS):
+                if rect.collidepoint(cursor):
+                    self.interface_row = index
+                    self.change_interface_option(game)
+                    return
+
+    def change_interface_option(self, game):
+        key = INTERFACE_OPTIONS[self.interface_row][0]
+        value = getattr(game.settings, key)
+        if key == "damage_style":
+            value = "total" if value == "hit" else "hit"
+        else:
+            value = not value
+        game.update_settings(**{key: value})
 
     @staticmethod
     def set_volume(game, volume):
@@ -68,7 +95,7 @@ class SettingsMenu:
         screen, text = game.screen, game.art.text
         screen.fill(INK)
         text(screen, "CONFIGURAÇÕES", (38, 15), 23, PAPER)
-        for index, (label, rect) in enumerate(zip(("CONTROLES", "SONS", "MINIMAPA"), SETTINGS_TABS)):
+        for index, (label, rect) in enumerate(zip(("CONTROLES", "SONS", "INTERFACE"), SETTINGS_TABS)):
             accent = CYAN if index == self.section else (113, 137, 140)
             game.menu_button(f"[{index + 1}] {label}", rect, accent)
 
@@ -94,11 +121,20 @@ class SettingsMenu:
             game.menu_button(label, SOUND_MUTE, CYAN)
             text(screen, "← → AJUSTAR VOLUME", (428, 185), 9, MUTED, "right")
         else:
-            text(screen, "Mostra os arredores no canto da tela.", (52, 105), 10, PAPER)
-            label = "DESATIVAR MINIMAPA" if game.settings.minimap else "ATIVAR MINIMAPA"
-            game.menu_button(f"[ENTER] {label}", MINIMAP_TOGGLE, CYAN)
-            text(screen, "Segure Tab para consultar o mapa tático.", (52, 190), 9, MUTED)
+            self.draw_interface(game)
 
         game.menu_button("[ESC] VOLTAR", SETTINGS_BACK, (140, 185, 181))
         if game.settings_write_failed:
             text(screen, "ERRO AO SALVAR CONFIGURAÇÕES", (442, 241), 9, ORANGE, "right")
+
+    def draw_interface(self, game):
+        screen, text = game.screen, game.art.text
+        for index, ((key, name), rect) in enumerate(zip(INTERFACE_OPTIONS, INTERFACE_ROWS)):
+            if index == self.interface_row:
+                pygame.draw.rect(screen, (46, 66, 72), rect)
+            text(screen, name, (rect.x + 6, rect.y + 4), 10, PAPER)
+            value = getattr(game.settings, key)
+            label = DAMAGE_STYLES[value] if key == "damage_style" else ("LIGADO" if value else "DESLIGADO")
+            button = pygame.Rect(rect.right - 127, rect.y + 1, 123, rect.h - 2)
+            game.menu_button(label, button, CYAN if value else (113, 137, 140))
+        text(screen, "↑ ↓ SELECIONAR   ENTER ALTERAR", (54, 209), 8, MUTED)

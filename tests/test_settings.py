@@ -15,7 +15,7 @@ import pygame
 
 from overshoot.game import MENU_SETTINGS, MINIMAP_RECT, PAUSE_SETTINGS, Game
 from overshoot.settings import Settings, load_settings
-from overshoot.settings_menu import MINIMAP_TOGGLE, SETTINGS_BACK, SETTINGS_TABS, SOUND_MUTE
+from overshoot.settings_menu import INTERFACE_ROWS, SETTINGS_BACK, SETTINGS_TABS, SOUND_MUTE
 
 
 class SettingsTests(unittest.TestCase):
@@ -80,7 +80,7 @@ class SettingsTests(unittest.TestCase):
         game.render()
 
         self.press(pygame.K_3)
-        self.click(MINIMAP_TOGGLE)
+        self.click(INTERFACE_ROWS[0])
         game.render()
         self.assertEqual(load_settings(game.settings_path), Settings(80, True, False))
         game.close()
@@ -99,6 +99,23 @@ class SettingsTests(unittest.TestCase):
         path.write_text(json.dumps({"volume": 120, "muted": True, "minimap": "desligado"}),
                         encoding="utf-8")
         self.assertEqual(load_settings(path), Settings(100, True, True))
+
+    def test_interface_toggles_and_damage_style_persist(self):
+        game = self.game
+        self.press(pygame.K_o)
+        self.press(pygame.K_3)
+        self.press(pygame.K_DOWN)
+        self.press(pygame.K_RETURN)
+        self.press(pygame.K_DOWN)
+        self.press(pygame.K_RETURN)
+        self.click(INTERFACE_ROWS[3])
+        self.click(INTERFACE_ROWS[4])
+        game.render()
+        expected = Settings(damage_numbers=False, damage_style="total", enemy_health=False, show_fps=True)
+        self.assertEqual(game.settings, expected)
+        game.close()
+        self.game = Game(headless=True, seed=22, score_path=self.score_path)
+        self.assertEqual(self.game.settings, expected)
 
     def test_minimap_preference_does_not_disable_tactical_map(self):
         game = self.game

@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.9 — Correção de mira e disparo com o mouse**
+**Versão 0.8.10 — Indicadores de combate e FPS**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -94,14 +94,22 @@ pelo próprio código; não é necessário baixar imagens, modelos ou músicas.
 ## Configurações
 
 Clique em **Configurações** ou aperte **O** no menu principal ou na pausa.
-Use **1**, **2** e **3** para abrir **Controles**, **Sons** e **Minimapa**.
+Use **1**, **2** e **3** para abrir **Controles**, **Sons** e **Interface**.
 Em **Sons**, ajuste o volume dos efeitos com as setas ou com o mouse.
-**M** silencia ou reativa os efeitos. O jogo salva as preferências de som e
-minimapa assim que elas mudam.
+**M** silencia ou reativa os efeitos. Em **Interface**, clique numa opção ou
+use **↑**, **↓** e **Enter** para ajustá-la. As preferências ficam salvas.
 
-O minimapa começa ligado e mostra a área próxima que você já explorou.
-Segure **Tab** para ver o mapa tático mesmo com o minimapa desligado.
-Ao fechar as configurações com **Esc**, você volta à tela de onde veio.
+- **Minimapa** — mostra a área próxima que você explorou. Segure **Tab** para
+  ver o mapa tático mesmo com o minimapa desligado.
+- **Números de dano** — **Por acerto** mostra o dano de cada acerto após a
+  blindagem. Cada pulso da Carabina tem seu número. Os fragmentos de um
+  tiro de Escopeta aparecem somados por alvo. **Acumulado** soma os acertos
+  seguidos no mesmo alvo, com uma janela de 0,75 s entre acertos.
+- **Barras de vida dos inimigos** — barras verdes acima das criaturas visíveis.
+- **Contador de FPS** — mostra a taxa de quadros no canto inferior direito.
+
+Os números por acerto e as barras começam ligados. O contador de FPS começa
+desligado. **Esc** volta à tela de onde você abriu as configurações.
 
 ## Jogar no Mac
 

@@ -1,7 +1,7 @@
 """Mapa e geometria de colisões, independentes da janela e do Pygame."""
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from typing import Optional, Tuple
 
@@ -32,10 +32,12 @@ class Enemy:
     charge_dx: float = 0
     charge_dy: float = 0
     web_cell: Optional[Tuple[int, int]] = None
+    max_hp: float = field(init=False)
 
     def __post_init__(self):
-        if not self.hp:
-            self.hp = ENEMIES[self.kind]["hp"]
+        base = ENEMIES[self.kind]["hp"]
+        self.hp = self.hp or base
+        self.max_hp = max(self.hp, base)
 
 
 @dataclass

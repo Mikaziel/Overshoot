@@ -1,6 +1,6 @@
 """Jogo, renderização por raycasting e interface do piloto Overshoot."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import math
 import random
 from pathlib import Path
@@ -75,6 +75,11 @@ OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
 PAUSE_SETTINGS = pygame.Rect(63, 196, 169, 28)
 PAUSE_BACK_BUTTON = pygame.Rect(248, 196, 169, 28)
 MINIMAP_RECT = pygame.Rect(388, 86, 82, 82)
+DAMAGE_POPUP_TIME = .75
+DAMAGE_POPUP_OFFSETS = (0, -19, 19, -36, 36)
+ENEMY_HEIGHTS = {"sentinel": 1.38, "brute": 1.04}
+ENEMY_HEALTH_COLOR = (96, 224, 115)
+FPS_RECT = pygame.Rect(413, 214, 57, 15)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
 CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel)
 NEXT_CHECKPOINT = ("sublevel", "cargo", "yard")
@@ -94,6 +99,14 @@ INVENTORY_ROWS = tuple(pygame.Rect(44, 52 + row * 34, 392, 31)
 INVENTORY_SLOTS = (pygame.Rect(44, 193, 190, 32), pygame.Rect(246, 193, 190, 32))
 INVENTORY_BACK = pygame.Rect(156, 233, 168, 24)
 INVENTORY_NEXT_WAVE = pygame.Rect(112, 233, 256, 24)
+
+
+@dataclass
+class DamageNumber:
+    enemy: Enemy
+    amount: float
+    hit_at: float
+    offset: int
 
 
 class Game:
@@ -217,6 +230,7 @@ class Game:
         self.projectiles = []
         self.particles = []
         self.corpses = []
+        self.damage_numbers = []
         self.discovered = set()
         self.flow = self.level.flow_field(self.px, self.py)
         self.flow_timer = 0.0
@@ -268,7 +282,11 @@ class Game:
         self.open_submenu(self.settings_parent)
 
     def update_settings(self, **changes):
+        previous = self.settings
         self.settings = self.settings._replace(**changes)
+        if (self.settings.damage_numbers != previous.damage_numbers
+                or self.settings.damage_style != previous.damage_style):
+            self.damage_numbers.clear()
         self.audio.volume = self.settings.volume / 100
         self.settings_write_failed = bool(
             self.settings_path and not save_settings(self.settings_path, self.settings))
@@ -566,6 +584,7 @@ class Game:
         self.level.spawn_wave(self.wave, self.px, self.py)
         self.level.pickups[:] = [item for item in self.level.pickups if not item.taken][-10:]
         self.corpses.clear()
+        self.damage_numbers.clear()
         self.projectiles.clear()
         self.level.barriers.clear()
         self.flow_timer = 0
@@ -1100,25 +1119,40 @@ class Game:
         self.spark(x + dx * (wall.distance - .025), y + dy * (wall.distance - .025), ORANGE, 2)
         return None, wall.cell if wall.tile == "B" else None
 
-    def damage_enemy(self, enemy, amount, color, sparks):
-        if enemy.kind == "sentinel":
-            if enemy.exposed:
-                amount *= 1.25
-                color = PULSE
-            else:
-                enemy.hp -= amount * .08
-                if enemy.shield_feedback == 0:
-                    self.spark(enemy.x, enemy.y, VIOLET, 5)
-                    self.audio.play("ricochet", .32)
-                    enemy.shield_feedback = .18
-                if enemy.hp <= 0:
-                    self.kill(enemy)
-                return
+    def damage_enemy(self, enemy, amount, color, sparks, *, display=True):
+        shielded = enemy.kind == "sentinel" and not enemy.exposed
+        if shielded:
+            amount *= .08
+        elif enemy.kind == "sentinel":
+            amount *= 1.25
+            color = PULSE
         enemy.hp -= amount
-        enemy.flash, enemy.alert = .14, True
-        self.spark(enemy.x, enemy.y, color, sparks)
+        if display:
+            self.record_damage(enemy, amount)
+        if shielded:
+            if enemy.shield_feedback == 0:
+                self.spark(enemy.x, enemy.y, VIOLET, 5)
+                self.audio.play("ricochet", .32)
+                enemy.shield_feedback = .18
+        else:
+            enemy.flash, enemy.alert = .14, True
+            self.spark(enemy.x, enemy.y, color, sparks)
         if enemy.hp <= 0:
             self.kill(enemy)
+        return amount
+
+    def record_damage(self, enemy, amount):
+        if not self.settings.damage_numbers or amount <= 0:
+            return
+        previous = [number for number in self.damage_numbers if number.enemy is enemy]
+        if self.settings.damage_style == "total" and previous:
+            number = previous[-1]
+            number.amount += amount
+            number.hit_at = self.elapsed
+            return
+        used = {number.offset for number in previous}
+        offset = next((slot for slot in DAMAGE_POPUP_OFFSETS if slot not in used), 0)
+        self.damage_numbers.append(DamageNumber(enemy, amount, self.elapsed, offset))
 
     def damage_barriers(self, cells):
         for cell in cells:
@@ -1208,11 +1242,14 @@ class Game:
             if hit is not None:
                 distance, enemy = hit
                 damage = spec["damage"] * (max(.45, 1 - distance / 22) if shotgun else 1)
-                self.damage_enemy(enemy, damage, hit_color, 3)
-                impacted[id(enemy)] = enemy
+                applied = self.damage_enemy(enemy, damage, hit_color, 3, display=not shotgun)
+                target = id(enemy)
+                _, previous_damage = impacted.get(target, (enemy, 0))
+                impacted[target] = enemy, previous_damage + applied
         if shotgun and impacted:
             self.audio.play("hit", .28)
-            for enemy in impacted.values():
+            for enemy, damage in impacted.values():
+                self.record_damage(enemy, damage)
                 if enemy.hp > 0:
                     self.shotgun_impact(enemy)
         self.damage_barriers(barriers)
@@ -1491,6 +1528,9 @@ class Game:
             self.menu_time += dt
             return
         self.elapsed += dt
+        if self.damage_numbers:
+            self.damage_numbers[:] = [number for number in self.damage_numbers
+                                      if self.elapsed - number.hit_at < DAMAGE_POPUP_TIME]
         if self.escape_time is not None:
             self.update_escape(dt)
             if self.state != "play":
@@ -1820,15 +1860,14 @@ class Game:
             self.screen.blit(strip, (column * 2, top))
         sprites = []
         for enemy in self.level.enemies:
+            tall = ENEMY_HEIGHTS.get(enemy.kind, .87)
             if enemy.kind == "sentinel":
                 image = self.art.sentinel_sprites[enemy.pattern]
-                sprites.append((enemy.x, enemy.y, image, 1.38, 0, enemy.flash > 0))
-                continue
-            frame = int(enemy.phase) % 4 if enemy.alert else 0
-            image = self.art.monsters[enemy.kind][frame]
-            tall = 1.04 if enemy.kind == "brute" else .87
+            else:
+                frame = int(enemy.phase) % 4 if enemy.alert else 0
+                image = self.art.monsters[enemy.kind][frame]
             sprites.append((enemy.x, enemy.y, image, tall, 0,
-                            enemy.flash > 0 or enemy.attack > 0))
+                            enemy.flash > 0 or enemy.attack > 0, enemy))
         for item in self.level.pickups:
             if not item.taken:
                 bob = .025 + math.sin(self.elapsed * 3 + item.x) * .018
@@ -1863,8 +1902,8 @@ class Game:
                 tx, ty = enemy.web_cell
                 sprites.append((tx + .5, ty + .5, self.art.web_warning, .17, .045, int(self.elapsed * 14) % 2 == 0))
         sprites.sort(key=lambda obj: self.project(obj[0], obj[1])[0], reverse=True)
-        for x, y, image, tall, z, flash in sprites:
-            self.draw_sprite(x, y, image, tall, z, flash, horizon)
+        for sprite in sprites:
+            self.draw_sprite(*sprite, horizon=horizon)
         for p in self.particles:
             depth, lateral = self.project(p["x"], p["y"])
             if depth <= .1:
@@ -1874,9 +1913,11 @@ class Game:
             if 0 <= sx < WIDTH and depth < self.zbuffer[sx // 2] + .05:
                 size = max(1, min(5, int(PROJECTION * .015 / depth)))
                 pygame.draw.rect(self.screen, p["color"], (sx, sy, size, size))
+        if self.state == "play" and self.damage_numbers:
+            self.draw_damage_numbers(horizon)
         self.draw_weapon()
 
-    def draw_sprite(self, x, y, image, tall, z, flash, horizon):
+    def draw_sprite(self, x, y, image, tall, z, flash, enemy=None, *, horizon):
         depth, lateral = self.project(x, y)
         if depth < .12:
             return
@@ -1894,11 +1935,51 @@ class Game:
             attenuation = .13 if self.emergency_lighting else .045
             shade = max(65, min(255, int(255 / (1 + depth * attenuation))))
             scaled.fill((shade, shade, shade), special_flags=pygame.BLEND_RGB_MULT)
+        self.blit_world_sprite(scaled, left, top, depth)
+        if (enemy is not None and enemy.hp > 0 and self.state == "play" and self.settings.enemy_health
+                and self.sprite_center_visible(int(center), depth)):
+            self.draw_enemy_health(enemy, int(center), top, width, depth)
+
+    def blit_world_sprite(self, image, left, top, depth):
+        width, height = image.get_size()
         start, end = max(0, left), min(WIDTH, left + width)
         for sx in range(start, end, 2):
             if depth < self.zbuffer[sx // 2] + .035:
                 sw = min(2, end - sx)
-                self.screen.blit(scaled, (sx, top), (sx - left, 0, sw, height))
+                self.screen.blit(image, (sx, top), (sx - left, 0, sw, height))
+
+    def sprite_center_visible(self, center, depth):
+        return 0 <= center < WIDTH and depth < self.zbuffer[center // 2] + .035
+
+    def draw_enemy_health(self, enemy, center, top, sprite_width, depth):
+        width = max(9, min(28, sprite_width // 2))
+        bar = pygame.Surface((width, 4))
+        bar.fill(INK)
+        bar.fill((38, 65, 47), (1, 1, width - 2, 2))
+        health = min(1, enemy.hp / enemy.max_hp)
+        bar.fill(ENEMY_HEALTH_COLOR, (1, 1, max(1, int((width - 2) * health)), 2))
+        self.blit_world_sprite(bar, center - width // 2, max(83, top - 7), depth)
+
+    def draw_damage_numbers(self, horizon):
+        font = self.art.font(11)
+        for number in self.damage_numbers:
+            enemy = number.enemy
+            depth, lateral = self.project(enemy.x, enemy.y)
+            if depth < .12:
+                continue
+            center = int(WIDTH / 2 + lateral * PROJECTION / depth)
+            if not self.sprite_center_visible(center, depth):
+                continue
+            height = ENEMY_HEIGHTS.get(enemy.kind, .87)
+            head = horizon + (.55 - height) * PROJECTION / depth
+            lift = int(18 * (self.elapsed - number.hit_at) / DAMAGE_POPUP_TIME)
+            top = max(66, int(head) - 21 - lift)
+            value = f"{number.amount:.1f}".removesuffix(".0").replace(".", ",")
+            label = font.render(value, False, (255, 212, 141))
+            shadow = font.render(value, False, INK)
+            x = center + number.offset - label.get_width() // 2
+            self.blit_world_sprite(shadow, x + 1, top + 1, depth)
+            self.blit_world_sprite(label, x, top, depth)
 
     def draw_weapon(self):
         weapon = self.active_weapon
@@ -2530,6 +2611,11 @@ class Game:
                     self.draw_map()
                 elif self.settings.minimap:
                     self.draw_minimap()
+                if self.settings.show_fps:
+                    fps = round(self.clock.get_fps())
+                    self.screen.fill(INK, FPS_RECT)
+                    self.art.text(self.screen, f"{fps or '--'} FPS",
+                                  (FPS_RECT.right - 5, FPS_RECT.top + 3), 8, PAPER, "right")
             if self.state in ("pause", "win", "dead", "choice"):
                 self.draw_overlay()
 
