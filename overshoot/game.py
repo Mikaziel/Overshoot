@@ -81,7 +81,7 @@ PAUSE_BACK_BUTTON = pygame.Rect(248, 196, 169, 28)
 MINIMAP_RECT = pygame.Rect(388, 86, 82, 82)
 DAMAGE_POPUP_TIME = .75
 DAMAGE_POPUP_OFFSETS = (0, -19, 19, -36, 36)
-ENEMY_HEIGHTS = {"sentinel": 1.38, "brute": 1.04}
+ENEMY_HEIGHTS = {"sentinel": 1.38, "machinist": 1.38, "brute": 1.04}
 ENEMY_HEALTH_COLOR = (96, 224, 115)
 FPS_RECT = pygame.Rect(413, 214, 57, 15)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
@@ -495,7 +495,8 @@ class Game:
         at_start = entry_stage is not None
         self.update_checkpoint(Checkpoint(
             point=point,
-            position=CAMPAIGN_LEVELS[entry_stage].spawn if at_start else (self.px, self.py, self.angle),
+            position=(CAMPAIGN_LEVELS[entry_stage].spawn if at_start else
+                      self.level.boss_entry if point == "machinist" else (self.px, self.py, self.angle)),
             health=max(self.health, 45 if at_start else 1),
             shells=max(self.shells, 8) if at_start else self.shells,
             weapon=self.weapon,
@@ -510,7 +511,8 @@ class Game:
             kills=0 if at_start else self.kills,
             shots=0 if at_start else self.shots_fired,
             hits=0 if at_start else self.shots_hit,
-            power=None if at_start else self.level.power,
+            power=self.level.power if point in ("sentinel", "evacuation") else None,
+            rail_branch=self.level.branch if point == "machinist" else None,
             contracts=tuple(sorted(self.completed_contracts)),
             pickups=() if at_start else tuple(
                 (item.kind, item.x, item.y) for item in self.level.pickups
@@ -522,7 +524,7 @@ class Game:
 
     def resume_checkpoint(self):
         saved = self.checkpoint
-        self.start(stage=ENTRY_STAGES.get(saved.point, 1))
+        self.start(stage=4 if saved.point == "machinist" else ENTRY_STAGES.get(saved.point, 1))
         self.health, self.shells, self.weapon = saved.health, saved.shells, saved.weapon
         self.weapon_slots = list(saved.weapon_slots)
         self.sentinel_reward = saved.sentinel_reward
@@ -533,7 +535,16 @@ class Game:
         self.shots_fired, self.shots_hit = saved.shots, saved.hits
         self.completed_contracts = set(saved.contracts)
 
-        if saved.point not in ENTRY_STAGES:
+        if saved.point == "machinist":
+            self.level = SortingLevel(saved.rail_branch)
+            self.level.restore_boss_arena()
+            self.level.total_enemies = saved.kills + 1
+            self.level.pickups = [Pickup(kind, x, y) for kind, x, y in saved.pickups]
+            self.discovered = set(saved.seen)
+            self.px, self.py, self.angle = saved.position
+            self.flow_timer = 0
+            self.discover()
+        elif saved.point not in ENTRY_STAGES:
             self.restore_reactor_checkpoint(saved)
         if saved.point == "evacuation" and self.sentinel_reward is None:
             self.sentinel_reward = self.rng.choice(SENTINEL_REWARDS)
@@ -1029,6 +1040,8 @@ class Game:
             if level.can_extract:
                 return "exit", "[E] SAIR PELA PLATAFORMA"
             if level.delivered:
+                if isinstance(level, SortingLevel) and level.arena_open:
+                    return "locked_exit", "DERROTE O MAQUINISTA PARA SAIR"
                 return "locked_exit", "LIMPE A PLATAFORMA ANTES DE SAIR [TAB]"
             return "locked_exit", "LEVE O VAGAO A PLATAFORMA"
         if hit.tile == "W" and hit.distance < 1.65:
@@ -1149,6 +1162,9 @@ class Game:
                 self.audio.play("ricochet", .3)
                 enemy.flash = .12
                 self.notify("ESCUDO FRONTAL. Use o dash para flanquear.", 1.8)
+            return 0
+        if enemy.kind == "machinist" and not enemy.exposed:
+            self.spark(enemy.x, enemy.y, ORANGE, 2)
             return 0
         shielded = enemy.kind == "sentinel" and not enemy.exposed
         if shielded:
@@ -1329,7 +1345,7 @@ class Game:
                 self.damage_enemy(enemy, 30, VIOLET, 6)
 
     def shotgun_impact(self, enemy):
-        if enemy.kind == "sentinel":
+        if enemy.kind in ("sentinel", "machinist"):
             return
         dx, dy = enemy.x - self.px, enemy.y - self.py
         distance = math.hypot(dx, dy)
@@ -1396,7 +1412,7 @@ class Game:
                 continue
             targets.append((distance, enemy))
             self.damage_enemy(enemy, 76 - distance * 5, PULSE, 10)
-            if enemy.hp > 0 and enemy.kind != "sentinel" and distance > .01:
+            if enemy.hp > 0 and enemy.kind not in ("sentinel", "machinist") and distance > .01:
                 push = 1.15 - distance * .16
                 enemy.x, enemy.y = self.level.move(enemy.x, enemy.y, dx / distance * push,
                     dy / distance * push, ENEMIES[enemy.kind]["radius"])
@@ -1414,6 +1430,9 @@ class Game:
         self.score += ENEMIES[enemy.kind]["score"]
         self.audio.play("kill", .22)
         self.corpses.append((enemy.x, enemy.y, enemy.kind))
+        if enemy.kind == "machinist":
+            self.projectiles[:] = [p for p in self.projectiles if p.appearance != "machinist"]
+            self.notify("MAQUINISTA DERRUBADO. Siga para a saída.", 4)
         if enemy.kind == "sentinel":
             if enemy.exposed:
                 self.award_contract("exposed_core", announce=False)
@@ -1676,6 +1695,15 @@ class Game:
         ambush_open = level.ambush_open
         if level.advance(dt, self.actors()):
             self.flow_timer = 0
+        if isinstance(level, SortingLevel) and level.delivered and not level.blocking_enemies:
+            if not level.arena_open:
+                level.open_boss_arena()
+                self.flow_timer = 0
+                self.audio.play("door")
+                self.notify("ARENA ABERTA. Conduza o pulso do Maquinista a um receptor.", 5)
+            if not level.boss_started and 18 <= self.px < 27 and 2 <= self.py < 12:
+                level.start_boss()
+                self.save_checkpoint("machinist")
         if level.ambush_open and not ambush_open:
             self.audio.play("door")
             self.notify("DOCA ABERTA! Use o vagão como cobertura.", 4)
@@ -1697,7 +1725,7 @@ class Game:
             candidates = (
                 (math.hypot(ally.x - source.x, ally.y - source.y), index, ally)
                 for index, ally in enumerate(self.level.enemies)
-                if ally.hp > 0 and ally.kind not in ("amplifier", "sentinel")
+                if ally.hp > 0 and ally.kind not in ("amplifier", "sentinel", "machinist")
             )
             source.link = next((ally for distance, _, ally in sorted(candidates)
                                 if distance <= 4 and self.level.line_of_sight(source.x, source.y, ally.x, ally.y)), None)
@@ -1712,7 +1740,7 @@ class Game:
                 break
             enemy.cooldown -= dt * (1.6 if id(enemy) in amplified else 1)
             enemy.flash = max(0, enemy.flash - dt)
-            if enemy.kind == "sentinel":
+            if enemy.kind in ("sentinel", "machinist"):
                 enemy.update(self, dt)
                 continue
             enemy.phase += dt * (7 if enemy.kind == "runner" else 4)
@@ -1844,6 +1872,9 @@ class Game:
                     self.spark(p.x, p.y, (168, 210, 82), 3)
                     keep = False
                     break
+                if p.appearance == "machinist" and self.level.machinist.receive_pulse(self, p.x, p.y):
+                    keep = False
+                    break
                 if math.hypot(p.x - self.px, p.y - self.py) < PLAYER_RADIUS + .10:
                     self.hurt(p.damage)
                     keep = False
@@ -1893,6 +1924,15 @@ class Game:
             for rail in self.level.rails:
                 for start, end in zip(rail, rail[1:]):
                     self.draw_floor_line(start, end, horizon, (108, 109, 91), 2)
+        if isinstance(self.level, SortingLevel):
+            boss = self.level.machinist
+            if self.level.boss_started and boss.hp > 0 and boss.pattern == "aim_volley":
+                dx, dy = boss.aim[0] - boss.x, boss.aim[1] - boss.y
+                distance = math.hypot(dx, dy)
+                if distance > .01:
+                    hit = self.level.raycast(boss.x, boss.y, dx / distance, dy / distance, 14)
+                    end = (boss.x + dx / distance * hit.distance, boss.y + dy / distance * hit.distance)
+                    self.draw_floor_line((boss.x, boss.y), end, horizon, ORANGE, 3)
         self.screen.set_clip(old_clip)
 
     def draw_floor_line(self, start, end, horizon, color, width=1):
@@ -1942,6 +1982,8 @@ class Game:
             tall = ENEMY_HEIGHTS.get(enemy.kind, .87)
             if enemy.kind == "sentinel":
                 image = self.art.sentinel_sprites[enemy.pattern]
+            elif enemy.kind == "machinist":
+                image = self.art.machinist_sprites[enemy.pattern]
             else:
                 frame = int(enemy.phase) % 4 if enemy.alert else 0
                 image = (self.art.shield_sprites[enemy.shield_blocks(self.px, self.py)][frame]
@@ -1953,12 +1995,14 @@ class Game:
                 bob = .025 + math.sin(self.elapsed * 3 + item.x) * .018
                 sprites.append((item.x, item.y, self.art.pickups[item.kind], .28, bob, False))
         for p in self.projectiles:
-            plasma = p.appearance == "plasma"
+            plasma = p.appearance in ("plasma", "machinist")
             image = self.art.plasma if plasma else self.art.projectile
             sprites.append((p.x, p.y, image, .20 if plasma else .22, .43, plasma))
         for x, y, kind in self.corpses:
             if kind == "sentinel":
                 flattened = self.art.sentinel_sprites["patrol"]
+            elif kind == "machinist":
+                flattened = self.art.machinist_sprites["patrol"]
             elif kind == "shield":
                 flattened = self.art.shield_sprites[False][0]
             else:
@@ -1969,8 +2013,11 @@ class Game:
         if self.level.exit is not None and (self.stage != 1 or self.escape_time is not None):
             ex, ey = self.level.exit
             sprites.append((ex, ey - .32, self.art.exit_sign, .38, .43, False))
-        if isinstance(self.level, SortingLevel) and self.level.branch is None:
-            sprites.append((*self.level.switch, self.art.rail_switch, .63, 0, False))
+        if isinstance(self.level, SortingLevel):
+            if self.level.branch is None:
+                sprites.append((*self.level.switch, self.art.rail_switch, .63, 0, False))
+            for position in self.level.receivers:
+                sprites.append((*position, self.art.receiver, .64, 0, False))
         if self.level.power_station and self.escape_time is None:
             sprites.append((*self.level.power_station, self.art.terminal, .63, 0, False))
         if self.stage == 1:
@@ -2181,6 +2228,8 @@ class Game:
             guards = len(self.level.blocking_enemies)
             if isinstance(self.level, SortingLevel) and self.level.branch is None:
                 objective = "ESCOLHA O RAMAL NA ALAVANCA [E]"
+            elif isinstance(self.level, SortingLevel) and self.level.arena_open and self.level.machinist.hp > 0:
+                objective = "CONDUZA O PULSO ATÉ UM RECEPTOR"
             elif guards:
                 area = "A PLATAFORMA" if self.level.delivered else "O SETOR"
                 count = f"FALTAM {guards}" if guards > 1 else "FALTA 1"
@@ -2243,6 +2292,8 @@ class Game:
             self.draw_sentinel_hud(self.level.sentinel)
         elif escape_active:
             self.draw_escape_hud()
+        elif isinstance(self.level, SortingLevel) and self.level.boss_started and self.level.machinist.hp > 0:
+            self.draw_sentinel_hud(self.level.machinist)
         elif on_rails:
             self.draw_cargo_hud()
         _, hint = self.interaction()
@@ -2270,10 +2321,10 @@ class Game:
         rect = pygame.Rect(114, 38, 252, 22)
         self.screen.fill(INK, rect)
         pygame.draw.rect(self.screen, (57, 63, 69), (122, 51, 236, 4))
-        fraction = max(0, sentinel.hp / sentinel.stats["hp"])
+        fraction = max(0, sentinel.hp / sentinel.max_hp)
         pygame.draw.rect(self.screen, color, (122, 51, int(236 * fraction), 4))
         text = self.art.text
-        text(self.screen, "SENTINELA", (122, 40), 9, PAPER)
+        text(self.screen, ENEMIES[sentinel.kind]["name"], (122, 40), 9, PAPER)
         text(self.screen, label, (358, 41), 7, color, "right")
 
     def draw_escape_hud(self):

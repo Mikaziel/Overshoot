@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import math
 from typing import Tuple
 
+from .machinist import Machinist
 from .world import Enemy, GridLevel, Pickup
 
 
@@ -237,7 +238,10 @@ class YardLevel(RailLevel):
 class SortingLevel(RailLevel):
     name = "TERMINAL DE TRIAGEM"
     spawn = (14.5, 21.0, -math.pi / 2)
-    exit = (19.5, 4.5)
+    exit = (25.5, 10.5)
+    arena_gate = ((17, 5), (17, 6), (17, 7))
+    boss_entry = (18.5, 6.5, 0.0)
+    receivers = ((21.5, 3.5), (21.5, 9.5))
     switch = (17.5, 20.5)
     routes = ("short", "long")
     branch_trips = {
@@ -253,10 +257,10 @@ class SortingLevel(RailLevel):
     branch_guards = {
         "short": ((("runner", 12.5, 20.5),),
                   (("shield", 15.5, 14.5), ("flanker", 13.5, 12.5)),
-                  (("amplifier", 18.5, 6.5), ("spitter", 20.5, 6.5))),
+                  (("amplifier", 12.5, 5.5), ("spitter", 15.5, 5.5))),
         "long": ((("runner", 7.5, 20.5),),
                  (("amplifier", 5.5, 13.5), ("flanker", 8.5, 12.5)),
-                 (("brute", 17.5, 6.5), ("spitter", 20.5, 5.5))),
+                 (("brute", 15.5, 5.5), ("spitter", 13.5, 4.5))),
     }
 
     def __init__(self, branch=None):
@@ -264,13 +268,20 @@ class SortingLevel(RailLevel):
         self.trips = self.branch_trips[branch or "short"]
         self.guard_placements = self.branch_guards[branch] if branch else ((), (), ())
         super().__init__()
+        self.machinist = Machinist(24.5, 6.5)
+        self.boss_started = False
+        self.arena_open = False
+        self.total_enemies += 1
 
     def build_layout(self):
-        self.carve(3, 4, 24, 8)
+        self.carve(3, 4, 17, 8)
+        self.carve(18, 2, 27, 12)
+        for x, y in self.arena_gate:
+            self.grid[y][x] = "X"
         self.carve(3, 18, 24, 22)
         self.carve(12, 7, 17, 19)
         self.carve(3, 7, 10, 19)
-        for x, y in ((4, 14), (9, 12), (7, 8), (17, 5), (21, 6)):
+        for x, y in ((4, 14), (9, 12), (7, 8), (25, 4), (25, 8)):
             self.grid[y][x] = "2"
         for branch in self.routes:
             if branch != self.branch:
@@ -281,3 +292,31 @@ class SortingLevel(RailLevel):
 
     def dispatch(self):
         return self.branch is not None and super().dispatch()
+
+
+    @property
+    def can_extract(self):
+        return super().can_extract and self.machinist.hp <= 0
+
+    def open_boss_arena(self):
+        self.arena_open = True
+        for x, y in self.arena_gate:
+            self.grid[y][x] = "0"
+
+    def start_boss(self):
+        self.boss_started = True
+        self.enemies.append(self.machinist)
+
+    def restore_boss_arena(self):
+        self.stop = len(self.trips)
+        self.cart_cell = self.stops[-1]
+        self.enemies.clear()
+        self.guards_by_stop = tuple(() for _ in self.stops)
+        for trip in self.trips:
+            for x, y in trip.bypass:
+                self.grid[y][x] = "0"
+        self.open_boss_arena()
+        self.start_boss()
+
+    def protected_cells(self):
+        return super().protected_cells() | set(self.arena_gate)

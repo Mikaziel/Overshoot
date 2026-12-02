@@ -32,6 +32,9 @@ class Art:
             "patrol", "aim_volley", "aim_charge", "charge", "recover", "exposed")}
         self.pickups = {kind: self.pickup(kind) for kind in ("health", "shells", "key")}
         self.terminal = self.console(CYAN, "ENERGIA")
+        self.machinist_sprites = {state: self.machinist_sprite(state)
+                                  for state in ("patrol", "aim_volley", "exposed")}
+        self.receiver = self.console(CYAN, "RECEPTOR")
         self.rail_switch = self.console(PULSE, "RAMAL")
         self.reactor_terminal = self.console(ORANGE, "REATOR")
         self.shortcut_sign = self.console(CYAN, "ATALHO")
@@ -234,6 +237,15 @@ class Art:
             d.line(image, edge, (26, 33), (50, 33), 2)
             for y in (39, 44):
                 d.rect(image, light, (33, y, 10, 2))
+        return image
+
+    def machinist_sprite(self, state):
+        image = self.sentinel_sprite(state)
+        width, height = image.get_size()
+        pygame.draw.rect(image, INK, (width // 4, height // 4, width // 2, 10))
+        color = PULSE if state == "exposed" else ORANGE
+        for x in range(width // 4 + 4, width * 3 // 4 - 2, 7):
+            pygame.draw.rect(image, color, (x, height // 4 + 2, 3, 6))
         return image
 
     def shield_sprite(self, frame, front):

@@ -270,10 +270,52 @@ class CargoTests(unittest.TestCase):
                 self.assertTrue(set(trip.bypass).issubset(level.flow_field(*level.spawn[:2])))
             for enemy in level.blocking_enemies:
                 enemy.hp = 0
-            game.px, game.py = level.exit
-            game.interact()
-            self.assertEqual(game.state, "win")
+            game.update_cargo(0)
+            self.assertTrue(level.arena_open)
+            self.assertFalse(level.can_extract)
             game.render()
+
+    def test_machinist_checkpoint_and_receiver_allow_pistol_completion(self):
+        game = self.new_game()
+        game.start(stage=4)
+        game.level = SortingLevel("long")
+        level = game.level
+        for trip in level.trips:
+            for enemy in level.blocking_enemies:
+                enemy.hp = 0
+            self.assertTrue(level.dispatch())
+            level.advance(20, [])
+        for enemy in level.blocking_enemies:
+            enemy.hp = 0
+        game.finish_shot(False)
+        game.px, game.py, game.angle = level.boss_entry
+        game.update_cargo(0)
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "machinist")
+        game.hurt(1000)
+        game.retry()
+        level = game.level
+        boss = level.machinist
+        self.assertEqual(level.branch, "long")
+        self.assertTrue(level.delivered)
+        self.assertEqual(len(level.enemies), 1)
+        self.assertEqual(game.damage_enemy(boss, 24, CYAN, 0), 0)
+        for _ in range(2):
+            game.px, game.py = 20.5, 2.5
+            boss.update(game, boss.timer)
+            self.assertEqual(boss.pattern, "aim_volley")
+            game.render()
+            boss.update(game, boss.timer)
+            game.px, game.py, game.angle = 19.5, 6.5, 0
+            game.update_projectiles(1.1)
+            self.assertTrue(boss.exposed)
+            for _ in range(8):
+                game.fire_round(0)
+                boss.update(game, .28)
+            boss.update(game, boss.timer)
+        self.assertTrue(level.can_extract)
+        game.px, game.py = level.exit
+        game.interact()
+        self.assertEqual(game.state, "win")
 
     def test_amplifier_boost_ends_when_it_dies_or_a_wall_blocks_the_link(self):
         game = self.new_game()

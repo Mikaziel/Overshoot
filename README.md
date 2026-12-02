@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.0 — Terminal de Triagem**
+**Versão 0.9.1 — Chefe Maquinista**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -27,6 +27,9 @@ Um FPS retrô pixelado em Python e Pygame.
   **E** na alavanca para escolher o ramal curto, com corredores estreitos, ou
   o ramal longo, com mais cobertura e suprimentos. O **Amplificador** fortalece
   os ataques de um aliado próximo enquanto o vínculo estiver visível.
+  Após entregar a carga, entre na arena do **Maquinista**. Ponha um receptor
+  entre você e o chefe. Quando o pulso acertar o receptor, o núcleo fica
+  exposto por alguns segundos. A campanha salva o progresso na entrada da arena.
 - **Incursão** — abra o menu com **I** e escolha **Arena 07** ou **Armazém**.
   Use as docas laterais e pilhas de contêineres do Armazém para circular e
   se proteger. Cada arena tem cinco ondas iniciais. Entre as ondas, escolha
@@ -93,7 +96,7 @@ Subnível 03, **R** retoma o checkpoint. Se a derrota ocorrer durante a fuga, vo
 o terminal, com o equipamento e o tempo total de 30 segundos disponíveis
 para a nova tentativa. Na Estação de Carga ou no Pátio de Manobras, **R**
 volta à primeira parada do mapa atual com o equipamento da chegada.
-O Pátio salva a entrada do Terminal de Triagem. A plataforma da Triagem conclui a campanha.
+O Pátio salva a entrada do Terminal de Triagem. Derrote o Maquinista e alcance a saída da Triagem para concluir a campanha.
 Escolher **Nova campanha** quando há progresso salvo pede confirmação.
 
 O cenário nasce de um mapa 2D e é desenhado por raycasting. A resolução interna
