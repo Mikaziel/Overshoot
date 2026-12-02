@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.8 — Configurações e minimapa**
+**Versão 0.8.9 — Correção de mira e disparo com o mouse**
 
 Um FPS retrô pixelado em Python e Pygame.
 

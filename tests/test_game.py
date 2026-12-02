@@ -1,6 +1,7 @@
 import math
 import os
 import unittest
+from unittest.mock import DEFAULT, patch
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
@@ -8,7 +9,7 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 
 import pygame
 
-from overshoot.game import Game
+from overshoot.game import MENU_CAMPAIGN, Game
 from overshoot.world import Enemy, Pickup, Projectile
 
 
@@ -63,6 +64,61 @@ class GameTests(unittest.TestCase):
         self.assertEqual(g.shells, 4)
         self.assertEqual(g.kills, 1)
         self.assertEqual(g.shots_fired, 1)
+
+    def test_first_quick_click_fires_after_starting_campaign_from_menu(self):
+        g = self.game
+        g.back_to_menu()
+        with patch.object(g, "virtual_mouse", return_value=MENU_CAMPAIGN.center):
+            pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
+            g.events()
+        self.assertEqual(g.state, "play")
+        g.update(1 / 60)
+        self.assertEqual(g.shots_fired, 0)
+
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1))
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1))
+        g.events()
+        g.update(1 / 60)
+        self.assertEqual(g.shots_fired, 1)
+        g.cooldown = 0
+        g.update(1 / 60)
+        self.assertEqual(g.shots_fired, 1)
+
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
+        pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSLOST))
+        g.events()
+        g.pause()
+        g.update(1 / 60)
+        self.assertEqual(g.shots_fired, 1)
+
+    def test_mouse_capture_is_reapplied_after_focus_and_released_on_pause(self):
+        g = self.game
+        pygame.event.clear()
+        with patch.object(g, "headless", False), \
+             patch("pygame.key.get_focused", return_value=False) as focused, \
+             patch("pygame.event.set_grab") as grab, \
+             patch.multiple(pygame.mouse, get_focused=DEFAULT, set_pos=DEFAULT,
+                            set_visible=DEFAULT) as mouse:
+            g.start()
+            grab.assert_not_called()
+            mouse["set_visible"].assert_not_called()
+
+            focused.return_value = True
+            mouse["get_focused"].return_value = False
+            pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSGAINED))
+            g.events()
+            mouse["set_pos"].assert_called_once_with(g.window.get_rect().center)
+            grab.assert_called_once_with(True)
+            mouse["set_visible"].assert_called_once_with(False)
+
+            pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSLOST))
+            pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSGAINED))
+            g.events()
+            self.assertEqual(g.state, "pause")
+            self.assertEqual(grab.call_count, 2)
+            grab.assert_called_with(False)
+            mouse["set_visible"].assert_called_with(True)
 
     def test_focus_loss_pauses_and_clears_held_inputs(self):
         g = self.game

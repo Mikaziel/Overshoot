@@ -115,8 +115,6 @@ class Game:
         self.running = True
         self.state = "menu"
         self.keys = set()
-        self.fire_held = False
-        self.map_held = False
         self.fullscreen = False
         self.last_window_size = self.window.get_size()
         self.viewport = pygame.Rect(0, 0, *self.window.get_size())
@@ -225,14 +223,23 @@ class Game:
         self.zbuffer = [MAX_DISTANCE] * (WIDTH // 2)
         self.shots_fired = 0
         self.shots_hit = 0
-        self.fire_held = False
-        self.map_held = False
-        self.keys.clear()
+        self.clear_play_input()
         self.discover()
+
+    def clear_play_input(self):
+        self.keys.clear()
+        self.fire_held = False
+        self.fire_pressed = False
+        self.map_held = False
 
     def capture_mouse(self, capture):
         if self.headless:
             return
+        if capture:
+            if not pygame.key.get_focused():
+                return
+            if not pygame.mouse.get_focused():
+                pygame.mouse.set_pos(self.window.get_rect().center)
         pygame.event.set_grab(capture)
         pygame.mouse.set_visible(not capture)
         pygame.mouse.get_rel()
@@ -250,9 +257,7 @@ class Game:
 
     def open_submenu(self, state):
         self.capture_mouse(False)
-        self.keys.clear()
-        self.fire_held = False
-        self.map_held = False
+        self.clear_play_input()
         self.state = state
 
     def open_settings(self):
@@ -589,9 +594,7 @@ class Game:
     def open_choice(self, choice):
         self.choice = choice
         self.state = "choice"
-        self.keys.clear()
-        self.fire_held = False
-        self.map_held = False
+        self.clear_play_input()
         self.capture_mouse(False)
 
     def resume_play(self):
@@ -717,9 +720,7 @@ class Game:
     def pause(self):
         if self.state == "play":
             self.state = "pause"
-            self.keys.clear()
-            self.fire_held = False
-            self.map_held = False
+            self.clear_play_input()
             self.capture_mouse(False)
         elif self.state == "pause":
             self.state = "play"
@@ -751,6 +752,9 @@ class Game:
             elif event.type == pygame.WINDOWFOCUSLOST:
                 if self.state == "play":
                     self.pause()
+            elif event.type in (pygame.WINDOWFOCUSGAINED, pygame.WINDOWENTER):
+                if self.state == "play":
+                    self.capture_mouse(True)
             elif event.type == pygame.KEYDOWN:
                 self.keys.add(event.key)
                 if event.key == pygame.K_m:
@@ -838,6 +842,7 @@ class Game:
                 if event.button == 1:
                     if self.state == "play":
                         self.fire_held = True
+                        self.fire_pressed = True
                     elif self.state == "menu":
                         cursor = self.virtual_mouse()
                         if MENU_CAMPAIGN.collidepoint(cursor):
@@ -896,7 +901,7 @@ class Game:
             self.window = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
         else:
             self.window = pygame.display.set_mode(self.last_window_size, pygame.RESIZABLE)
-        pygame.mouse.get_rel()
+        self.capture_mouse(self.state == "play")
 
     def switch_weapon(self, index):
         if self.weapon != index:
@@ -1439,9 +1444,7 @@ class Game:
 
     def finish(self, state):
         self.state = state
-        self.keys.clear()
-        self.fire_held = False
-        self.map_held = False
+        self.clear_play_input()
         self.capture_mouse(False)
         if state == "win":
             if self.mode == "campaign":
@@ -1544,7 +1547,8 @@ class Game:
             self.flow_timer = .28
             self.discover()
         self.update_burst(dt)
-        if self.fire_held:
+        if self.fire_held or self.fire_pressed:
+            self.fire_pressed = False
             self.shoot()
         if self.state != "play" or self.check_wave_end():
             return
