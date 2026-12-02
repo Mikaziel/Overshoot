@@ -42,7 +42,7 @@ CHOICES = {
     "new_campaign": (("VOLTAR", "Mantenha o checkpoint salvo."),
                      ("NOVA CAMPANHA", "Substitua o checkpoint e comece no Setor 07.")),
     "endless": (("EXTRAIR", "Encerre a incursão e guarde o resultado."),
-                ("CONTINUAR", "Escolha um suprimento e encare outra onda.")),
+                ("CONTINUAR", "Escolha uma recompensa e encare outra onda.")),
 }
 ARENA_REWARDS = {
     "health": ("PRIMEIROS SOCORROS", "Recupere até 35 pontos de vida."),
@@ -52,6 +52,7 @@ ARENA_REWARDS = {
     "charge": ("RECARGA", "Encha a barra de Sobrecarga."),
     "dash": ("DASH RAPIDO", "Recarga reduzida de 1,6 para 1,15 s."),
     "capacitor": ("CAPACITOR", "Cada acerto carrega 25 da Sobrecarga."),
+    "sentinel_crate": ("CAIXA DA SENTINELA", "Carabina ou Manopla por esta incursão (50% cada)."),
 }
 ARENA_SUPPLIES = ("health", "shells", "supplies")
 MENU_CAMPAIGN = pygame.Rect(23, 151, 138, 38)
@@ -86,6 +87,7 @@ STAGE_START_BUTTON = pygame.Rect(244, 219, 192, 28)
 INVENTORY_ROWS = tuple(pygame.Rect(44, 59 + row * 41, 392, 35) for row in range(3))
 INVENTORY_SLOTS = (pygame.Rect(44, 193, 190, 32), pygame.Rect(246, 193, 190, 32))
 INVENTORY_BACK = pygame.Rect(156, 233, 168, 24)
+INVENTORY_NEXT_WAVE = pygame.Rect(112, 233, 256, 24)
 
 
 class Game:
@@ -151,6 +153,7 @@ class Game:
         self.weapon = 0
         self.weapon_slots = list(STARTER_WEAPONS)
         self.inventory_selection = PISTOL
+        self.inventory_after_wave = False
         self.sentinel_reward = None
         self.reward_claimed = False
         self.burst_remaining = 0
@@ -247,9 +250,17 @@ class Game:
             return (*STARTER_WEAPONS, self.sentinel_reward)
         return STARTER_WEAPONS
 
-    def open_inventory(self, selected=None):
+    def open_inventory(self, selected=None, *, after_wave=False):
         self.inventory_selection = self.active_weapon if selected is None else selected
+        self.inventory_after_wave = after_wave
         self.open_submenu("inventory")
+
+    def close_inventory(self):
+        if self.inventory_after_wave:
+            self.inventory_after_wave = False
+            self.start_wave()
+        else:
+            self.resume_play()
 
     def equip_inventory_weapon(self, slot):
         selected = self.inventory_selection
@@ -272,7 +283,9 @@ class Game:
             step = 1 if key == pygame.K_DOWN else -1
             self.inventory_selection = owned[(index + step) % len(owned)]
         elif key == pygame.K_i:
-            self.resume_play()
+            self.close_inventory()
+        elif self.inventory_after_wave and key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.close_inventory()
 
     def inventory_click(self, cursor):
         for weapon, rect in zip(self.owned_weapons, INVENTORY_ROWS):
@@ -283,8 +296,9 @@ class Game:
             if rect.collidepoint(cursor):
                 self.equip_inventory_weapon(slot)
                 return
-        if INVENTORY_BACK.collidepoint(cursor):
-            self.resume_play()
+        back = INVENTORY_NEXT_WAVE if self.inventory_after_wave else INVENTORY_BACK
+        if back.collidepoint(cursor):
+            self.close_inventory()
 
     def play_selected_stage(self, stage):
         self.selected_stage = stage
@@ -564,7 +578,10 @@ class Game:
     def open_wave_rewards(self):
         supply = self.rng.choice(ARENA_SUPPLIES)
         pool = [key for key in (*ARENA_SUPPLIES, *self.available_arena_upgrades()) if key != supply]
-        offers = [supply, *self.rng.sample(pool, 2)]
+        offers = [supply]
+        if self.waves_cleared == EXTRACTION_INTERVAL:
+            offers.append("sentinel_crate")
+        offers.extend(self.rng.sample(pool, 3 - len(offers)))
         self.rng.shuffle(offers)
         self.reward_offers = tuple(offers)
         self.open_choice("reward")
@@ -575,6 +592,10 @@ class Game:
         return CHOICES[self.choice]
 
     def apply_arena_reward(self, reward):
+        if reward == "sentinel_crate":
+            self.sentinel_reward = self.rng.choice(SENTINEL_REWARDS)
+            self.claim_sentinel_reward(after_wave=True)
+            return
         if reward == "armament":
             self.open_choice("mod")
             return
@@ -687,7 +708,7 @@ class Game:
                     if self.state in ("play", "pause"):
                         self.pause()
                     elif self.state == "inventory":
-                        self.resume_play()
+                        self.close_inventory()
                     elif self.state == "menu":
                         self.running = False
                     elif self.state == "choice":
@@ -936,10 +957,7 @@ class Game:
         elif action == "shutdown":
             self.start_escape()
         elif action == "reward_chest":
-            self.reward_claimed = True
-            self.save_equipment()
-            self.audio.play("key")
-            self.open_inventory(self.sentinel_reward)
+            self.claim_sentinel_reward()
         elif action == "cart":
             if self.level.dispatch():
                 self.flow_timer = 0
@@ -947,6 +965,12 @@ class Game:
                 self.notify("VAGAO DESPACHADO. Avance pelo trilho ou pelas laterais.", 3)
         elif action == "exit":
             self.finish("win")
+
+    def claim_sentinel_reward(self, *, after_wave=False):
+        self.reward_claimed = True
+        self.save_equipment()
+        self.audio.play("key")
+        self.open_inventory(self.sentinel_reward, after_wave=after_wave)
 
     def start_escape(self):
         self.save_checkpoint("evacuation")
@@ -2118,7 +2142,10 @@ class Game:
             text(self.screen, status, (rect.right - 10, rect.y + 7), 8, CYAN, "right")
         for slot, rect in enumerate(INVENTORY_SLOTS):
             self.menu_button(f"[{slot + 1}] EQUIPAR NO SLOT {slot + 1}", rect, ORANGE if slot == self.weapon else CYAN)
-        self.menu_button("[ESC / I] VOLTAR", INVENTORY_BACK, (140, 185, 181))
+        if self.inventory_after_wave:
+            self.menu_button(f"[ENTER] INICIAR ONDA {self.wave + 1}", INVENTORY_NEXT_WAVE, CYAN)
+        else:
+            self.menu_button("[ESC / I] VOLTAR", INVENTORY_BACK, (140, 185, 181))
 
     def draw_training_menu(self):
         self.screen.fill(INK)
@@ -2205,14 +2232,19 @@ class Game:
         cursor = self.virtual_mouse()
         for index, (label, detail) in enumerate(self.choice_options()):
             rect = self.choice_rect(index)
+            crate = self.choice == "reward" and self.reward_offers[index] == "sentinel_crate"
+            row_accent = VIOLET if crate else accent
             d.rect(self.screen, (31, 48, 57) if rect.collidepoint(cursor) else (18, 30, 39), rect)
-            d.rect(self.screen, accent, (rect.x, rect.y, 2, rect.h))
-            text(self.screen, f"[{index + 1}] {label}", (rect.x + 13, rect.y + 5), 11, accent)
+            d.rect(self.screen, row_accent, (rect.x, rect.y, 2, rect.h))
+            text(self.screen, f"[{index + 1}] {label}", (rect.x + 13, rect.y + 5), 11, row_accent)
             if self.choice == "arena_map":
                 waves, points = self.arena_records[index]
                 record = f"{waves} ONDAS | {points} PTS" if waves or points else "SEM RECORDE"
                 text(self.screen, record, (rect.right - 13, rect.y + 7), 8, MUTED, "right")
             text(self.screen, detail, (rect.x + 13, rect.y + 21), 8, PAPER)
+        if self.choice == "endless" and self.waves_cleared == EXTRACTION_INTERVAL:
+            text(self.screen, "CAIXA DA SENTINELA DISPONIVEL AO CONTINUAR",
+                 (WIDTH // 2, 193), 9, VIOLET, "center")
         if self.choice in ("endless", "reward"):
             next_extraction = (self.waves_cleared // EXTRACTION_INTERVAL + 1) * EXTRACTION_INTERVAL
             text(self.screen, f"PROXIMA EXTRACAO NA ONDA {next_extraction}",

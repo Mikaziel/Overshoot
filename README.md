@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.3 — Recompensas sorteadas**
+**Versão 0.8.4 — Caixa da Sentinela**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -24,7 +24,7 @@ Um FPS retrô pixelado em Python e Pygame.
 - **Incursão** — abra o menu com **I** e escolha **Arena 07** ou **Armazém**.
   Use as docas laterais e pilhas de contêineres do Armazém para circular e
   se proteger. Cada arena tem cinco ondas iniciais. Entre as ondas, escolha
-  uma das três recompensas sorteadas, com pelo menos uma opção de suprimento.
+  uma das três recompensas, com pelo menos uma opção de suprimento.
   A cada cinco ondas concluídas (5, 10, 15
   e assim por diante), escolha entre extrair ou seguir para a recompensa.
   Nas demais ondas, a recompensa aparece direto. Cada arena tem seu
@@ -36,6 +36,11 @@ Um FPS retrô pixelado em Python e Pygame.
   de 17 para 25 a carga por acerto. Uma vez escolhido, cada bônus sai do sorteio.
   A **Reserva mista** oferece 18 de vida e 4 cartuchos. Você pode voltar da
   escolha de mod com **Esc** para rever as mesmas recompensas.
+  Se continuar após a **onda 5**, uma das três opções é a **Caixa da Sentinela**.
+  Ela contém a **Carabina Sentinela** ou a **Manopla de Investida**, com 50%
+  de chance para cada. A arma fica disponível até o fim da incursão.
+  Escolha a caixa para abrir o inventário, equipe a arma com **1** ou **2**
+  e pressione **Enter** para iniciar a onda 6.
 - **Contratos** — abra o painel com **C** no menu para ver três desafios da
   campanha. Eles valem pontos e o jogo guarda os que você já completou.
 

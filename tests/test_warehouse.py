@@ -13,9 +13,10 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 
 import pygame
 
-from overshoot.config import (DASH_RECHARGE, FAST_DASH_RECHARGE, OVERLOAD_MAX, OVERLOAD_PER_HIT,
-                              UPGRADED_OVERLOAD_PER_HIT)
-from overshoot.game import ARENA_SUPPLIES, Game, MENU_ARENA
+from overshoot.config import (DASH_RECHARGE, EXTRACTION_INTERVAL, FAST_DASH_RECHARGE,
+                              OVERLOAD_MAX, OVERLOAD_PER_HIT, PULSE_RIFLE, RAM_GAUNTLET,
+                              SENTINEL_REWARDS, STARTER_WEAPONS, UPGRADED_OVERLOAD_PER_HIT)
+from overshoot.game import ARENA_SUPPLIES, Game, INVENTORY_NEXT_WAVE, INVENTORY_SLOTS, MENU_ARENA
 from overshoot.records import load_record, save_record
 from overshoot.stages import ArenaLevel, WarehouseArena, wave_roster
 
@@ -167,6 +168,74 @@ class WarehouseTests(unittest.TestCase):
             self.press(pygame.K_ESCAPE)
             self.assertEqual((game.choice, game.wave, game.reward_offers), ("reward", 1, offers))
             draw.assert_called_once()
+
+    def reach_extraction(self, wave):
+        game = self.game
+        while game.wave < wave:
+            game.level.enemies.clear()
+            game.update(0)
+            self.assertEqual(game.choice, "reward")
+            self.assertNotIn("sentinel_crate", game.reward_offers)
+            game.choose(next(i for i, reward in enumerate(game.reward_offers)
+                             if reward in ARENA_SUPPLIES))
+        game.level.enemies.clear()
+        game.update(0)
+        self.assertEqual((game.wave, game.state, game.choice), (wave, "choice", "endless"))
+
+    def test_sentinel_crate_equips_either_weapon_before_starting_wave_six(self):
+        game = self.game
+        game.start()
+        game.finish("win")
+        campaign_save = game.campaign_path.read_bytes()
+        for arena, weapon in enumerate((PULSE_RIFLE, RAM_GAUNTLET)):
+            with self.subTest(arena=arena):
+                game.start("arena", arena=arena)
+                self.assertEqual(game.owned_weapons, STARTER_WEAPONS)
+                self.reach_extraction(EXTRACTION_INTERVAL)
+                self.press(pygame.K_2)
+                self.assertEqual(len(set(game.reward_offers)), 3)
+                self.assertTrue(set(ARENA_SUPPLIES) & set(game.reward_offers))
+                game.render()
+                with patch.object(game.rng, "choice", return_value=weapon) as roll:
+                    self.press(pygame.K_1 + game.reward_offers.index("sentinel_crate"))
+                    roll.assert_called_once_with(SENTINEL_REWARDS)
+                self.assertEqual((game.state, game.wave), ("inventory", EXTRACTION_INTERVAL))
+                self.assertEqual(game.inventory_selection, weapon)
+                self.assertEqual(game.owned_weapons, (*STARTER_WEAPONS, weapon))
+                self.assertEqual(game.level.enemies, [])
+                game.render()
+
+                if arena == 0:
+                    self.press(pygame.K_1)
+                    self.press(pygame.K_RETURN)
+                else:
+                    self.click(INVENTORY_SLOTS[1].center)
+                    self.click(INVENTORY_NEXT_WAVE.center)
+                self.assertEqual((game.state, game.wave), ("play", EXTRACTION_INTERVAL + 1))
+                self.assertEqual(game.active_weapon, weapon)
+                self.assertTrue(game.level.enemies)
+                self.press(pygame.K_i)
+                self.assertIn(weapon, game.owned_weapons)
+                self.press(pygame.K_ESCAPE)
+                self.assertEqual((game.state, game.wave), ("play", EXTRACTION_INTERVAL + 1))
+                self.assertEqual(game.campaign_path.read_bytes(), campaign_save)
+
+    def test_sentinel_crate_is_an_optional_reward_only_after_wave_five(self):
+        game = self.game
+        game.start("arena")
+        self.reach_extraction(EXTRACTION_INTERVAL)
+        self.press(pygame.K_1)
+        self.assertEqual((game.state, game.owned_weapons), ("win", STARTER_WEAPONS))
+
+        game.start("arena")
+        self.reach_extraction(EXTRACTION_INTERVAL)
+        self.press(pygame.K_2)
+        self.assertIn("sentinel_crate", game.reward_offers)
+        game.choose(next(i for i, reward in enumerate(game.reward_offers) if reward in ARENA_SUPPLIES))
+        self.assertEqual(game.owned_weapons, STARTER_WEAPONS)
+        self.reach_extraction(EXTRACTION_INTERVAL * 2)
+        self.press(pygame.K_2)
+        self.assertNotIn("sentinel_crate", game.reward_offers)
 
 
 if __name__ == "__main__":
