@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.7 — Renovação de contratos**
+**Versão 0.8.8 — Configurações e minimapa**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -91,6 +91,18 @@ O cenário nasce de um mapa 2D e é desenhado por raycasting. A resolução inte
 é 480 × 270, ampliada sem suavização. A arte e os sons são originais, gerados
 pelo próprio código; não é necessário baixar imagens, modelos ou músicas.
 
+## Configurações
+
+Clique em **Configurações** ou aperte **O** no menu principal ou na pausa.
+Use **1**, **2** e **3** para abrir **Controles**, **Sons** e **Minimapa**.
+Em **Sons**, ajuste o volume dos efeitos com as setas ou com o mouse.
+**M** silencia ou reativa os efeitos. O jogo salva as preferências de som e
+minimapa assim que elas mudam.
+
+O minimapa começa ligado e mostra a área próxima que você já explorou.
+Segure **Tab** para ver o mapa tático mesmo com o minimapa desligado.
+Ao fechar as configurações com **Esc**, você volta à tela de onde veio.
+
 ## Jogar no Mac
 
 Abra **Jogar_Overshoot.command**. O iniciador prepara um ambiente virtual e
@@ -144,7 +156,8 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | Q | Ativar a Sobrecarga quando a barra estiver cheia |
 | E | Interagir com portas, estações, terminais, baú, vagão e saída |
 | 1 / 2 / 3 ou clique nas telas de escolha | Selecionar Sobrecarga, mod, circuito ou recompensa |
-| Tab, mantido | Consultar mapa; o combate continua |
+| Tab, mantido | Consultar mapa tático; o combate continua |
+| O no menu principal ou na pausa | Abrir configurações |
 | Esc | Pausar ou continuar. Na tela de resultado, voltar ao menu |
 | Backspace / Delete (⌫) ou botão Voltar ao menu durante a pausa | Voltar ao menu |
 | R, na tela de resultado | Reiniciar ou retomar checkpoint após derrota |

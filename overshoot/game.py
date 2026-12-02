@@ -23,6 +23,8 @@ from .config import (CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS
 from .contracts import (CARGO_TARGET_SECONDS, CONTRACT_BOARDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         ESCAPE_TARGET_HEALTH, PRECISION_MIN_SHOTS, PRECISION_PERCENT)
 from .records import load_contract_progress, load_record, record_path, save_contracts, save_record
+from .settings import Settings, load_settings, save_settings
+from .settings_menu import SettingsMenu
 from .stages import ArenaLevel, ReactorLevel, WAVE_ALERTS, WAVES, WarehouseArena, wave_condition
 from .training import (ENCOUNTERS, KITS, TrainingRecord, TrainingSetup, format_time,
                        load_training_records, save_training_records)
@@ -61,6 +63,7 @@ MENU_STAGES = pygame.Rect(23, 209, 138, 24)
 MENU_LOADOUT = pygame.Rect(171, 209, 138, 24)
 MENU_CONTRACTS = pygame.Rect(319, 209, 138, 24)
 MENU_NEW_CAMPAIGN = pygame.Rect(23, 191, 138, 17)
+MENU_SETTINGS = pygame.Rect(151, 237, 178, 23)
 TRAINING_ENCOUNTER_BUTTONS = (pygame.Rect(44, 59, 190, 33), pygame.Rect(246, 59, 190, 33))
 TRAINING_KIT_BUTTONS = tuple(pygame.Rect(44 + index * 133, 126, 126, 32) for index in range(3))
 TRAINING_VARIANT_BUTTON = pygame.Rect(44, 171, 392, 25)
@@ -69,7 +72,9 @@ TRAINING_START_BUTTON = pygame.Rect(246, 221, 190, 30)
 CONTRACT_BACK = pygame.Rect(63, 219, 166, 28)
 CONTRACT_REFRESH = pygame.Rect(251, 219, 166, 28)
 OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
-PAUSE_BACK_BUTTON = pygame.Rect(130, 194, 220, 30)
+PAUSE_SETTINGS = pygame.Rect(63, 196, 169, 28)
+PAUSE_BACK_BUTTON = pygame.Rect(248, 196, 169, 28)
+MINIMAP_RECT = pygame.Rect(388, 86, 82, 82)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
 CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel)
 NEXT_CHECKPOINT = ("sublevel", "cargo", "yard")
@@ -106,7 +111,6 @@ class Game:
         self.screen = pygame.Surface((WIDTH, HEIGHT))
         self.clock = pygame.time.Clock()
         self.art = Art()
-        self.audio = Audio(not mute)
         self.rng = random.Random(seed)
         self.running = True
         self.state = "menu"
@@ -119,6 +123,12 @@ class Game:
         self.sensitivity = MOUSE_SENSITIVITY
         self.score_path = Path(score_path) if score_path is not None else (
             None if headless else record_path())
+        self.settings_path = self.score_path.with_name("settings.json") if self.score_path else None
+        self.settings = load_settings(self.settings_path) if self.settings_path else Settings()
+        self.audio = Audio(enabled=not (mute or self.settings.muted), volume=self.settings.volume / 100)
+        self.settings_menu = SettingsMenu()
+        self.settings_parent = "menu"
+        self.settings_write_failed = False
         self.arena_score_paths = tuple(
             self.score_path.with_name(f"{self.score_path.stem}{level.record_suffix}{self.score_path.suffix}")
             if self.score_path else None for level in ARENA_LEVELS
@@ -244,6 +254,23 @@ class Game:
         self.fire_held = False
         self.map_held = False
         self.state = state
+
+    def open_settings(self):
+        self.settings_parent = self.state
+        self.open_submenu("settings")
+
+    def close_settings(self):
+        self.open_submenu(self.settings_parent)
+
+    def update_settings(self, **changes):
+        self.settings = self.settings._replace(**changes)
+        self.audio.volume = self.settings.volume / 100
+        self.settings_write_failed = bool(
+            self.settings_path and not save_settings(self.settings_path, self.settings))
+
+    def toggle_sound(self):
+        self.audio.toggle()
+        self.update_settings(muted=self.audio.muted)
 
     @property
     def active_weapon(self):
@@ -727,12 +754,16 @@ class Game:
             elif event.type == pygame.KEYDOWN:
                 self.keys.add(event.key)
                 if event.key == pygame.K_m:
-                    self.audio.toggle()
+                    self.toggle_sound()
                 elif event.key == pygame.K_F11:
                     self.toggle_fullscreen()
+                elif event.key == pygame.K_o and self.state in ("menu", "pause"):
+                    self.open_settings()
                 elif event.key == pygame.K_ESCAPE:
                     if self.state in ("play", "pause"):
                         self.pause()
+                    elif self.state == "settings":
+                        self.close_settings()
                     elif self.state == "inventory":
                         self.close_inventory()
                     elif self.state == "menu":
@@ -757,6 +788,8 @@ class Game:
                     self.stage_menu_key(event.key)
                 elif self.state == "inventory":
                     self.inventory_key(event.key)
+                elif self.state == "settings":
+                    self.settings_menu.key(self, event.key)
                 elif self.state == "choice":
                     if event.key in CHOICE_KEYS:
                         self.choose(CHOICE_KEYS.index(event.key))
@@ -821,12 +854,16 @@ class Game:
                             self.open_choice("loadout")
                         elif MENU_CONTRACTS.collidepoint(cursor):
                             self.state = "contracts"
+                        elif MENU_SETTINGS.collidepoint(cursor):
+                            self.open_settings()
                     elif self.state == "training_menu":
                         self.training_menu_click(self.virtual_mouse())
                     elif self.state == "stage_menu":
                         self.stage_menu_click(self.virtual_mouse())
                     elif self.state == "inventory":
                         self.inventory_click(self.virtual_mouse())
+                    elif self.state == "settings":
+                        self.settings_menu.click(self, self.virtual_mouse())
                     elif self.state == "contracts":
                         cursor = self.virtual_mouse()
                         if CONTRACT_BACK.collidepoint(cursor):
@@ -841,7 +878,9 @@ class Game:
                                 break
                     elif self.state in ("pause", "dead", "win"):
                         cursor = self.virtual_mouse()
-                        if self.state == "pause" and PAUSE_BACK_BUTTON.collidepoint(cursor):
+                        if self.state == "pause" and PAUSE_SETTINGS.collidepoint(cursor):
+                            self.open_settings()
+                        elif self.state == "pause" and PAUSE_BACK_BUTTON.collidepoint(cursor):
                             self.return_from_attempt()
                         elif OVERLAY_BUTTON.collidepoint(cursor):
                             self.confirm_menu()
@@ -2070,13 +2109,50 @@ class Game:
         self.screen.blit(layer, (0, 0))
         self.art.text(self.screen, self.level.name + " / MAPA TATICO", (24, 17), 14, PAPER)
         size, ox, oy = 7, 138, 46
+        bounds = pygame.Rect(0, 0, self.level.width, self.level.height)
+        self.draw_map_area(self.screen, bounds, (ox, oy), size)
+        self.art.text(self.screen, "N", (ox + self.level.width * size + 15, oy), 10, CYAN)
+        self.art.text(self.screen, "VOCE", (24, 91), 9, PAPER)
+        self.art.text(self.screen, "CRIATURAS", (24, 110), 9, RED)
+        self.art.text(self.screen, "SUPRIMENTOS", (24, 129), 9, CYAN)
+        if isinstance(self.level, RailLevel):
+            self.art.text(self.screen, "VAGAO", (24, 148), 9, ORANGE)
+            self.art.text(self.screen, "TRILHO", (24, 167), 9, (161, 137, 103))
+            self.art.text(self.screen, "PLATAFORMA", (24, 186), 9, CYAN)
+            if self.level.blocking_enemies:
+                self.art.text(self.screen, "ALVOS DO SETOR", (24, 205), 9, ORANGE)
+        else:
+            self.art.text(self.screen, "CARTAO", (24, 148), 9, ORANGE)
+            if self.stage == 1:
+                self.art.text(self.screen, "EXTRACAO", (24, 167), 9, CYAN)
+                if self.escape_time is None:
+                    self.art.text(self.screen, "REATOR", (24, 186), 9, VIOLET)
+                if self.reward_chest_position is not None:
+                    self.art.text(self.screen, "BAU", (24, 205), 9, VIOLET)
+        self.art.text(self.screen, "Mantenha TAB pressionado. O combate continua.", (WIDTH // 2, 230), 9, MUTED, "center")
+
+    def draw_minimap(self):
+        self.screen.fill(INK, MINIMAP_RECT)
+        pygame.draw.rect(self.screen, (75, 91, 91), MINIMAP_RECT, 1)
+        view = self.screen.subsurface(MINIMAP_RECT.inflate(-4, -4))
+        size = 6
+        x, y = view.get_rect().center
+        origin = (x - int(self.px * size), y - int(self.py * size))
+        cells = pygame.Rect(int(self.px) - 7, int(self.py) - 7, 15, 15)
+        bounds = pygame.Rect(0, 0, self.level.width, self.level.height)
+        self.draw_map_area(view, cells.clip(bounds), origin, size, explored_only=True)
+
+    def draw_map_area(self, target, bounds, origin, size, *, explored_only=False):
+        ox, oy = origin
         remaining = self.level.total_enemies - self.kills
         on_rails = isinstance(self.level, RailLevel)
         track = self.level.track_cells if on_rails else ()
         guards = {id(enemy) for enemy in self.level.blocking_enemies} if on_rails else set()
-        for y in range(self.level.height):
-            for x in range(self.level.width):
+        for y in range(bounds.top, bounds.bottom):
+            for x in range(bounds.left, bounds.right):
                 known = (x, y) in self.discovered
+                if explored_only and not known:
+                    continue
                 tile = self.level.tile(x, y)
                 color = (25, 36, 42) if tile != "0" else (13, 22, 29)
                 if known:
@@ -2093,18 +2169,18 @@ class Game:
                     color = VIOLET
                 if self.escape_time is not None and (x, y) in self.level.pending_doors:
                     color = CYAN
-                pygame.draw.rect(self.screen, color, (ox + x * size, oy + y * size, size - 1, size - 1))
+                pygame.draw.rect(target, color, (ox + x * size, oy + y * size, size - 1, size - 1))
         for item in self.level.pickups:
             if not item.taken and (int(item.x), int(item.y)) in self.discovered:
                 color = ORANGE if item.kind == "key" else CYAN
-                pygame.draw.rect(self.screen, color, (ox + int(item.x * size) - 1, oy + int(item.y * size) - 1, 3, 3))
+                pygame.draw.rect(target, color, (ox + int(item.x * size) - 1, oy + int(item.y * size) - 1, 3, 3))
         for enemy in self.level.enemies:
             center = (ox + int(enemy.x * size), oy + int(enemy.y * size))
             if id(enemy) in guards:
-                pygame.draw.circle(self.screen, ORANGE, center, 4, 1)
-                pygame.draw.circle(self.screen, RED, center, 2)
+                pygame.draw.circle(target, ORANGE, center, 4, 1)
+                pygame.draw.circle(target, RED, center, 2)
             elif (int(enemy.x), int(enemy.y)) in self.discovered or remaining <= 3:
-                pygame.draw.circle(self.screen, RED, center, 2)
+                pygame.draw.circle(target, RED, center, 2)
         markers = [(self.level.exit, CYAN)]
         chest = self.reward_chest_position
         if chest is not None:
@@ -2119,30 +2195,11 @@ class Game:
         for location, color in markers:
             if location:
                 ex, ey = location
-                pygame.draw.rect(self.screen, color, (ox + int(ex * size) - 2, oy + int(ey * size) - 2, 5, 5), 1)
+                pygame.draw.rect(target, color, (ox + int(ex * size) - 2, oy + int(ey * size) - 2, 5, 5), 1)
         px, py = ox + self.px * size, oy + self.py * size
-        pygame.draw.circle(self.screen, PAPER, (int(px), int(py)), 3)
-        pygame.draw.line(self.screen, PAPER, (px, py),
+        pygame.draw.circle(target, PAPER, (int(px), int(py)), 2 if explored_only else 3)
+        pygame.draw.line(target, PAPER, (px, py),
                          (px + math.cos(self.angle) * 8, py + math.sin(self.angle) * 8), 2)
-        self.art.text(self.screen, "N", (ox + self.level.width * size + 15, oy), 10, CYAN)
-        self.art.text(self.screen, "VOCE", (24, 91), 9, PAPER)
-        self.art.text(self.screen, "CRIATURAS", (24, 110), 9, RED)
-        self.art.text(self.screen, "SUPRIMENTOS", (24, 129), 9, CYAN)
-        if track:
-            self.art.text(self.screen, "VAGAO", (24, 148), 9, ORANGE)
-            self.art.text(self.screen, "TRILHO", (24, 167), 9, (161, 137, 103))
-            self.art.text(self.screen, "PLATAFORMA", (24, 186), 9, CYAN)
-            if guards:
-                self.art.text(self.screen, "ALVOS DO SETOR", (24, 205), 9, ORANGE)
-        else:
-            self.art.text(self.screen, "CARTAO", (24, 148), 9, ORANGE)
-            if self.stage == 1:
-                self.art.text(self.screen, "EXTRACAO", (24, 167), 9, CYAN)
-                if self.escape_time is None:
-                    self.art.text(self.screen, "REATOR", (24, 186), 9, VIOLET)
-                if chest is not None:
-                    self.art.text(self.screen, "BAU", (24, 205), 9, VIOLET)
-        self.art.text(self.screen, "Mantenha TAB pressionado. O combate continua.", (WIDTH // 2, 230), 9, MUTED, "center")
 
     def menu_button(self, label, rect=OVERLAY_BUTTON, accent=ORANGE):
         hover = rect.collidepoint(self.virtual_mouse())
@@ -2176,9 +2233,9 @@ class Game:
         self.menu_button("[F] FASES", MENU_STAGES, CYAN)
         self.menu_button("[V] SOBRECARGA", MENU_LOADOUT, (140, 185, 181))
         self.menu_button("[C] CONTRATOS", MENU_CONTRACTS, (177, 142, 204))
-        text(self.screen, "WASD MOVER   MOUSE MIRAR   ESPACO DASH   Q PULSO   I INVENTARIO",
-             (WIDTH // 2, 240), 8, MUTED, "center")
-        text(self.screen, "M SOM " + ("OFF" if self.audio.muted else "ON"), (25, 256), 8, MUTED)
+        self.menu_button("[O] CONFIGURAÇÕES", MENU_SETTINGS, (140, 185, 181))
+        text(self.screen, "M SOM " + ("OFF" if self.audio.muted or self.audio.volume == 0 else "ON"),
+             (25, 256), 8, MUTED)
         text(self.screen, f"V{__version__}", (455, 256), 8, MUTED, "right")
 
     def draw_stage_menu(self):
@@ -2425,6 +2482,7 @@ class Game:
         if self.state == "pause":
             label = {"training": "VOLTAR AO TREINO", "stage": "VOLTAR AS FASES",
                      "arena": "VOLTAR AS ARENAS"}.get(self.mode, "VOLTAR AO MENU")
+            self.menu_button("[O] CONFIGURAÇÕES", PAUSE_SETTINGS, CYAN)
             self.menu_button(label, PAUSE_BACK_BUTTON, (140, 185, 181))
             text(self.screen, "ESC / ENTER CONTINUAR     BACKSPACE / DELETE VOLTAR",
                  (WIDTH // 2, 236), 9, MUTED, "center")
@@ -2441,6 +2499,9 @@ class Game:
             text(self.screen, f"{shortcut}   ESC {back}", (WIDTH // 2, 228), 9, MUTED, "center")
 
     def render(self):
+        if self.state == "settings":
+            self.settings_menu.draw(self)
+            return
         if self.state == "inventory":
             self.draw_inventory()
             return
@@ -2460,8 +2521,11 @@ class Game:
             self.draw_overlay()
         else:
             self.draw_hud()
-            if self.map_held and self.state == "play":
-                self.draw_map()
+            if self.state == "play":
+                if self.map_held:
+                    self.draw_map()
+                elif self.settings.minimap:
+                    self.draw_minimap()
             if self.state in ("pause", "win", "dead", "choice"):
                 self.draw_overlay()
 

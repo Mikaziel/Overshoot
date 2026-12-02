@@ -10,8 +10,9 @@ import pygame
 
 
 class Audio:
-    def __init__(self, enabled=True):
+    def __init__(self, enabled=True, volume=1.0):
         self.muted = not enabled
+        self.volume = volume
         self.sounds = {}
         try:
             if not pygame.mixer.get_init():
@@ -58,8 +59,8 @@ class Audio:
         return pygame.mixer.Sound(stream)
 
     def play(self, name, volume=.45):
-        if not self.muted and name in self.sounds:
-            self.sounds[name].set_volume(volume)
+        if not self.muted and self.volume > 0 and name in self.sounds:
+            self.sounds[name].set_volume(volume * self.volume)
             self.sounds[name].play()
 
     def toggle(self):
