@@ -357,6 +357,53 @@ class CargoTests(unittest.TestCase):
         self.assertTrue(any(item.kind == "health" for item in level.pickups))
         game.render()
 
+    def test_bonus_returns_along_open_path_and_secret_needs_the_clue(self):
+        game = self.new_game()
+        game.start()
+        game.start(stage=4)
+        game.finish("win")
+        game.confirm_menu()
+        self.assertEqual((game.mode, game.stage), ("stage", 5))
+        level = game.level
+        reachable = level.flow_field(*level.spawn[:2])
+        self.assertIn(tuple(map(int, level.exit)), reachable)
+        for enemy in level.enemies:
+            self.assertIn((int(enemy.x), int(enemy.y)), reachable)
+        game.px, game.py, game.angle = 9.5, 20.5, 0
+        game.interact()
+        self.assertFalse(level.secret_open)
+        game.px, game.py = level.clue
+        game.interact()
+        self.assertTrue(level.clue_read)
+        game.px, game.py, game.angle = 9.5, 20.5, 0
+        game.interact()
+        self.assertTrue(level.secret_open)
+        for enemy in level.enemies:
+            enemy.hp = 0
+        game.kills = level.total_enemies
+        game.finish_shot(False)
+        game.px, game.py = level.exit
+        game.interact()
+        self.assertEqual(game.state, "win")
+        game.render()
+
+    def test_digger_warns_and_can_be_dodged_before_recovery(self):
+        game = self.new_game()
+        game.start("stage", 5)
+        game.px, game.py, game.angle = 24.5, 6.5, 0
+        enemy = Enemy("digger", 21.5, 6.5, cooldown=0)
+        game.level.enemies = [enemy]
+        self.assertTrue(game.update_digger(enemy, .05, 3, True))
+        self.assertEqual(enemy.burrow_target, (24.5, 6.5))
+        self.assertEqual(game.damage_enemy(enemy, 24, CYAN, 0), 0)
+        game.render()
+        game.px, game.py = 24.5, 8.5
+        game.update_digger(enemy, 1, 3, True)
+        self.assertEqual((enemy.x, enemy.y), (24.5, 6.5))
+        self.assertEqual(game.health, 100)
+        self.assertGreater(enemy.burrow_recovery, 0)
+        self.assertEqual(game.damage_enemy(enemy, 24, CYAN, 0), 30)
+
     def test_amplifier_boost_ends_when_it_dies_or_a_wall_blocks_the_link(self):
         game = self.new_game()
         game.start("stage", 4)

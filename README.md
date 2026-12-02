@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.2 — Carga opcional e Sabotador**
+**Versão 0.9.3 — Volta ao Setor 07**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -73,10 +73,15 @@ Um FPS retrô pixelado em Python e Pygame.
   por campanha.
 
 O menu **Fases**, aberto com **F**, lista os mapas na ordem da campanha.
-Clique em uma fase, aperte **1–5** ou use as setas e **Enter**. Cada mapa
+Clique em uma fase, aperte **1–6** ou use as setas e **Enter**. Cada mapa
 abre desde o início com equipamento básico e funciona como partida avulsa,
 com progresso separado da campanha. Ao concluir, escolha **Voltar às fases**.
-Durante a pausa, o mesmo botão volta à lista.
+Durante a pausa, o mesmo botão volta à lista. A **Volta ao Setor 07** é a
+sexta opção. Também pode ser iniciada na tela de vitória do Maquinista.
+O percurso começa na antiga saída e retorna ao ponto de desembarque por
+acessos alterados. Leia o registro na área do reator para descobrir o
+segredo do depósito. O **Escavador** marca o chão antes de emergir. Saia
+da marca e ataque enquanto ele recupera o fôlego.
 
 Depois de derrotar a **Sentinela** na campanha ou no Subnível 03 avulso,
 abra seu baú com **E**. Ele contém uma única arma, com **50% de chance**

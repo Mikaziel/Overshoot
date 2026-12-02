@@ -25,7 +25,7 @@ class Art:
                 shades.append([darkened.subsurface((u, 0, 1, 64)).copy() for u in range(64)])
             self.wall_columns[tile] = shades
         self.monsters = {kind: [self.monster(kind, frame) for frame in range(4)]
-                         for kind in ("runner", "spitter", "brute", "weaver", "flanker", "amplifier", "saboteur")}
+                         for kind in ("runner", "spitter", "brute", "weaver", "flanker", "amplifier", "saboteur", "digger")}
         self.shield_sprites = {front: [self.shield_sprite(frame, front) for frame in range(4)]
                                for front in (False, True)}
         self.sentinel_sprites = {state: self.sentinel_sprite(state) for state in (
@@ -35,6 +35,11 @@ class Art:
         self.machinist_sprites = {state: self.machinist_sprite(state)
                                   for state in ("patrol", "aim_volley", "exposed")}
         self.receiver = self.console(CYAN, "RECEPTOR")
+        self.return_clue = self.console(VIOLET, "REGISTRO")
+        self.burrow_warning = surface((32, 18))
+        pygame.draw.ellipse(self.burrow_warning, (95, 41, 28), (0, 0, 32, 18))
+        pygame.draw.ellipse(self.burrow_warning, ORANGE, (0, 0, 32, 18), 2)
+        pygame.draw.line(self.burrow_warning, PAPER, (16, 4), (16, 12), 2)
         self.rail_switch = self.console(PULSE, "RAMAL")
         self.data_terminal = self.console(VIOLET, "DADOS")
         self.data_drive = surface((32, 24))
@@ -344,6 +349,13 @@ class Art:
             draw.polygon(image, steel, ((18, 12), (24, 8), (30, 11), (32, 17), (27, 21), (20, 20)))
             draw.rect(image, outline, (19, 13, 13, 5))
             draw.line(image, (254, 197, 99), (21, 15), (30, 15), 2)
+        elif kind == "digger":
+            draw.polygon(image, outline, ((5, 49), (14, 21), (24, 9), (35, 21), (44, 49), (24, 58)))
+            draw.polygon(image, (123, 72, 55), ((8, 47), (15, 24), (24, 12), (33, 24), (40, 47), (24, 54)))
+            draw.lines(image, (186, 122, 74), False, ((11, 41), (24, 24), (37, 41)), 3)
+            draw.line(image, ORANGE, (18, 31), (30, 31), 3)
+            for x, y in ((12, 46), (34, 46)):
+                draw.rect(image, PAPER, (x, y + step, 3, 7))
         elif kind == "saboteur":
             image = self.monster("flanker", frame)
             draw.rect(image, INK, (13, 9, 24, 14))

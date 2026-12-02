@@ -30,7 +30,7 @@ from .settings_menu import SettingsMenu
 from .stages import ArenaLevel, ReactorLevel, WAVE_ALERTS, WAVES, WarehouseArena, wave_condition
 from .training import (ENCOUNTERS, KITS, TrainingRecord, TrainingSetup, format_time,
                        load_training_records, save_training_records)
-from .world import Barrier, Enemy, Level, Pickup, Projectile, ray_circle
+from .world import Barrier, Enemy, Level, Pickup, Projectile, ReturnLevel, ray_circle
 
 
 ARENA_LEVELS = (ArenaLevel, WarehouseArena)
@@ -85,7 +85,8 @@ ENEMY_HEIGHTS = {"sentinel": 1.38, "machinist": 1.38, "brute": 1.04}
 ENEMY_HEALTH_COLOR = (96, 224, 115)
 FPS_RECT = pygame.Rect(413, 214, 57, 15)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
-CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel)
+CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel)
+RETURN_STAGE = 5
 NEXT_CHECKPOINT = ("sublevel", "cargo", "yard", "sorting")
 ENTRY_STAGES = {point: stage for stage, point in enumerate(NEXT_CHECKPOINT, start=1)}
 STAGE_BRIEFINGS = (
@@ -94,6 +95,7 @@ STAGE_BRIEFINGS = (
     "Escolte o vagao em dois trechos.",
     "Leve o vagao pelas curvas e limpe a plataforma.",
     "Escolha um ramal e entregue a carga.",
+    "Retorne ao ponto de desembarque por novos acessos.",
 )
 STAGE_ROWS = tuple(pygame.Rect(44, 52 + stage * 27, 392, 25) for stage in range(len(CAMPAIGN_LEVELS)))
 STAGE_KEYS = tuple(pygame.K_1 + stage for stage in range(len(CAMPAIGN_LEVELS)))
@@ -232,6 +234,7 @@ class Game:
             "ESTACAO DE CARGA. Limpe o setor para despachar o vagao.",
             "PATIO DE MANOBRAS. Limpe o setor para despachar o vagao.",
             "TRIAGEM. Use a alavanca para escolher o ramal.",
+            "VOLTA AO SETOR 07. Retorne ao ponto de desembarque.",
         )[stage]
         self.message_time = 4.5
         self.projectiles = []
@@ -466,7 +469,7 @@ class Game:
             elif self.mode == "campaign" and self.stage < len(NEXT_CHECKPOINT) and self.checkpoint:
                 self.resume_checkpoint()
             elif self.mode == "campaign" and self.stage == len(NEXT_CHECKPOINT):
-                self.back_to_menu()
+                self.play_selected_stage(RETURN_STAGE)
             else:
                 self.retry()
         elif self.state == "menu":
@@ -1004,28 +1007,32 @@ class Game:
             return "reward_chest", "[E] ABRIR BAU DA SENTINELA"
         if hit.tile == "X" and hit.distance < 1.45:
             return "sealed", "PASSAGEM SELADA. USE A ROTA PRINCIPAL."
+        if isinstance(self.level, ReturnLevel) and self.is_near(self.level.clue, 1.15):
+            return "return_clue", "[E] LER REGISTRO"
         if hit.tile == "S" and hit.distance < 1.45:
+            if isinstance(self.level, ReturnLevel) and not self.level.clue_read:
+                return None, "PAINEL TRAVADO. Procure um registro."
             return "secret", "[E] EXAMINAR PAREDE"
         if hit.tile == "D" and hit.distance < 1.65:
-            if self.stage and self.level.power is None:
+            if self.stage == 1 and self.level.power is None:
                 return "no_power", "ATIVE O TERMINAL DE ENERGIA"
             if not self.has_key:
                 return "no_key", "REQUER CARTAO VERMELHO"
-            if self.stage and self.level.enemies:
+            if self.stage == 1 and self.level.enemies:
                 return "guarded", "ELIMINE AS CRIATURAS ANTES DE ABRIR A ARENA"
             return "gate", "[E] USAR CARTAO"
-        if self.stage and self.is_near(self.level.shutdown_console, 1.3):
+        if self.stage == 1 and self.is_near(self.level.shutdown_console, 1.3):
             if self.level.sentinel.hp > 0:
                 return "locked_exit", "DERROTE A SENTINELA PARA DESLIGAR O REATOR"
             if self.escape_time is None:
                 return "shutdown", "[E] DESLIGAR REATOR"
         if self.escape_time is None and self.is_near(self.level.power_station, 1.2):
             return "power", "[E] REDIRECIONAR ENERGIA" if self.level.power else "[E] ATIVAR TERMINAL"
-        if self.mod is None and (self.level.secret_open or self.stage):
+        if self.mod is None and (self.level.secret_open or self.stage == 1):
             if self.is_near(self.level.mod_station, 1.15):
                 return "mod", "[E] ESCOLHER MOD DE ARMA"
         if self.is_near(self.level.exit, 1.4):
-            if self.stage:
+            if self.stage == 1:
                 if self.escape_time is None:
                     return "locked_exit", "DESLIGUE O REATOR PARA LIBERAR A EXTRACAO"
                 if self.escape_time > 0:
@@ -1086,6 +1093,10 @@ class Game:
             self.audio.play("key")
             self.notify("PASSAGEM SECRETA! Suprimentos e um mod. +500", 4)
             self.flow_timer = 0
+        elif action == "return_clue":
+            self.level.clue_read = True
+            self.audio.play("ready")
+            self.notify("REGISTRO: parede falsa no depósito, junto à antiga entrada.", 6)
         elif action == "gate":
             self.level.open_gate()
             self.audio.play("door")
@@ -1154,7 +1165,7 @@ class Game:
     def targets_along_ray(self, x, y, dx, dy, distance, extra_radius=0):
         targets = []
         for enemy in self.level.enemies:
-            if enemy.hp <= 0:
+            if enemy.hp <= 0 or enemy.burrow_target is not None:
                 continue
             radius = ENEMIES[enemy.kind]["radius"] + extra_radius
             hit = ray_circle(x, y, dx, dy, enemy.x, enemy.y, radius)
@@ -1185,6 +1196,10 @@ class Game:
         return None, wall.cell if wall.tile == "B" else None
 
     def damage_enemy(self, enemy, amount, color, sparks, *, display=True):
+        if enemy.burrow_target is not None:
+            return 0
+        if enemy.burrow_recovery > 0:
+            amount *= 1.25
         if enemy.shield_blocks(self.px, self.py):
             enemy.alert = True
             if enemy.flash <= 0:
@@ -1355,7 +1370,7 @@ class Game:
                 break
             for enemy in self.level.enemies:
                 reach = PLAYER_RADIUS + ENEMIES[enemy.kind]["radius"] + .06
-                if (enemy.hp > 0 and math.hypot(enemy.x - nx, enemy.y - ny) <= reach
+                if (enemy.hp > 0 and enemy.burrow_target is None and math.hypot(enemy.x - nx, enemy.y - ny) <= reach
                         and self.level.line_of_sight(nx, ny, enemy.x, enemy.y)):
                     self.lunge_time = 0
                     self.recoil = 2.4
@@ -1442,7 +1457,8 @@ class Game:
         for enemy in self.level.enemies:
             dx, dy = enemy.x - self.px, enemy.y - self.py
             distance = math.hypot(dx, dy)
-            if distance > 3.5 or not self.level.line_of_sight(self.px, self.py, enemy.x, enemy.y):
+            if (enemy.burrow_target is not None or distance > 3.5
+                    or not self.level.line_of_sight(self.px, self.py, enemy.x, enemy.y)):
                 continue
             targets.append((distance, enemy))
             self.damage_enemy(enemy, 76 - distance * 5, PULSE, 10)
@@ -1491,10 +1507,10 @@ class Game:
         if self.mode not in ("campaign", "stage") or isinstance(self.level, RailLevel):
             return
         if self.kills == self.level.total_enemies:
-            self.notify("SETOR LIMPO! Desligue o reator na arena." if self.stage
+            self.notify("SETOR LIMPO! Desligue o reator na arena." if self.stage == 1
                         else "SETOR LIMPO! Use o cartao e alcance a saida.", 6)
             self.audio.play("key", .35)
-        elif self.stage and len(self.level.enemies) == 1 and not self.level.sentinel_started:
+        elif self.stage == 1 and len(self.level.enemies) == 1 and not self.level.sentinel_started:
             self.notify("ACESSO A ARENA LIBERADO. Use o cartao no portao.", 5)
         elif self.level.total_enemies - self.kills <= 3:
             self.notify("Ultimas criaturas marcadas no mapa [TAB].", 3)
@@ -1672,6 +1688,8 @@ class Game:
                 distance = dash_dt * 9 + (dt - dash_dt) * speed
             nx, ny = self.level.move(self.px, self.py, dx * distance, dy * distance, PLAYER_RADIUS)
         for enemy in self.level.enemies:
+            if enemy.burrow_target is not None:
+                continue
             ex, ey = nx - enemy.x, ny - enemy.y
             d = math.hypot(ex, ey)
             minimum = PLAYER_RADIUS + ENEMIES[enemy.kind]["radius"]
@@ -1721,7 +1739,7 @@ class Game:
                 self.finish("win")
             elif self.stage == 1 and self.escape_time is not None:
                 self.finish("win")
-            elif not self.stage and self.level.gate_open and self.kills == self.level.total_enemies:
+            elif self.stage in (0, RETURN_STAGE) and self.level.gate_open and self.kills == self.level.total_enemies:
                 self.finish("win")
 
     def update_cargo(self, dt):
@@ -1762,6 +1780,32 @@ class Game:
             self.flow_timer = 0
             self.audio.play("key")
             self.notify("TRANSFERÊNCIA CONCLUÍDA. Sala de manutenção aberta.", 4)
+
+    def update_digger(self, enemy, dt, distance, los):
+        if enemy.burrow_recovery > 0:
+            enemy.burrow_recovery = max(0, enemy.burrow_recovery - dt)
+            return True
+        if enemy.burrow_target is not None:
+            enemy.burrow_time = max(0, enemy.burrow_time - dt)
+            if enemy.burrow_time == 0:
+                x, y = enemy.burrow_target
+                enemy.burrow_target = None
+                enemy.burrow_recovery, enemy.cooldown = 1.65, 4.65
+                if self.level.can_stand(x, y, ENEMIES["digger"]["radius"]):
+                    enemy.x, enemy.y = x, y
+                    if (math.hypot(self.px - x, self.py - y) < .8
+                            and self.level.line_of_sight(x, y, self.px, self.py)):
+                        self.hurt(ENEMIES["digger"]["damage"])
+                self.spark(enemy.x, enemy.y, ORANGE, 9)
+                self.audio.play("door", .45)
+            return True
+        if (los and 2.3 < distance < 7 and enemy.cooldown <= 0
+                and self.level.can_stand(self.px, self.py, ENEMIES["digger"]["radius"])):
+            enemy.burrow_target = (self.px, self.py)
+            enemy.burrow_time = .95
+            self.audio.play("sentinel_aim", .35)
+            return True
+        return False
 
     def update_saboteur(self, enemy, dt):
         level = self.level
@@ -1823,6 +1867,8 @@ class Game:
             dx, dy = self.px - enemy.x, self.py - enemy.y
             distance = max(.001, math.hypot(dx, dy))
             los = self.level.line_of_sight(enemy.x, enemy.y, self.px, self.py)
+            if enemy.kind == "digger" and self.update_digger(enemy, dt, distance, los):
+                continue
             if los and distance < 8:
                 enemy.alert = True
             if not enemy.alert:
@@ -2000,6 +2046,9 @@ class Game:
             for rail in self.level.rails:
                 for start, end in zip(rail, rail[1:]):
                     self.draw_floor_line(start, end, horizon, (108, 109, 91), 2)
+        for enemy in self.level.enemies:
+            if enemy.burrow_target is not None:
+                self.draw_floor_line((enemy.x, enemy.y), enemy.burrow_target, horizon, ORANGE, 2)
         if isinstance(self.level, SortingLevel):
             boss = self.level.machinist
             if self.level.boss_started and boss.hp > 0 and boss.pattern == "aim_volley":
@@ -2055,6 +2104,9 @@ class Game:
             self.screen.blit(strip, (column * 2, top))
         sprites = []
         for enemy in self.level.enemies:
+            if enemy.burrow_target is not None:
+                sprites.append((*enemy.burrow_target, self.art.burrow_warning, .24, 0, False))
+                continue
             tall = ENEMY_HEIGHTS.get(enemy.kind, .87)
             if enemy.kind == "sentinel":
                 image = self.art.sentinel_sprites[enemy.pattern]
@@ -2065,7 +2117,7 @@ class Game:
                 image = (self.art.shield_sprites[enemy.shield_blocks(self.px, self.py)][frame]
                          if enemy.kind == "shield" else self.art.monsters[enemy.kind][frame])
             sprites.append((enemy.x, enemy.y, image, tall, 0,
-                            enemy.flash > 0 or enemy.attack > 0, enemy))
+                            enemy.flash > 0 or enemy.attack > 0 or enemy.burrow_recovery > 0, enemy))
         for item in self.level.pickups:
             if not item.taken:
                 bob = .025 + math.sin(self.elapsed * 3 + item.x) * .018
@@ -2098,6 +2150,8 @@ class Game:
                     sprites.append((*self.level.data_position, self.art.data_drive, .34, .05, False))
             for position in self.level.receivers:
                 sprites.append((*position, self.art.receiver, .64, 0, False))
+        if isinstance(self.level, ReturnLevel):
+            sprites.append((*self.level.clue, self.art.return_clue, .61, 0, False))
         if self.level.power_station and self.escape_time is None:
             sprites.append((*self.level.power_station, self.art.terminal, .63, 0, False))
         if self.stage == 1:
@@ -2109,7 +2163,7 @@ class Game:
             else:
                 for x, y in self.level.pending_doors:
                     sprites.append((x + .5, y + .5, self.art.shortcut_sign, .25, .78, False))
-        if self.mod is None and self.level.mod_station and (self.level.secret_open or self.stage):
+        if self.mod is None and self.level.mod_station and (self.level.secret_open or self.stage == 1):
             sprites.append((*self.level.mod_station, self.art.mod_station, .47, 0, False))
         for enemy in self.level.enemies:
             if enemy.web_cell is not None:
@@ -2320,13 +2374,15 @@ class Game:
                              "ACOMPANHE O VAGAO" if self.level.cart_target is not None else "DESPACHE O VAGAO [E]")
         elif self.stage == 1 and self.level.power is None:
             objective = "ATIVE O TERMINAL DE ENERGIA"
+        elif self.stage == RETURN_STAGE:
+            objective = "LIMPE A ROTA DE VOLTA" if self.level.enemies else "RETORNE AO DESEMBARQUE"
         elif not self.has_key:
             objective = "ENCONTRE O CARTAO"
-        elif self.stage and self.level.sentinel_started and self.level.sentinel.hp > 0:
+        elif self.stage == 1 and self.level.sentinel_started and self.level.sentinel.hp > 0:
             objective = "DERROTE A SENTINELA"
-        elif self.stage and self.level.sentinel_started and self.level.sentinel.hp <= 0:
+        elif self.stage == 1 and self.level.sentinel_started and self.level.sentinel.hp <= 0:
             objective = "DESLIGUE O REATOR"
-        elif self.stage and not self.level.sentinel_started and not self.level.enemies:
+        elif self.stage == 1 and not self.level.sentinel_started and not self.level.enemies:
             objective = "ENTRE NA ARENA DA SENTINELA"
         elif self.kills < self.level.total_enemies:
             objective = "ELIMINE AS CRIATURAS"
@@ -2551,7 +2607,7 @@ class Game:
             self.menu_button("[N] NOVA CAMPANHA", MENU_NEW_CAMPAIGN, (157, 131, 103))
         else:
             self.menu_button("[ENTER] CAMPANHA", MENU_CAMPAIGN)
-            text(self.screen, f"{len(CAMPAIGN_LEVELS)} FASES | {self.loadout.upper()}",
+            text(self.screen, f"{len(NEXT_CHECKPOINT) + 1} FASES | {self.loadout.upper()}",
                  (MENU_CAMPAIGN.centerx, 196), 8, MUTED, "center")
         if self.checkpoint_write_failed:
             text(self.screen, "FALHA AO GRAVAR O CHECKPOINT", (WIDTH // 2, 119), 9, ORANGE, "center")
@@ -2772,12 +2828,12 @@ class Game:
             title, color, button = "PAUSA", PAPER, "CONTINUAR  >"
         elif self.state == "win":
             title = ("SETOR SOB CONTROLE", "EXTRACAO CONCLUIDA", "CARGA ENTREGUE",
-                     "PATIO LIBERADO", "CAMPANHA CONCLUIDA")[self.stage]
+                     "PATIO LIBERADO", "CAMPANHA CONCLUIDA", "RETORNO CONCLUIDO")[self.stage]
             color = CYAN
             if next_stage:
                 button = f"SEGUIR PARA {CAMPAIGN_LEVELS[self.stage + 1].name}  >"
             elif self.mode == "campaign":
-                button = "VOLTAR AO MENU  >"
+                button = "JOGAR A FASE EXTRA  >"
             elif self.mode == "stage":
                 title, button = "FASE CONCLUIDA", "VOLTAR AS FASES  >"
             elif self.mode == "arena":

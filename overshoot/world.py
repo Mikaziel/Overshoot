@@ -34,6 +34,9 @@ class Enemy:
     web_cell: Optional[Tuple[int, int]] = None
     shield_angle: float = 0
     link: Optional["Enemy"] = field(default=None, repr=False, compare=False)
+    burrow_target: Optional[Tuple[float, float]] = None
+    burrow_time: float = 0
+    burrow_recovery: float = 0
     max_hp: float = field(init=False)
 
     def shield_blocks(self, x, y):
@@ -282,6 +285,30 @@ class Level(GridLevel):
             return
         super().open_secret()
         self.pickups.extend([Pickup("shells", 11.5, 20.5), Pickup("health", 11.5, 21.5)])
+
+
+class ReturnLevel(Level):
+    name = "VOLTA AO SETOR 07"
+    spawn = (24.5, 2.5, math.pi / 2)
+    exit = (5.5, 20.5)
+    clue = (21.5, 5.5)
+
+    def __init__(self):
+        super().__init__()
+        self.open_gate()
+        self.clue_read = False
+        for x in range(4, 7):
+            self.grid[14][x] = "X"
+        self.carve(8, 18, 12, 19)
+        self.populate((("digger", 23.5, 7.5), ("spitter", 19.5, 6.5),
+                       ("amplifier", 12.5, 10.5), ("runner", 15.5, 11.5),
+                       ("digger", 13.5, 17.5), ("shield", 11.5, 20.5),
+                       ("runner", 5.5, 20.5)))
+        self.pickups = [Pickup("shells", 22.5, 5.5), Pickup("health", 14.5, 11.5),
+                        Pickup("shells", 12.5, 17.5)]
+
+    def protected_cells(self):
+        return super().protected_cells() | {tuple(map(int, self.clue)), self.secret}
 
 
 def ray_circle(x, y, dx, dy, cx, cy, radius):
