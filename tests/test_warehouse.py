@@ -16,7 +16,8 @@ import pygame
 from overshoot.config import (DASH_RECHARGE, EXTRACTION_INTERVAL, FAST_DASH_RECHARGE,
                               OVERLOAD_MAX, OVERLOAD_PER_HIT, PULSE_RIFLE, RAM_GAUNTLET,
                               SENTINEL_REWARDS, STARTER_WEAPONS, UPGRADED_OVERLOAD_PER_HIT)
-from overshoot.game import ARENA_SUPPLIES, Game, INVENTORY_NEXT_WAVE, INVENTORY_SLOTS, MENU_ARENA
+from overshoot.game import (ARENA_SUPPLIES, Game, INVENTORY_NEXT_WAVE, INVENTORY_ROWS,
+                            INVENTORY_SLOTS, MENU_ARENA)
 from overshoot.records import load_record, save_record
 from overshoot.stages import ArenaLevel, WarehouseArena, wave_roster
 
@@ -174,15 +175,18 @@ class WarehouseTests(unittest.TestCase):
         while game.wave < wave:
             game.level.enemies.clear()
             game.update(0)
+            if game.choice == "endless":
+                self.press(pygame.K_2)
             self.assertEqual(game.choice, "reward")
-            self.assertNotIn("sentinel_crate", game.reward_offers)
+            if game.wave % EXTRACTION_INTERVAL:
+                self.assertNotIn("sentinel_crate", game.reward_offers)
             game.choose(next(i for i, reward in enumerate(game.reward_offers)
                              if reward in ARENA_SUPPLIES))
         game.level.enemies.clear()
         game.update(0)
         self.assertEqual((game.wave, game.state, game.choice), (wave, "choice", "endless"))
 
-    def test_sentinel_crate_equips_either_weapon_before_starting_wave_six(self):
+    def test_sentinel_crates_can_equip_both_weapons_in_either_arena(self):
         game = self.game
         game.start()
         game.finish("win")
@@ -220,7 +224,32 @@ class WarehouseTests(unittest.TestCase):
                 self.assertEqual((game.state, game.wave), ("play", EXTRACTION_INTERVAL + 1))
                 self.assertEqual(game.campaign_path.read_bytes(), campaign_save)
 
-    def test_sentinel_crate_is_an_optional_reward_only_after_wave_five(self):
+                self.reach_extraction(10)
+                self.press(pygame.K_2)
+                self.assertNotIn("sentinel_crate", game.reward_offers)
+                game.choose(next(i for i, reward in enumerate(game.reward_offers)
+                                 if reward in ARENA_SUPPLIES))
+                self.reach_extraction(15)
+                self.press(pygame.K_2)
+                self.assertEqual(len(set(game.reward_offers)), 3)
+                self.assertTrue(set(ARENA_SUPPLIES) & set(game.reward_offers))
+                game.render()
+                other_weapon, = (candidate for candidate in SENTINEL_REWARDS if candidate != weapon)
+                self.press(pygame.K_1 + game.reward_offers.index("sentinel_crate"))
+                self.assertEqual((game.state, game.wave), ("inventory", 15))
+                self.assertEqual(game.owned_weapons, (*STARTER_WEAPONS, weapon, other_weapon))
+                self.assertEqual(game.inventory_selection, other_weapon)
+                game.render()
+                self.click(INVENTORY_ROWS[0].center)
+                self.click(INVENTORY_ROWS[3].center)
+                self.assertEqual(game.inventory_selection, other_weapon)
+                self.press(pygame.K_1 + (1 - arena))
+                self.press(pygame.K_RETURN)
+                self.assertEqual((game.state, game.wave), ("play", 16))
+                self.assertEqual(set(game.weapon_slots), set(SENTINEL_REWARDS))
+                self.assertEqual(game.campaign_path.read_bytes(), campaign_save)
+
+    def test_skipped_sentinel_crates_return_at_the_next_extraction(self):
         game = self.game
         game.start("arena")
         self.reach_extraction(EXTRACTION_INTERVAL)
@@ -234,6 +263,24 @@ class WarehouseTests(unittest.TestCase):
         game.choose(next(i for i, reward in enumerate(game.reward_offers) if reward in ARENA_SUPPLIES))
         self.assertEqual(game.owned_weapons, STARTER_WEAPONS)
         self.reach_extraction(EXTRACTION_INTERVAL * 2)
+        self.press(pygame.K_2)
+        with patch.object(game.rng, "choice", return_value=RAM_GAUNTLET) as roll:
+            self.press(pygame.K_1 + game.reward_offers.index("sentinel_crate"))
+            roll.assert_called_once_with(SENTINEL_REWARDS)
+        self.press(pygame.K_RETURN)
+        self.assertEqual(game.owned_weapons, (*STARTER_WEAPONS, RAM_GAUNTLET))
+
+        self.reach_extraction(15)
+        self.press(pygame.K_2)
+        self.assertIn("sentinel_crate", game.reward_offers)
+        game.choose(next(i for i, reward in enumerate(game.reward_offers) if reward in ARENA_SUPPLIES))
+        self.reach_extraction(20)
+        self.press(pygame.K_2)
+        self.press(pygame.K_1 + game.reward_offers.index("sentinel_crate"))
+        self.assertEqual(game.inventory_selection, PULSE_RIFLE)
+        self.press(pygame.K_RETURN)
+        self.assertEqual(game.owned_weapons, (*STARTER_WEAPONS, RAM_GAUNTLET, PULSE_RIFLE))
+        self.reach_extraction(25)
         self.press(pygame.K_2)
         self.assertNotIn("sentinel_crate", game.reward_offers)
 

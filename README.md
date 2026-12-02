@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.4 — Caixa da Sentinela**
+**Versão 0.8.5 — Caixa da Sentinela na onda 15**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -36,11 +36,14 @@ Um FPS retrô pixelado em Python e Pygame.
   de 17 para 25 a carga por acerto. Uma vez escolhido, cada bônus sai do sorteio.
   A **Reserva mista** oferece 18 de vida e 4 cartuchos. Você pode voltar da
   escolha de mod com **Esc** para rever as mesmas recompensas.
-  Se continuar após a **onda 5**, uma das três opções é a **Caixa da Sentinela**.
-  Ela contém a **Carabina Sentinela** ou a **Manopla de Investida**, com 50%
-  de chance para cada. A arma fica disponível até o fim da incursão.
-  Escolha a caixa para abrir o inventário, equipe a arma com **1** ou **2**
-  e pressione **Enter** para iniciar a onda 6.
+  Se continuar após a **onda 5**, uma das três opções é a **Caixa da
+  Sentinela**. Se escolher outra recompensa, a caixa reaparece na próxima
+  extração. A primeira caixa aberta sorteia a **Carabina Sentinela** ou a
+  **Manopla de Investida**, com 50% de chance para cada. A partir da **onda 15**,
+  a segunda caixa fica disponível nas extrações depois que você coletar a primeira.
+  Ela entrega a arma que falta. As armas ficam no inventário até o fim da
+  incursão. Equipe a arma com **1** ou **2** e pressione **Enter** para iniciar
+  a próxima onda.
 - **Contratos** — abra o painel com **C** no menu para ver três desafios da
   campanha. Eles valem pontos e o jogo guarda os que você já completou.
 
