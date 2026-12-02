@@ -24,6 +24,8 @@ from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         ESCAPE_TARGET_HEALTH, ESCAPE_TARGET_KILLS, PRECISION_MIN_SHOTS,
                         PRECISION_PERCENT, SECTOR_TARGET_HEALTH, SECTOR_TARGET_SECONDS,
                         YARD_TARGET_SECONDS, ContractProgress)
+from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, BET_POINTS, BET_TIME_LIMIT,
+                        DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, ArenaBet, ArenaRun)
 from .records import load_contract_progress, load_record, record_path, save_contracts, save_record
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
@@ -57,6 +59,8 @@ ARENA_REWARDS = {
     "charge": ("RECARGA", "Encha a barra de Sobrecarga."),
     "dash": ("DASH RAPIDO", "Recarga reduzida de 1,6 para 1,15 s."),
     "capacitor": ("CAPACITOR", "Cada acerto carrega 25 da Sobrecarga."),
+    "dash_pulse": ("PULSO DO DASH", "1º acerto após o dash dá +12 de Sobrecarga."),
+    "impact_swap": ("TROCA DE IMPACTO", "Acerte, troque de arma e acerte de novo: +25% de dano."),
     "sentinel_crate": ("CAIXA DA SENTINELA", "Carabina ou Manopla por esta incursão (50% cada)."),
 }
 ARENA_SUPPLIES = ("health", "shells", "supplies")
@@ -76,6 +80,12 @@ TRAINING_START_BUTTON = pygame.Rect(246, 221, 190, 30)
 CONTRACT_BACK = pygame.Rect(63, 219, 166, 28)
 CONTRACT_REFRESH = pygame.Rect(251, 219, 166, 28)
 OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
+ARENA_REPORT_BUTTON = pygame.Rect(130, 204, 220, 26)
+REPORT_TABS = (pygame.Rect(38, 62, 194, 24), pygame.Rect(248, 62, 194, 24))
+REPORT_BACK = pygame.Rect(38, 231, 154, 25)
+REPORT_PREVIOUS = pygame.Rect(334, 231, 46, 25)
+REPORT_NEXT = pygame.Rect(396, 231, 46, 25)
+REPORT_PAGE_SIZE = 6
 PAUSE_SETTINGS = pygame.Rect(63, 196, 169, 28)
 PAUSE_BACK_BUTTON = pygame.Rect(248, 196, 169, 28)
 MINIMAP_RECT = pygame.Rect(388, 86, 82, 82)
@@ -188,6 +198,7 @@ class Game:
         self.sentinel_reward = None
         self.reward_claimed = False
         self.arena_sentinel_weapons = []
+        self.arena_run = ArenaRun() if mode == "arena" else None
         self.burst_remaining = 0
         self.burst_timer = 0.0
         self.burst_charged = False
@@ -602,6 +613,7 @@ class Game:
 
     def start_wave(self):
         self.wave += 1
+        self.arena_run.start_wave(self.elapsed)
         self.reward_offers = ()
         self.arena_mod_offers = ()
         self.burst_remaining = 0
@@ -625,14 +637,36 @@ class Game:
     def check_wave_end(self):
         if self.mode == "arena" and not self.level.enemies:
             self.waves_cleared = self.wave
+            self.resolve_arena_bet(completed=True)
             self.projectiles.clear()
             self.level.barriers.clear()
             if self.waves_cleared % EXTRACTION_INTERVAL == 0:
+                self.arena_run.bet_offer = tuple(ARENA_BETS)[self.rng.randrange(len(ARENA_BETS))]
                 self.open_choice("endless")
             else:
                 self.open_wave_rewards()
             return True
         return False
+
+    def break_arena_bet(self, condition):
+        if self.arena_run is not None and self.arena_run.bet is not None:
+            bet = self.arena_run.bet
+            if bet.kind == condition and bet.wave == self.wave:
+                bet.failed = True
+
+    def resolve_arena_bet(self, *, completed):
+        run = self.arena_run
+        bet = run.bet
+        if bet is None:
+            return
+        won = completed and bet.wave == self.wave and bet.valid_at(self.elapsed)
+        run.bet_outcome = won
+        run.bet = None
+        if won:
+            run.bets_won += 1
+            self.score += BET_POINTS
+        else:
+            run.bets_failed += 1
 
     def open_choice(self, choice):
         self.choice = choice
@@ -653,6 +687,8 @@ class Game:
             upgrades.append("dash")
         if self.overload_per_hit == OVERLOAD_PER_HIT:
             upgrades.append("capacitor")
+        if self.arena_run is not None:
+            upgrades.extend(key for key in ("dash_pulse", "impact_swap") if key not in self.arena_run.upgrades)
         return tuple(upgrades)
 
     def arena_crate_rewards(self):
@@ -679,6 +715,9 @@ class Game:
             return tuple(ARENA_REWARDS[key] for key in self.reward_offers)
         if self.choice == "mod":
             return tuple((MODS[key].name, MODS[key].detail) for key in self.mod_options())
+        if self.choice == "endless" and self.arena_run.bet_offer is not None:
+            title, detail = ARENA_BETS[self.arena_run.bet_offer]
+            return (*CHOICES["endless"], (f"APOSTAR · {title} (+{BET_POINTS} PTS)", detail))
         return CHOICES[self.choice]
 
     def mod_options(self):
@@ -688,6 +727,7 @@ class Game:
         if reward == "sentinel_crate":
             weapon = self.rng.choice(self.arena_crate_rewards())
             self.arena_sentinel_weapons.append(weapon)
+            self.arena_run.history.append((self.wave, WEAPONS[weapon]["name"]))
             self.audio.play("key")
             self.open_inventory(weapon, after_wave=True)
             return
@@ -713,6 +753,9 @@ class Game:
         elif reward == "charge":
             self.overload_charge = OVERLOAD_MAX
             self.overheat = 0
+        if reward in ARENA_IMPROVEMENTS and reward not in self.arena_run.upgrades:
+            self.arena_run.upgrades.add(reward)
+            self.arena_run.history.append((self.wave, ARENA_REWARDS[reward][0]))
         self.start_wave()
 
     def choose(self, index):
@@ -734,6 +777,8 @@ class Game:
             if index == 0:
                 self.finish("win")
             else:
+                if index == 2:
+                    self.arena_run.bet = ArenaBet(self.arena_run.bet_offer, self.wave + 1)
                 self.open_wave_rewards()
         elif self.choice == "rail_route":
             branch = SortingLevel.routes[index]
@@ -755,6 +800,7 @@ class Game:
         elif self.choice == "mod":
             self.mod = self.mod_options()[index]
             if self.mode == "arena":
+                self.arena_run.history.append((self.wave, "MOD · " + MODS[self.mod].name))
                 self.start_wave()
             else:
                 if self.stage == 0:
@@ -832,6 +878,8 @@ class Game:
                             self.open_choice("reward")
                         elif self.mode != "arena":
                             self.resume_play()
+                    elif self.state == "arena_report":
+                        self.state = self.arena_result_state
                     elif self.state in ("win", "dead"):
                         self.return_from_attempt()
                     else:
@@ -846,6 +894,13 @@ class Game:
                     self.inventory_key(event.key)
                 elif self.state == "settings":
                     self.settings_menu.key(self, event.key)
+                elif self.state == "arena_report":
+                    if event.key in CHOICE_KEYS[:2]:
+                        self.arena_report_tab = CHOICE_KEYS.index(event.key)
+                    elif self.arena_report_tab and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                        self.move_arena_report_page(1 if event.key == pygame.K_RIGHT else -1)
+                elif self.mode == "arena" and self.state in ("win", "dead") and event.key == pygame.K_b:
+                    self.open_arena_report()
                 elif self.state == "choice":
                     if event.key in CHOICE_KEYS:
                         self.choose(CHOICE_KEYS.index(event.key))
@@ -937,8 +992,13 @@ class Game:
                             if self.choice_rect(index).collidepoint(cursor):
                                 self.choose(index)
                                 break
+                    elif self.state == "arena_report":
+                        self.click_arena_report(self.virtual_mouse())
                     elif self.state in ("pause", "dead", "win"):
                         cursor = self.virtual_mouse()
+                        if self.mode == "arena" and self.state != "pause" and ARENA_REPORT_BUTTON.collidepoint(cursor):
+                            self.open_arena_report()
+                            continue
                         if self.state == "pause" and PAUSE_SETTINGS.collidepoint(cursor):
                             self.open_settings()
                         elif self.state == "pause" and PAUSE_BACK_BUTTON.collidepoint(cursor):
@@ -961,7 +1021,10 @@ class Game:
 
     def switch_weapon(self, index):
         if self.weapon != index:
+            previous = self.active_weapon
             self.weapon = index
+            if self.arena_run is not None and self.state == "play":
+                self.arena_run.switch_weapon(previous, self.active_weapon, self.elapsed)
             self.burst_remaining = 0
             self.muzzle = 0
             self.cooldown = max(self.cooldown, .18)
@@ -982,6 +1045,12 @@ class Game:
         if self.dash_direction == (0.0, 0.0):
             self.dash_direction = (math.cos(self.angle), math.sin(self.angle))
         self.dash_time, self.dash_cooldown = .15, self.dash_recharge
+        run = self.arena_run
+        if run is not None:
+            if "dash" in run.upgrades:
+                run.activations["dash"] += 1
+            if "dash_pulse" in run.upgrades:
+                run.dash_until = self.elapsed + DASH_PULSE_SECONDS
         self.audio.play("dash", .24)
 
     def actors(self):
@@ -1195,7 +1264,7 @@ class Game:
         self.spark(x + dx * (wall.distance - .025), y + dy * (wall.distance - .025), ORANGE, 2)
         return None, wall.cell if wall.tile == "B" else None
 
-    def damage_enemy(self, enemy, amount, color, sparks, *, display=True):
+    def damage_enemy(self, enemy, amount, color, sparks, *, display=True, source=None):
         if enemy.burrow_target is not None:
             return 0
         if enemy.burrow_recovery > 0:
@@ -1217,6 +1286,8 @@ class Game:
         elif enemy.kind == "sentinel":
             amount *= 1.25
             color = PULSE
+        if self.arena_run is not None and source is not None:
+            self.arena_run.damage[source] += min(max(0, enemy.hp), amount)
         enemy.hp -= amount
         if display:
             self.record_damage(enemy, amount)
@@ -1256,15 +1327,39 @@ class Game:
                     self.spark(cell[0] + .5, cell[1] + .5, VIOLET, 12)
                     self.audio.play("ricochet", .37)
 
+    def gain_overload(self, amount):
+        if self.overload_charge >= OVERLOAD_MAX:
+            return
+        self.overload_charge = min(OVERLOAD_MAX, self.overload_charge + amount)
+        if self.overload_charge == OVERLOAD_MAX:
+            self.audio.play("ready", .4)
+            self.notify("SOBRECARGA PRONTA. Pressione [Q].", 3)
+
+    def arena_weapon_landed(self, weapon, damage, multiplier):
+        run = self.arena_run
+        if run is None or damage <= 0:
+            return
+        run.last_hit_weapon, run.last_hit_at = weapon, self.elapsed
+        if multiplier > 1:
+            run.swap_weapon = None
+            run.activations["impact_swap"] += 1
+            self.notify("TROCA DE IMPACTO | DANO +25%", 1.4)
+        if self.elapsed <= run.dash_until:
+            run.dash_until = -1
+            if self.overload_charge < OVERLOAD_MAX:
+                run.activations["dash_pulse"] += 1
+                self.notify("PULSO DO DASH | SOBRECARGA", 1.4)
+                self.gain_overload(DASH_PULSE_CHARGE)
+
     def finish_shot(self, landed, charge=False):
         if landed:
             self.shots_hit += 1
             self.hitmarker = .16
-            if charge and self.overload_charge < OVERLOAD_MAX:
-                self.overload_charge = min(OVERLOAD_MAX, self.overload_charge + self.overload_per_hit)
-                if self.overload_charge == OVERLOAD_MAX:
-                    self.audio.play("ready", .4)
-                    self.notify("SOBRECARGA PRONTA. Pressione [Q].", 3)
+            if charge:
+                if (self.arena_run is not None and "capacitor" in self.arena_run.upgrades
+                        and self.overload_charge + OVERLOAD_PER_HIT < OVERLOAD_MAX):
+                    self.arena_run.activations["capacitor"] += 1
+                self.gain_overload(self.overload_per_hit)
         self.level.enemies[:] = [e for e in self.level.enemies if e.hp > 0]
         if self.evacuation_checkpoint_pending:
             self.save_checkpoint("evacuation")
@@ -1326,6 +1421,7 @@ class Game:
             if math.hypot(enemy.x - self.px, enemy.y - self.py) < 7.5:
                 enemy.alert = True
         impacted, barriers = {}, set()
+        multiplier = self.arena_run.weapon_multiplier(weapon, self.elapsed) if self.arena_run else 1
         can_bounce = weapon == PISTOL and self.mod == "ricochet"
         for _ in range(spec["pellets"]):
             angle = self.angle + self.rng.uniform(-spec["spread"], spec["spread"])
@@ -1335,7 +1431,8 @@ class Game:
             if hit is not None:
                 distance, enemy = hit
                 damage = spec["damage"] * (max(.45, 1 - distance / 22) if shotgun else 1)
-                applied = self.damage_enemy(enemy, damage, hit_color, 3, display=not shotgun)
+                applied = self.damage_enemy(enemy, damage * multiplier, hit_color, 3,
+                                            display=not shotgun, source=weapon)
                 target = id(enemy)
                 _, previous_damage = impacted.get(target, (enemy, 0))
                 impacted[target] = enemy, previous_damage + applied
@@ -1347,6 +1444,8 @@ class Game:
                     self.shotgun_impact(enemy)
         self.damage_barriers(barriers)
         self.finish_shot(bool(impacted), charge=charge)
+        if self.arena_run is not None:
+            self.arena_weapon_landed(weapon, sum(damage for _, damage in impacted.values()), multiplier)
         return bool(impacted)
 
     def advance_lunge(self, dt):
@@ -1375,21 +1474,27 @@ class Game:
                     self.lunge_time = 0
                     self.recoil = 2.4
                     self.audio.play("sentinel_crash", .45)
-                    self.damage_enemy(enemy, spec["damage"], PULSE, 12)
+                    multiplier = (self.arena_run.weapon_multiplier(RAM_GAUNTLET, self.elapsed)
+                                  if self.arena_run else 1)
+                    damage = self.damage_enemy(enemy, spec["damage"] * multiplier, PULSE, 12,
+                                               source=RAM_GAUNTLET)
                     if self.mod == "shockwave":
-                        self.gauntlet_shockwave(enemy)
+                        damage += self.gauntlet_shockwave(enemy, multiplier)
                     self.finish_shot(True, charge=True)
+                    self.arena_weapon_landed(RAM_GAUNTLET, damage, multiplier)
                     return x, y
             x, y = nx, ny
         return x, y
 
-    def gauntlet_shockwave(self, impact):
+    def gauntlet_shockwave(self, impact, multiplier=1):
+        damage = 0
         for enemy in self.level.enemies:
             if enemy is impact or enemy.hp <= 0:
                 continue
             if (math.hypot(enemy.x - impact.x, enemy.y - impact.y) <= 1.4
                     and self.level.line_of_sight(impact.x, impact.y, enemy.x, enemy.y)):
-                self.damage_enemy(enemy, 30, VIOLET, 6)
+                damage += self.damage_enemy(enemy, 30 * multiplier, VIOLET, 6, source=RAM_GAUNTLET)
+        return damage
 
     def shotgun_impact(self, enemy):
         if enemy.kind in ("sentinel", "machinist"):
@@ -1415,6 +1520,7 @@ class Game:
         if self.overload_charge < OVERLOAD_MAX:
             self.notify("SOBRECARGA INCOMPLETA. Acerte mais criaturas.", 1.6)
             return
+        self.break_arena_bet("no_overload")
         self.overload_charge = 0
         self.burst_remaining = 0
         self.overheat = OVERLOAD_COOLDOWN
@@ -1446,7 +1552,7 @@ class Game:
             extent = wall.distance
             damage, color = 84, PULSE
         for _, enemy in targets:
-            self.damage_enemy(enemy, damage, color, 12)
+            self.damage_enemy(enemy, damage, color, 12, source="overload")
         for step in range(1, math.ceil(extent * 3)):
             distance = step / 3
             self.spark(self.px + dx * distance, self.py + dy * distance, color, 2)
@@ -1461,7 +1567,7 @@ class Game:
                     or not self.level.line_of_sight(self.px, self.py, enemy.x, enemy.y)):
                 continue
             targets.append((distance, enemy))
-            self.damage_enemy(enemy, 76 - distance * 5, PULSE, 10)
+            self.damage_enemy(enemy, 76 - distance * 5, PULSE, 10, source="overload")
             if enemy.hp > 0 and enemy.kind not in ("sentinel", "machinist") and distance > .01:
                 push = 1.15 - distance * .16
                 enemy.x, enemy.y = self.level.move(enemy.x, enemy.y, dx / distance * push,
@@ -1526,6 +1632,8 @@ class Game:
     def hurt(self, amount):
         if self.state != "play":
             return
+        if amount > 0:
+            self.break_arena_bet("no_damage")
         self.health = max(0, self.health - amount)
         self.damage_flash = .30
         self.audio.play("hurt", .38)
@@ -1621,6 +1729,7 @@ class Game:
         if self.mode == "training":
             self.complete_training_attempt(state)
         elif self.mode == "arena":
+            self.resolve_arena_bet(completed=False)
             result = (self.waves_cleared, self.score)
             if result > self.best_run:
                 self.arena_records[self.selected_arena] = result
@@ -2402,6 +2511,18 @@ class Game:
         d.rect(self.screen, ORANGE, (10, 10, 2, 24))
         text(self.screen, subtitle, (18, 13), 8, MUTED)
         text(self.screen, objective, (18, 23), 9, PAPER)
+        if self.arena_run is not None and self.arena_run.bet is not None:
+            bet = self.arena_run.bet
+            if bet.wave == self.wave:
+                if not bet.valid_at(self.elapsed):
+                    label = "APOSTA FALHOU"
+                elif bet.kind == "speed":
+                    left = max(0, BET_TIME_LIMIT - (self.elapsed - bet.started_at))
+                    label = f"APOSTA | {left:.1f} s RESTANTES"
+                else:
+                    label = "APOSTA | " + ARENA_BETS[bet.kind][0]
+                d.rect(self.screen, INK, (10, 35, 176, 11))
+                text(self.screen, label, (18, 36), 8, ORANGE)
         d.rect(self.screen, INK, (366, 10, 104, 30))
         text(self.screen, f"BAIXAS {self.kills:02d}/{self.level.total_enemies}", (462, 13), 10, PAPER, "right")
         seconds = int(self.elapsed)
@@ -2770,8 +2891,11 @@ class Game:
                     detail = f"Receba {WEAPONS[rewards[0]]['name']} para esta incursão."
             text(self.screen, detail, (rect.x + 13, rect.y + 21), 8, PAPER)
         if self.choice == "endless" and self.arena_crate_rewards():
-            text(self.screen, "CAIXA DA SENTINELA DISPONIVEL AO CONTINUAR",
-                 (WIDTH // 2, 193), 9, VIOLET, "center")
+            text(self.screen, "CAIXA DA SENTINELA DISPONÍVEL AO CONTINUAR",
+                 (WIDTH // 2, 219), 8, VIOLET, "center")
+        elif self.choice == "reward" and self.arena_run.bet_outcome is not None:
+            label = f"APOSTA CUMPRIDA · +{BET_POINTS} PTS" if self.arena_run.bet_outcome else "APOSTA NÃO CUMPRIDA"
+            text(self.screen, label, (WIDTH // 2, 219), 8, PULSE, "center")
         if self.choice in ("endless", "reward"):
             next_extraction = (self.waves_cleared // EXTRACTION_INTERVAL + 1) * EXTRACTION_INTERVAL
             text(self.screen, f"PROXIMA EXTRACAO NA ONDA {next_extraction}",
@@ -2876,12 +3000,84 @@ class Game:
             detail = f"PRECISAO {accuracy}%"
             if self.mode == "campaign":
                 detail += f"   |   {len(self.completed_contracts)} CONTRATOS CONCLUIDOS"
-            text(self.screen, detail, (WIDTH // 2, 202), 9, MUTED, "center")
+            arena = self.mode == "arena"
+            text(self.screen, detail, (WIDTH // 2, 191 if arena else 202), 9, MUTED, "center")
+            if arena:
+                self.menu_button("[B] FICHA DA INCURSÃO", ARENA_REPORT_BUTTON, CYAN)
             shortcut = "R RETOMAR CHECKPOINT" if can_retry else "R REINICIAR"
             back = {"stage": "FASES", "arena": "ARENAS"}.get(self.mode, "MENU")
-            text(self.screen, f"{shortcut}   ESC {back}", (WIDTH // 2, 228), 9, MUTED, "center")
+            text(self.screen, f"{shortcut}   ESC {back}", (WIDTH // 2, 241 if arena else 228), 9, MUTED, "center")
+
+    def open_arena_report(self):
+        self.arena_result_state = self.state
+        self.arena_report_tab = self.arena_report_page = 0
+        self.open_submenu("arena_report")
+
+    def move_arena_report_page(self, step):
+        last = max(0, (len(self.arena_run.history) - 1) // REPORT_PAGE_SIZE)
+        self.arena_report_page = max(0, min(last, self.arena_report_page + step))
+
+    def click_arena_report(self, cursor):
+        if REPORT_BACK.collidepoint(cursor):
+            self.state = self.arena_result_state
+            return
+        for index, tab in enumerate(REPORT_TABS):
+            if tab.collidepoint(cursor):
+                self.arena_report_tab = index
+                return
+        if self.arena_report_tab:
+            if REPORT_PREVIOUS.collidepoint(cursor):
+                self.move_arena_report_page(-1)
+            elif REPORT_NEXT.collidepoint(cursor):
+                self.move_arena_report_page(1)
+
+    def draw_arena_report(self):
+        self.screen.fill(INK)
+        text = self.art.text
+        text(self.screen, "FICHA DA INCURSÃO", (WIDTH // 2, 17), 20, PAPER, "center")
+        text(self.screen, f"{self.level.name}  |  {self.waves_cleared} ONDAS  |  {self.score} PTS",
+             (WIDTH // 2, 43), 9, MUTED, "center")
+        for index, (name, rect) in enumerate(zip(("[1] COMBATE", "[2] HISTÓRICO"), REPORT_TABS)):
+            self.menu_button(name, rect, CYAN if self.arena_report_tab == index else (113, 137, 140))
+        run = self.arena_run
+        if self.arena_report_tab == 0:
+            text(self.screen, "DANO EFETIVO", (43, 99), 10, CYAN)
+            text(self.screen, "ATIVAÇÕES DE MELHORIAS", (252, 99), 10, CYAN)
+            sources = (*enumerate(spec["name"] for spec in WEAPONS), ("overload", "SOBRECARGA"))
+            for row, (key, name) in enumerate(sources):
+                y = 119 + row * 17
+                text(self.screen, name, (43, y), 9, PAPER)
+                text(self.screen, str(round(run.damage[key])), (222, y), 9, PAPER, "right")
+            selected = [key for key in ARENA_IMPROVEMENTS if key in run.upgrades]
+            if not selected:
+                text(self.screen, "Nenhuma melhoria escolhida.", (252, 119), 9, MUTED)
+            for row, key in enumerate(selected):
+                y = 119 + row * 17
+                text(self.screen, ARENA_REWARDS[key][0], (252, y), 9, PAPER)
+                text(self.screen, str(run.activations[key]), (437, y), 9, PAPER, "right")
+            text(self.screen, f"APOSTAS  {run.bets_won} CUMPRIDAS  |  {run.bets_failed} FALHAS",
+                 (WIDTH // 2, 213), 9, MUTED, "center")
+        else:
+            history = run.history[::-1]
+            first = self.arena_report_page * REPORT_PAGE_SIZE
+            if not history:
+                text(self.screen, "Nenhuma aquisição após o início.", (43, 108), 9, MUTED)
+            for row, (wave, name) in enumerate(history[first:first + REPORT_PAGE_SIZE]):
+                y = 98 + row * 21
+                pygame.draw.rect(self.screen, (25, 36, 47), (38, y, 404, 18))
+                text(self.screen, f"ONDA {wave}", (48, y + 4), 9, CYAN)
+                text(self.screen, name, (132, y + 4), 9, PAPER)
+            if len(history) > REPORT_PAGE_SIZE:
+                pages = (len(history) + REPORT_PAGE_SIZE - 1) // REPORT_PAGE_SIZE
+                text(self.screen, f"{self.arena_report_page + 1}/{pages}", (312, 239), 9, MUTED, "right")
+                self.menu_button("<", REPORT_PREVIOUS, CYAN)
+                self.menu_button(">", REPORT_NEXT, CYAN)
+        self.menu_button("[ESC] VOLTAR", REPORT_BACK, (140, 185, 181))
 
     def render(self):
+        if self.state == "arena_report":
+            self.draw_arena_report()
+            return
         if self.state == "settings":
             self.settings_menu.draw(self)
             return

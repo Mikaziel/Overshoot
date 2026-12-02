@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.4 — Ondas sorteadas**
+**Versão 0.9.5 — Apostas e builds**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -48,6 +48,17 @@ Um FPS retrô pixelado em Python e Pygame.
   e a onda de flanco traz Flanqueadores pelos dois lados. A primeira onda
   do bloco começa com iluminação normal. O aviso da próxima onda aparece
   entre as rodadas e corresponde ao evento que será jogado.
+  Na extração, a opção **Apostar** propõe um desafio para a próxima onda.
+  Termine a onda sem ativar a Sobrecarga, sem sofrer dano ou dentro do
+  tempo indicado para ganhar **350 pontos**, conforme a aposta oferecida.
+  As recompensas **Pulso do Dash** e **Troca de Impacto** favorecem estilos
+  de combate diferentes. A primeira dá até 12 de Sobrecarga no primeiro
+  acerto até 0,9 s após o dash. A segunda aumenta em 25% o dano do primeiro
+  ataque que acertar até 1,5 s após trocar de arma, se você tiver acertado
+  com a arma anterior nos últimos 2,5 s.
+  Após extrair ou ser derrotado, pressione **B** para abrir a **Ficha da
+  Incursão**. Ela mostra o dano retirado da vida dos inimigos por arma e
+  Sobrecarga, as ativações das melhorias e a onda em que obteve cada item.
   **Dash rápido** reduz a recarga de 1,6 para 1,15 s, e o **Capacitor** aumenta
   de 17 para 25 a carga por acerto. Uma vez escolhido, cada bônus sai do sorteio.
   A **Reserva mista** oferece 18 de vida e 4 cartuchos. **Mod de arma**

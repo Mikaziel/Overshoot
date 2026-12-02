@@ -1,0 +1,68 @@
+"""Apostas e dados da partida atual de Incursão."""
+
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+BET_POINTS = 350
+BET_TIME_LIMIT = 28
+ARENA_BETS = {
+    "no_overload": ("SEM SOBRECARGA", "Conclua a próxima onda sem usar [Q]."),
+    "no_damage": ("SEM DANO", "Conclua a próxima onda sem perder vida."),
+    "speed": ("CONTRA O RELÓGIO", f"Conclua a próxima onda em até {BET_TIME_LIMIT} s."),
+}
+ARENA_IMPROVEMENTS = ("dash", "capacitor", "dash_pulse", "impact_swap")
+DASH_PULSE_SECONDS = .9
+DASH_PULSE_CHARGE = 12
+SWAP_CHAIN_SECONDS = 2.5
+SWAP_BONUS_SECONDS = 1.5
+SWAP_MULTIPLIER = 1.25
+
+
+@dataclass
+class ArenaBet:
+    kind: str
+    wave: int
+    started_at: float = 0
+    failed: bool = False
+
+    def valid_at(self, elapsed):
+        return not self.failed and (self.kind != "speed" or elapsed - self.started_at <= BET_TIME_LIMIT)
+
+
+@dataclass
+class ArenaRun:
+    damage: Counter = field(default_factory=Counter)
+    upgrades: set = field(default_factory=set)
+    activations: Counter = field(default_factory=Counter)
+    history: list = field(default_factory=list)
+    bet_offer: Optional[str] = None
+    bet: Optional[ArenaBet] = None
+    bet_outcome: Optional[bool] = None
+    bets_won: int = 0
+    bets_failed: int = 0
+    dash_until: float = -1
+    swap_until: float = -1
+    swap_weapon: Optional[int] = None
+    last_hit_weapon: Optional[int] = None
+    last_hit_at: float = -999
+
+    def start_wave(self, elapsed):
+        self.dash_until = self.swap_until = -1
+        self.swap_weapon = self.last_hit_weapon = None
+        self.bet_offer = self.bet_outcome = None
+        if self.bet is not None:
+            self.bet.started_at = elapsed
+
+    def switch_weapon(self, previous, weapon, elapsed):
+        self.swap_weapon = None
+        if ("impact_swap" in self.upgrades and self.last_hit_weapon == previous
+                and elapsed - self.last_hit_at <= SWAP_CHAIN_SECONDS):
+            self.swap_weapon = weapon
+            self.swap_until = elapsed + SWAP_BONUS_SECONDS
+
+    def weapon_multiplier(self, weapon, elapsed):
+        if self.swap_weapon == weapon and elapsed <= self.swap_until:
+            return SWAP_MULTIPLIER
+        return 1

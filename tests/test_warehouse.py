@@ -15,12 +15,14 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 import pygame
 
 from overshoot.config import (DASH_RECHARGE, EXTRACTION_INTERVAL, FAST_DASH_RECHARGE,
-                              OVERLOAD_MAX, OVERLOAD_PER_HIT, PULSE_RIFLE, RAM_GAUNTLET,
-                              SENTINEL_REWARDS, STARTER_WEAPONS, UPGRADED_OVERLOAD_PER_HIT)
-from overshoot.game import (ARENA_SUPPLIES, Game, INVENTORY_NEXT_WAVE, INVENTORY_ROWS,
+                              OVERLOAD_MAX, OVERLOAD_PER_HIT, PISTOL, PULSE_RIFLE, RAM_GAUNTLET,
+                              SENTINEL_REWARDS, SHOTGUN, STARTER_WEAPONS, UPGRADED_OVERLOAD_PER_HIT, WEAPONS)
+from overshoot.game import (ARENA_REPORT_BUTTON, ARENA_SUPPLIES, Game, INVENTORY_NEXT_WAVE, INVENTORY_ROWS,
                             INVENTORY_SLOTS, MENU_ARENA)
+from overshoot.incursion import BET_POINTS, BET_TIME_LIMIT, DASH_PULSE_CHARGE
 from overshoot.records import load_record, save_record
 from overshoot.stages import ArenaLevel, WarehouseArena, wave_size
+from overshoot.world import Enemy
 
 
 class WarehouseTests(unittest.TestCase):
@@ -215,6 +217,7 @@ class WarehouseTests(unittest.TestCase):
         game.render()
         self.press(pygame.K_2)
         self.assertEqual((game.mod, game.wave, game.state), ("shockwave", 2, "play"))
+        self.assertEqual(game.arena_run.history, [(1, "MOD · ABALO")])
         self.assertEqual(game.arena_mod_offers, ())
 
     def reach_extraction(self, wave):
@@ -232,6 +235,98 @@ class WarehouseTests(unittest.TestCase):
         game.level.enemies.clear()
         game.update(0)
         self.assertEqual((game.wave, game.state, game.choice), (wave, "choice", "endless"))
+
+    def test_arena_bet_applies_to_the_next_wave_and_awards_points_once(self):
+        game = self.game
+        for kind, fail, expected in (("no_overload", False, True), ("no_overload", True, False),
+                                     ("no_damage", True, False), ("speed", False, True), ("speed", True, False)):
+            with self.subTest(bet=kind, fail=fail):
+                game.start("arena", arena=1)
+                self.reach_extraction(5)
+                self.assertEqual(len(game.choice_options()), 3)
+                game.arena_run.bet_offer = kind
+                self.press(pygame.K_3)
+                self.assertEqual(game.choice, "reward")
+                self.assertEqual(game.arena_run.bet.wave, 6)
+                self.assertIn("sentinel_crate", game.reward_offers)
+                game.elapsed = 20
+                game.choose(next(index for index, reward in enumerate(game.reward_offers)
+                                 if reward in ARENA_SUPPLIES))
+                self.assertEqual(game.arena_run.bet.started_at, 20)
+                game.render()
+                if kind == "no_overload":
+                    game.overload_charge = OVERLOAD_MAX if fail else 0
+                    game.overload()
+                elif kind == "no_damage":
+                    game.hurt(5)
+                elif kind == "speed":
+                    game.elapsed += BET_TIME_LIMIT + (.01 if fail else 0)
+                points = game.score
+                game.level.enemies.clear()
+                game.update(0)
+                self.assertEqual(game.arena_run.bet_outcome, expected)
+                self.assertEqual(game.score, points + (BET_POINTS if expected else 0))
+                self.assertIsNone(game.arena_run.bet)
+                game.update(0)
+                self.assertEqual(game.score, points + (BET_POINTS if expected else 0))
+
+    def test_build_bonuses_apply_once_and_record_effective_damage(self):
+        game = self.game
+        game.start("arena")
+        game.apply_arena_reward("dash_pulse")
+        game.apply_arena_reward("impact_swap")
+        self.assertNotIn("dash_pulse", game.available_arena_upgrades())
+        self.assertNotIn("impact_swap", game.available_arena_upgrades())
+        self.assertEqual([wave for wave, _ in game.arena_run.history], [1, 2])
+        target = Enemy("brute", game.px + 1, game.py, hp=400)
+        game.level.enemies = [target]
+        game.dash()
+        with patch.object(game, "trace_shot", return_value=((1, target), None)):
+            game.fire_round(PISTOL)
+        self.assertEqual(game.overload_charge, OVERLOAD_PER_HIT + DASH_PULSE_CHARGE)
+        self.assertEqual(game.arena_run.activations["dash_pulse"], 1)
+        self.assertEqual(game.arena_run.damage[PISTOL], 24)
+
+        game.switch_weapon(1)
+        with patch.object(game, "trace_shot", return_value=(None, None)):
+            game.fire_round(SHOTGUN)
+        self.assertEqual(game.arena_run.activations["impact_swap"], 0)
+        with patch.object(game, "trace_shot", return_value=((1, target), None)):
+            game.fire_round(SHOTGUN)
+        spec = WEAPONS[SHOTGUN]
+        charge = spec["damage"] * (1 - 1 / 22) * spec["pellets"]
+        self.assertAlmostEqual(game.arena_run.damage[SHOTGUN], charge * 1.25)
+        self.assertEqual(game.arena_run.activations["impact_swap"], 1)
+        self.assertEqual(game.arena_run.activations["dash_pulse"], 1)
+
+        target.hp = 8
+        game.damage_enemy(target, 80, (255, 0, 0), 0, source="overload")
+        self.assertEqual(game.arena_run.damage["overload"], 8)
+        game.start("arena")
+        self.assertFalse(game.arena_run.upgrades)
+        self.assertFalse(game.arena_run.history)
+        self.assertFalse(game.arena_run.activations)
+        self.assertFalse(game.arena_run.damage)
+
+    def test_bet_fails_on_defeat_and_report_opens_from_result(self):
+        game = self.game
+        game.start("arena")
+        self.reach_extraction(5)
+        self.press(pygame.K_3)
+        game.choose(next(index for index, reward in enumerate(game.reward_offers)
+                         if reward in ARENA_SUPPLIES))
+        game.hurt(1000)
+        self.assertEqual(game.state, "dead")
+        self.assertEqual(game.arena_run.bets_failed, 1)
+        game.render()
+        self.click(ARENA_REPORT_BUTTON.center)
+        self.assertEqual(game.state, "arena_report")
+        game.render()
+        self.press(pygame.K_2)
+        self.assertEqual(game.arena_report_tab, 1)
+        game.render()
+        self.press(pygame.K_ESCAPE)
+        self.assertEqual(game.state, "dead")
 
     def test_sentinel_crates_can_equip_both_weapons_in_either_arena(self):
         game = self.game
@@ -286,6 +381,8 @@ class WarehouseTests(unittest.TestCase):
                 self.assertEqual((game.state, game.wave), ("inventory", 15))
                 self.assertEqual(game.owned_weapons, (*STARTER_WEAPONS, weapon, other_weapon))
                 self.assertEqual(game.inventory_selection, other_weapon)
+                self.assertEqual(game.arena_run.history, [(5, WEAPONS[weapon]["name"]),
+                                                          (15, WEAPONS[other_weapon]["name"])])
                 game.render()
                 self.click(INVENTORY_ROWS[0].center)
                 self.click(INVENTORY_ROWS[3].center)
