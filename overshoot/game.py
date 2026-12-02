@@ -20,8 +20,10 @@ from .config import (CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
                      RAM_GAUNTLET, RED, SENTINEL_CRATE_WAVES, SENTINEL_REWARDS, SHOTGUN,
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
-from .contracts import (CARGO_TARGET_SECONDS, CONTRACT_BOARDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
-                        ESCAPE_TARGET_HEALTH, PRECISION_MIN_SHOTS, PRECISION_PERCENT)
+from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
+                        ESCAPE_TARGET_HEALTH, ESCAPE_TARGET_KILLS, PRECISION_MIN_SHOTS,
+                        PRECISION_PERCENT, SECTOR_TARGET_HEALTH, SECTOR_TARGET_SECONDS,
+                        YARD_TARGET_SECONDS, ContractProgress)
 from .records import load_contract_progress, load_record, record_path, save_contracts, save_record
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
@@ -148,8 +150,8 @@ class Game:
                               for path in self.arena_score_paths]
         self.selected_arena = 0
         self.contract_path = self.score_path.with_name("contracts.json") if self.score_path else None
-        self.contract_board, self.contract_badges = (
-            load_contract_progress(self.contract_path) if self.contract_path else (0, set()))
+        self.contract_progress = (
+            load_contract_progress(self.contract_path) if self.contract_path else ContractProgress())
         self.contract_notice = ""
         self.campaign_path = (
             self.score_path.with_name("campaign.json") if persist_campaign and self.score_path else None)
@@ -194,6 +196,7 @@ class Game:
         self.training_personal_best = False
         self.completed_contracts = set()
         self.escape_time = None
+        self.escape_kills = 0
         self.evacuation_checkpoint_pending = False
         self.elapsed = 0.0
         self.cooldown = 0.0
@@ -726,6 +729,8 @@ class Game:
             if self.mode == "arena":
                 self.start_wave()
             else:
+                if self.stage == 0:
+                    self.award_contract("sector_mod", announce=False)
                 self.resume_play()
             self.notify(f"MOD INSTALADO. {MODS[self.mod].name}.", 3.5)
             self.audio.play("key")
@@ -1071,6 +1076,7 @@ class Game:
         self.save_checkpoint("evacuation")
         self.evacuation_checkpoint_pending = False
         self.escape_time = ESCAPE_SECONDS
+        self.escape_kills = 0
         self.level.begin_escape(self.px, self.py)
         self.flow_timer = 0
         self.audio.play("sentinel_aim", .61)
@@ -1379,12 +1385,16 @@ class Game:
 
     def kill(self, enemy):
         self.kills += 1
+        if self.escape_time is not None and self.escape_time > 0:
+            self.escape_kills += 1
         self.score += ENEMIES[enemy.kind]["score"]
         self.audio.play("kill", .22)
         self.corpses.append((enemy.x, enemy.y, enemy.kind))
         if enemy.kind == "sentinel":
             if enemy.exposed:
                 self.award_contract("exposed_core", announce=False)
+            if self.level.power == "lift":
+                self.award_contract("sentinel_lift", announce=False)
             self.evacuation_checkpoint_pending = self.mode == "campaign"
             self.level.open_gate()
             self.flow_timer = 0
@@ -1431,53 +1441,75 @@ class Game:
 
     @property
     def active_contracts(self):
-        return CONTRACT_BOARDS[self.contract_board]
+        return self.contract_progress.active
+
+    @property
+    def contract_badges(self):
+        return self.contract_progress.badges
 
     @property
     def can_refresh_contracts(self):
-        return (self.contract_board < len(CONTRACT_BOARDS) - 1
-                and all(key in self.contract_badges for key in self.active_contracts))
+        return all(key in self.contract_progress.completed for key in self.active_contracts)
 
     def refresh_contracts(self):
         if not self.can_refresh_contracts:
             return
-        next_board = self.contract_board + 1
-        if self.contract_path and not save_contracts(self.contract_path, self.contract_badges, next_board):
+        progress = self.contract_progress
+        available = [key for key in CONTRACTS if key not in progress.active]
+        active = tuple(self.rng.sample(available, len(progress.active)))
+        next_progress = ContractProgress(progress.board + 1, active, badges=progress.badges)
+        if self.persist_contract_progress(next_progress):
+            self.contract_progress = next_progress
+
+    def persist_contract_progress(self, progress):
+        if self.contract_path and not save_contracts(self.contract_path, progress):
             self.contract_notice = "ERRO AO SALVAR. TENTE NOVAMENTE."
-            return
-        self.contract_board = next_board
+            return False
         self.contract_notice = ""
+        return True
 
     def award_contract(self, key, announce=True):
-        if self.mode != "campaign" or key not in self.active_contracts or key in self.completed_contracts:
+        if self.mode != "campaign" or key not in self.active_contracts:
+            return
+        progress = self.contract_progress
+        if key not in progress.completed:
+            self.contract_progress = progress._replace(
+                completed=progress.completed | {key}, badges=progress.badges | {key})
+            self.persist_contract_progress(self.contract_progress)
+        if key in self.completed_contracts:
             return
         contract = CONTRACTS[key]
         self.completed_contracts.add(key)
         self.score += contract.points
-        if key not in self.contract_badges:
-            self.contract_badges.add(key)
-            if self.contract_path:
-                save_contracts(self.contract_path, self.contract_badges, self.contract_board)
         if announce:
             self.audio.play("ready", .4)
             self.notify(f"CONTRATO {contract.name}  +{contract.points}", 3.5)
 
     def award_stage_contracts(self):
+        precise = (self.shots_fired >= PRECISION_MIN_SHOTS
+                   and 100 * self.shots_hit >= PRECISION_PERCENT * self.shots_fired)
         if self.stage == 0:
-            if self.medkits_used == 0:
-                self.award_contract("no_medkits", announce=False)
-            if (self.shots_fired >= PRECISION_MIN_SHOTS
-                    and 100 * self.shots_hit >= PRECISION_PERCENT * self.shots_fired):
-                self.award_contract("precision", announce=False)
+            goals = (("no_medkits", self.medkits_used == 0),
+                     ("precision", precise),
+                     ("sector_speed", self.elapsed <= SECTOR_TARGET_SECONDS),
+                     ("sector_health", self.health >= SECTOR_TARGET_HEALTH))
         elif self.stage == 1 and self.escape_time is not None and self.escape_time > 0:
-            if self.escape_time >= ESCAPE_CONTRACT_TIME:
-                self.award_contract("escape", announce=False)
-            if self.health >= ESCAPE_TARGET_HEALTH:
-                self.award_contract("escape_health", announce=False)
-        elif self.stage == 2 and self.elapsed <= CARGO_TARGET_SECONDS:
-            self.award_contract("cargo_speed", announce=False)
-        elif self.stage == 3 and any(weapon in SENTINEL_REWARDS for weapon in self.weapon_slots):
-            self.award_contract("sentinel_arsenal", announce=False)
+            goals = (("escape", self.escape_time >= ESCAPE_CONTRACT_TIME),
+                     ("escape_health", self.health >= ESCAPE_TARGET_HEALTH),
+                     ("escape_hunt", self.escape_kills >= ESCAPE_TARGET_KILLS),
+                     ("sentinel_chest", self.reward_claimed))
+        elif self.stage == 2:
+            goals = (("cargo_speed", self.elapsed <= CARGO_TARGET_SECONDS),
+                     ("cargo_no_medkits", self.medkits_used == 0))
+        elif self.stage == 3:
+            goals = (("sentinel_arsenal", any(weapon in SENTINEL_REWARDS for weapon in self.weapon_slots)),
+                     ("yard_speed", self.elapsed <= YARD_TARGET_SECONDS),
+                     ("yard_precision", precise))
+        else:
+            return
+        for key, complete in goals:
+            if complete:
+                self.award_contract(key, announce=False)
 
     def finish(self, state):
         self.state = state
@@ -2485,13 +2517,13 @@ class Game:
         self.screen.fill(INK)
         d, text = pygame.draw, self.art.text
         text(self.screen, "CONTRATOS DA CAMPANHA", (WIDTH // 2, 27), 19, PAPER, "center")
-        done_count = sum(key in self.contract_badges for key in self.active_contracts)
-        text(self.screen, f"LISTA {self.contract_board + 1}/{len(CONTRACT_BOARDS)}  |  "
-             f"{done_count}/{len(self.active_contracts)} CONCLUIDOS", (WIDTH // 2, 57), 9, MUTED, "center")
+        progress = self.contract_progress
+        text(self.screen, f"LISTA {progress.board + 1}  |  "
+             f"{len(progress.completed)}/{len(progress.active)} CONCLUIDOS", (WIDTH // 2, 57), 9, MUTED, "center")
         for index, key in enumerate(self.active_contracts):
             contract = CONTRACTS[key]
             y = 78 + index * 41
-            done = key in self.contract_badges
+            done = key in progress.completed
             color = PULSE if done else VIOLET
             d.rect(self.screen, (25, 36, 47), (63, y, 354, 36))
             d.rect(self.screen, color, (63, y, 2, 36))
@@ -2502,9 +2534,7 @@ class Game:
         if self.contract_notice:
             text(self.screen, self.contract_notice, (WIDTH // 2, 204), 8, ORANGE, "center")
         elif self.can_refresh_contracts:
-            text(self.screen, "NOVA LISTA DISPONIVEL", (WIDTH // 2, 204), 8, PULSE, "center")
-        elif done_count == len(self.active_contracts):
-            text(self.screen, "TODOS OS CONTRATOS CONCLUIDOS", (WIDTH // 2, 204), 8, PULSE, "center")
+            text(self.screen, "ATUALIZE PARA SORTEAR NOVOS CONTRATOS", (WIDTH // 2, 204), 8, PULSE, "center")
         else:
             text(self.screen, "CONCLUA OS TRES CONTRATOS PARA ATUALIZAR",
                  (WIDTH // 2, 204), 8, MUTED, "center")

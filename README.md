@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.8.10 — Indicadores de combate e FPS**
+**Versão 0.8.11 — Contratos renováveis**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -49,11 +49,14 @@ Um FPS retrô pixelado em Python e Pygame.
   Na Incursão, **Ciclo rápido** reduz o intervalo dos tiros da escopeta
   para 0,65 s, **Quarto pulso** adiciona um disparo à rajada da Carabina
   e **Abalo** faz a Manopla atingir criaturas próximas do impacto.
-- **Contratos** — abra o painel com **C** no menu. São nove desafios de
-  campanha em três listas. Ao concluir os três da lista ativa, clique em
-  **Atualizar** ou pressione **R** para liberar a próxima. A lista ativa e
-  os desafios concluídos ficam salvos. Se um novo contrato pedir uma fase
-  anterior ao seu checkpoint, você pode completá-lo em uma nova campanha.
+- **Contratos** — abra o painel com **C** no menu. Ao concluir os três
+  desafios da lista atual, clique em **Atualizar** ou pressione **R** para
+  sortear outros três de um catálogo com 18 contratos. Você pode renovar a
+  lista quantas vezes quiser. Contratos de listas anteriores podem voltar
+  como pendentes. O jogo salva a lista atual, o progresso e o histórico.
+  Se um novo contrato pedir uma fase anterior ao seu checkpoint, você pode
+  completá-lo em uma nova campanha. O bônus de cada contrato vale uma vez
+  por campanha.
 
 O menu **Fases**, aberto com **F**, lista os mapas na ordem da campanha.
 Clique em uma fase, aperte **1–4** ou use as setas e **Enter**. Cada mapa

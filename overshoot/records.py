@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 from tempfile import NamedTemporaryFile
 
-from .contracts import CONTRACT_BOARDS, CONTRACTS
+from .contracts import CONTRACTS, LEGACY_CONTRACT_BOARDS, ContractProgress
 
 
 def record_path():
@@ -35,27 +35,47 @@ def save_record(path, record):
 
 
 def load_contracts(path):
-    return load_contract_progress(path)[1]
+    return set(load_contract_progress(path).badges)
 
 
 def load_contract_progress(path):
+    defaults = ContractProgress()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
-        return 0, set()
-    if isinstance(data, dict):
-        board, badges = data.get("board"), data.get("badges")
-    else:
-        board, badges = 0, data
-    if type(board) is not int or not 0 <= board < len(CONTRACT_BOARDS):
+        return defaults
+    if isinstance(data, list):
+        data = {"badges": data}
+    if not isinstance(data, dict):
+        return defaults
+    board = data.get("board", 0)
+    if type(board) is not int or board < 0:
         board = 0
-    if not isinstance(badges, list):
-        return 0, set()
-    return board, {key for key in badges if isinstance(key, str) and key in CONTRACTS}
+    badges = frozenset(contract_keys(data.get("badges")))
+    if "active" not in data:
+        board = board if board < len(LEGACY_CONTRACT_BOARDS) else 0
+        active = LEGACY_CONTRACT_BOARDS[board]
+        return ContractProgress(board, active, badges.intersection(active), badges)
+    active = contract_keys(data["active"])
+    if len(active) != len(defaults.active) or len(set(active)) != len(active):
+        return defaults._replace(badges=badges)
+    completed = frozenset(contract_keys(data.get("completed"))).intersection(active)
+    return ContractProgress(board, active, completed, badges | completed)
 
 
-def save_contracts(path, contracts, board=0):
-    return write_json(path, {"board": board, "badges": sorted(contracts)})
+def contract_keys(values):
+    if not isinstance(values, list):
+        return ()
+    return tuple(key for key in values if isinstance(key, str) and key in CONTRACTS)
+
+
+def save_contracts(path, progress):
+    return write_json(path, {
+        "board": progress.board,
+        "active": progress.active,
+        "completed": sorted(progress.completed),
+        "badges": sorted(progress.badges),
+    })
 
 
 def write_json(path, data):
