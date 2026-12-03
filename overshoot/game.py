@@ -208,6 +208,8 @@ class Game:
         self.burst_remaining = 0
         self.burst_timer = 0.0
         self.burst_charged = False
+        self.burst_target = None
+        self.burst_hits = 0
         self.lunge_time = 0.0
         self.lunge_direction = (0.0, 0.0)
         self.has_key = False
@@ -321,6 +323,11 @@ class Game:
     def toggle_sound(self):
         self.audio.toggle()
         self.update_settings(muted=self.audio.muted)
+
+    def weapon_mod(self, weapon):
+        if self.arena_run is not None:
+            return self.arena_run.mods.get(weapon)
+        return self.mod if self.mod is not None and MODS[self.mod].weapon == weapon else None
 
     @property
     def active_weapon(self):
@@ -711,7 +718,7 @@ class Game:
 
     def available_arena_upgrades(self):
         upgrades = ["armament"]
-        if self.mod is not None and (self.overload_charge < OVERLOAD_MAX or self.overheat > 0):
+        if self.arena_run.mods and (self.overload_charge < OVERLOAD_MAX or self.overheat > 0):
             upgrades.append("charge")
         if self.dash_recharge == DASH_RECHARGE:
             upgrades.append("dash")
@@ -764,7 +771,7 @@ class Game:
         if reward == "armament":
             if not self.arena_mod_offers:
                 eligible = [key for key, mod in MODS.items()
-                            if key != self.mod and mod.weapon in self.owned_weapons]
+                            if mod.weapon in self.owned_weapons and key != self.weapon_mod(mod.weapon)]
                 self.arena_mod_offers = tuple(self.rng.sample(eligible, 2))
             self.open_choice("mod")
             return
@@ -830,15 +837,18 @@ class Game:
                 self.notify("ELEVADOR OCUPADO. Tente novamente quando estiver livre.")
             self.resume_play()
         elif self.choice == "mod":
-            self.mod = self.mod_options()[index]
+            key = self.mod_options()[index]
+            mod = MODS[key]
             if self.mode == "arena":
-                self.arena_run.history.append((self.wave, "MOD · " + MODS[self.mod].name))
+                self.arena_run.mods[mod.weapon] = key
+                self.arena_run.history.append((self.wave, "MOD · " + mod.name))
                 self.start_wave()
             else:
+                self.mod = key
                 if self.stage == 0:
                     self.award_contract("sector_mod", announce=False)
                 self.resume_play()
-            self.notify(f"MOD INSTALADO. {MODS[self.mod].name}.", 3.5)
+            self.notify(f"MOD INSTALADO. {mod.name}.", 3.5)
             self.audio.play("key")
         elif self.choice == "reward":
             self.apply_arena_reward(self.reward_offers[index])
@@ -1423,10 +1433,12 @@ class Game:
             self.notify("SEM CARTUCHOS. Troque de arma [1/2].", 2)
             return
         spec = WEAPONS[weapon]
-        self.cooldown = .65 if weapon == SHOTGUN and self.mod == "quick_cycle" else spec["interval"]
+        mod = self.weapon_mod(weapon)
+        self.cooldown = .65 if mod == "quick_cycle" else spec["interval"]
         if weapon == PULSE_RIFLE:
-            self.burst_remaining = spec["burst"] + (self.mod == "fourth_pulse")
+            self.burst_remaining = spec["burst"] + (mod == "fourth_pulse")
             self.burst_timer, self.burst_charged = 0.0, False
+            self.burst_target, self.burst_hits = None, 0
             self.update_burst(0)
         elif weapon == RAM_GAUNTLET:
             self.lunge_time = spec["duration"]
@@ -1447,8 +1459,24 @@ class Game:
             hit = self.fire_round(PULSE_RIFLE, charge=not self.burst_charged)
             self.burst_charged |= hit
 
+    def break_attack_rhythm(self, enemy):
+        if enemy is None:
+            self.burst_target, self.burst_hits = None, 0
+            return
+        if enemy is not self.burst_target:
+            self.burst_target, self.burst_hits = enemy, 0
+        self.burst_hits += 1
+        if self.burst_hits == 3 and enemy.hp > 0 and enemy.attack > 0:
+            enemy.attack, enemy.web_cell = 0, None
+            enemy.cooldown = max(1.25, enemy.cooldown)
+            self.spark(enemy.x, enemy.y, VIOLET, 7)
+            self.notify("QUEBRA DE RITMO | ATAQUE INTERROMPIDO", 2)
+
     def fire_round(self, weapon, charge=True):
         spec = WEAPONS[weapon]
+        mod = self.weapon_mod(weapon)
+        if mod == "concentrated":
+            spec = dict(spec, pellets=1, damage=96, spread=.006, range=15.0)
         shotgun = weapon == SHOTGUN
         rifle = weapon == PULSE_RIFLE
         self.recoil = 2.15 if shotgun else 1.0
@@ -1465,7 +1493,7 @@ class Game:
                 enemy.alert = True
         impacted, barriers = {}, set()
         multiplier = self.arena_run.weapon_multiplier(weapon, self.elapsed) if self.arena_run else 1
-        can_bounce = weapon == PISTOL and self.mod == "ricochet"
+        can_bounce = mod == "ricochet"
         for _ in range(spec["pellets"]):
             angle = self.angle + self.rng.uniform(-spec["spread"], spec["spread"])
             hit, barrier = self.trace_shot(math.cos(angle), math.sin(angle), spec["range"], can_bounce)
@@ -1485,6 +1513,9 @@ class Game:
                 self.record_damage(enemy, damage)
                 if enemy.hp > 0:
                     self.shotgun_impact(enemy)
+        if mod == "rhythm_break":
+            target = next((enemy for enemy, damage in impacted.values() if damage > 0), None)
+            self.break_attack_rhythm(target)
         self.damage_barriers(barriers)
         self.finish_shot(bool(impacted), charge=charge)
         if self.arena_run is not None:
@@ -1521,7 +1552,7 @@ class Game:
                                   if self.arena_run else 1)
                     damage = self.damage_enemy(enemy, spec["damage"] * multiplier, PULSE, 12,
                                                source=RAM_GAUNTLET)
-                    if self.mod == "shockwave":
+                    if self.weapon_mod(RAM_GAUNTLET) == "shockwave":
                         damage += self.gauntlet_shockwave(enemy, multiplier)
                     self.finish_shot(True, charge=True)
                     self.arena_weapon_landed(RAM_GAUNTLET, damage, multiplier)
@@ -1546,12 +1577,13 @@ class Game:
         distance = math.hypot(dx, dy)
         if distance < .01 or distance > 4:
             return
-        strength = (.9 if self.mod == "impact" else .17) * (1 - distance / 5)
+        impact = self.weapon_mod(SHOTGUN) == "impact"
+        strength = (.9 if impact else .17) * (1 - distance / 5)
         if enemy.kind == "brute":
             strength *= .55
         enemy.x, enemy.y = self.level.move(enemy.x, enemy.y, dx / distance * strength,
             dy / distance * strength, ENEMIES[enemy.kind]["radius"])
-        if self.mod == "impact":
+        if impact:
             enemy.attack, enemy.charge, enemy.web_cell = 0, 0, None
             enemy.cooldown = max(.45, enemy.cooldown)
 
@@ -2603,8 +2635,9 @@ class Game:
             subtitle += " / " + ("ILUMINACAO" if self.level.power == "lights" else "ELEVADOR")
         if self.mode == "stage":
             subtitle += " / AVULSA"
-        if self.mod:
-            subtitle += " / " + MODS[self.mod].name
+        mod = self.weapon_mod(self.active_weapon) if self.mode == "arena" else self.mod
+        if mod:
+            subtitle += " / " + MODS[mod].name
         d.rect(self.screen, INK, (10, 10, 235, 24))
         d.rect(self.screen, ORANGE, (10, 10, 2, 24))
         text(self.screen, subtitle, (18, 13), 8, MUTED)
@@ -2896,7 +2929,9 @@ class Game:
             if self.inventory_selection == weapon:
                 draw.rect(self.screen, ORANGE, rect, 1)
             text(self.screen, spec["name"], (rect.x + 12, rect.y + 5), 11, PAPER)
-            text(self.screen, spec["detail"], (rect.x + 12, rect.y + 19), 8, MUTED)
+            mod = self.weapon_mod(weapon)
+            detail = f"MOD · {MODS[mod].name}" if mod else spec["detail"]
+            text(self.screen, detail, (rect.x + 12, rect.y + 19), 8, VIOLET if mod else MUTED)
             status = f"SLOT {self.weapon_slots.index(weapon) + 1}" if weapon in self.weapon_slots else "GUARDADA"
             text(self.screen, status, (rect.right - 10, rect.y + 7), 8, CYAN, "right")
         for slot, rect in enumerate(INVENTORY_SLOTS):
@@ -2988,8 +3023,8 @@ class Game:
             text(self.screen, f"SELECIONADA  {self.loadout.upper()}", (WIDTH // 2, 75), 9, MUTED, "center")
         elif self.choice == "new_campaign":
             text(self.screen, "VOCE JA TEM UM CHECKPOINT SALVO", (WIDTH // 2, 75), 9, ORANGE, "center")
-        elif self.choice == "mod" and self.mod:
-            text(self.screen, f"MOD ATUAL: {MODS[self.mod].name} | TROCAR MOD",
+        elif self.choice == "mod" and self.mode == "arena":
+            text(self.screen, "O MOD SUBSTITUI APENAS O DA MESMA ARMA",
                  (WIDTH // 2, 75), 9, MUTED, "center")
         accent = VIOLET if self.choice == "mod" else CYAN
         cursor = self.virtual_mouse()
@@ -3000,6 +3035,12 @@ class Game:
             d.rect(self.screen, (31, 48, 57) if rect.collidepoint(cursor) else (18, 30, 39), rect)
             d.rect(self.screen, row_accent, (rect.x, rect.y, 2, rect.h))
             text(self.screen, f"[{index + 1}] {label}", (rect.x + 13, rect.y + 5), 11, row_accent)
+            if self.choice == "mod" and self.mode == "arena":
+                mod = MODS[self.arena_mod_offers[index]]
+                active = self.weapon_mod(mod.weapon)
+                if active:
+                    text(self.screen, "ATUAL: " + MODS[active].name, (rect.right - 10, rect.y + 7),
+                         8, MUTED, "right")
             if self.choice == "arena_map":
                 waves, points = self.arena_records[index]
                 record = f"{waves} ONDAS | {points} PTS" if waves or points else "SEM RECORDE"

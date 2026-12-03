@@ -73,6 +73,7 @@ class ArenaRun:
     upgrades: set = field(default_factory=set)
     activations: Counter = field(default_factory=Counter)
     history: list = field(default_factory=list)
+    mods: dict[int, str] = field(default_factory=dict)
     defense: Optional[TerminalDefense] = None
     best_defense: int = 0
     took_healing_reward: bool = False

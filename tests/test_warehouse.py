@@ -318,7 +318,7 @@ class WarehouseTests(unittest.TestCase):
 
         game.dash_recharge = FAST_DASH_RECHARGE
         game.overload_per_hit = UPGRADED_OVERLOAD_PER_HIT
-        game.mod = "impact"
+        game.arena_run.mods[SHOTGUN] = "impact"
         game.overload_charge = OVERLOAD_MAX
         with patch.object(game.rng, "choice", return_value="health"), patch.object(
                 game.rng, "sample", return_value=["shells", "supplies"]):
@@ -341,7 +341,7 @@ class WarehouseTests(unittest.TestCase):
         self.assertEqual(game.choice, "mod")
         mods = game.mod_options()
         self.assertEqual(len(set(mods)), 2)
-        self.assertTrue(set(mods) <= {"ricochet", "impact", "quick_cycle"})
+        self.assertTrue(set(mods) <= {"ricochet", "impact", "quick_cycle", "concentrated"})
         self.press(pygame.K_ESCAPE)
         self.assertEqual((game.choice, game.wave, game.reward_offers), ("reward", 1, offers))
         with patch.object(game.rng, "sample") as draw:
@@ -349,20 +349,55 @@ class WarehouseTests(unittest.TestCase):
             self.assertEqual(game.mod_options(), mods)
             draw.assert_not_called()
 
+    def test_new_mods_apply_to_their_own_weapons_in_the_same_run(self):
+        game = self.game
+        game.start("arena")
+        game.arena_sentinel_weapons.append(PULSE_RIFLE)
+        game.weapon_slots[0] = PULSE_RIFLE
+        game.arena_run.mods.update({SHOTGUN: "concentrated", PULSE_RIFLE: "rhythm_break"})
+        game.px, game.py, game.angle = 14.5, 17.5, -math.pi / 2
+        brute = Enemy("brute", 14.5, 14.5, attack=.65)
+        other = Enemy("runner", 15.1, 14.5)
+        game.level.enemies = [brute, other]
+        game.shoot()
+        game.update_burst(.2)
+        self.assertEqual((game.shots_fired, brute.attack, other.hp), (3, 0, 48))
+        self.assertGreaterEqual(brute.cooldown, 1.25)
+
+        brute.attack = .65
+        game.cooldown = 0
+        game.shoot()
+        game.angle += math.pi / 2
+        game.update_burst(.09)
+        game.angle -= math.pi / 2
+        game.update_burst(.09)
+        self.assertEqual(brute.attack, .65)
+
+        game.switch_weapon(1)
+        game.cooldown = 0
+        previous_hp = brute.hp
+        game.shoot()
+        self.assertEqual(game.shells, 11)
+        self.assertGreater(previous_hp - brute.hp, 75)
+        self.assertEqual(other.hp, 48)
+        game.open_inventory()
+        game.render()
+
     def test_arena_mod_draw_can_replace_existing_mod_with_sentinel_weapon_mod(self):
         game = self.game
         game.start("arena", arena=1)
-        game.mod = "impact"
+        game.arena_run.mods[SHOTGUN] = "impact"
         game.arena_sentinel_weapons.extend(SENTINEL_REWARDS)
         self.assertIn("armament", game.available_arena_upgrades())
         with patch.object(game.rng, "sample", return_value=["fourth_pulse", "shockwave"]) as draw:
             game.apply_arena_reward("armament")
         eligible, count = draw.call_args.args
-        self.assertEqual(set(eligible), {"ricochet", "quick_cycle", "fourth_pulse", "shockwave"})
+        self.assertEqual(set(eligible), {"ricochet", "quick_cycle", "fourth_pulse", "shockwave", "concentrated", "rhythm_break"})
         self.assertEqual(count, 2)
         game.render()
         self.press(pygame.K_2)
-        self.assertEqual((game.mod, game.wave, game.state), ("shockwave", 2, "play"))
+        self.assertEqual((game.weapon_mod(RAM_GAUNTLET), game.wave, game.state), ("shockwave", 2, "play"))
+        self.assertEqual(game.weapon_mod(SHOTGUN), "impact")
         self.assertEqual(game.arena_run.history, [(1, "MOD · ABALO")])
         self.assertEqual(game.arena_mod_offers, ())
 

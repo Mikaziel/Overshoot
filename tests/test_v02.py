@@ -156,7 +156,7 @@ class V02Tests(unittest.TestCase):
                     self.assertEqual(g.choice, "mod")
                     offered_mod = g.mod_options()[0]
                     g.choose(0)
-                    self.assertEqual(g.mod, offered_mod)
+                    self.assertIn(offered_mod, g.arena_run.mods.values())
                 elif wave == 3:
                     self.assertEqual(g.overload_charge, OVERLOAD_MAX)
                 else:

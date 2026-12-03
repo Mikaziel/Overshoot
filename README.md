@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.7 — Câmara de Comutação e contratos da Incursão**
+**Versão 0.9.8 — Mods por arma**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -73,8 +73,11 @@ Um FPS retrô pixelado em Python e Pygame.
   **Dash rápido** reduz a recarga de 1,6 para 1,15 s, e o **Capacitor** aumenta
   de 17 para 25 a carga por acerto. Uma vez escolhido, cada bônus sai do sorteio.
   A **Reserva mista** oferece 18 de vida e 4 cartuchos. **Mod de arma**
-  sorteia duas opções para armas que você já possui. Você pode trocar o
-  mod ativo em outra onda. **Esc** volta às mesmas recompensas e reabrir
+  sorteia duas opções para armas que você já possui. Cada arma guarda
+  seu próprio mod na Incursão, mesmo quando você troca os slots.
+  **Disparo Concentrado** troca os sete fragmentos da Escopeta por um tiro
+  preciso. **Quebra de Ritmo** interrompe um ataque em preparação quando
+  os três pulsos da Carabina acertam a mesma criatura. **Esc** volta às mesmas recompensas e reabrir
   a escolha na mesma onda mantém os dois mods sorteados.
   Se continuar após a **onda 5**, uma das três opções é a **Caixa da
   Sentinela**. Se escolher outra recompensa, a caixa reaparece na próxima

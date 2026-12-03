@@ -47,6 +47,8 @@ MODS = {
     "ricochet": WeaponMod(PISTOL, "RICOCHETE", "A pistola reflete um tiro em metal."),
     "impact": WeaponMod(SHOTGUN, "IMPACTO", "A escopeta empurra criaturas próximas."),
     "quick_cycle": WeaponMod(SHOTGUN, "CICLO RAPIDO", "Escopeta com intervalo entre tiros de 0,65 s."),
+    "concentrated": WeaponMod(SHOTGUN, "DISPARO CONCENTRADO", "Troca os sete fragmentos por um tiro preciso."),
+    "rhythm_break": WeaponMod(PULSE_RIFLE, "QUEBRA DE RITMO", "Três pulsos no mesmo alvo interrompem o preparo."),
     "fourth_pulse": WeaponMod(PULSE_RIFLE, "QUARTO PULSO", "Carabina com quatro pulsos por rajada."),
     "shockwave": WeaponMod(RAM_GAUNTLET, "ABALO", "A Manopla atinge criaturas próximas do impacto."),
 }
