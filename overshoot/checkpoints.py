@@ -19,7 +19,7 @@ CHECKPOINT_LABELS = {
     "sorting": "TERMINAL DE TRIAGEM",
     "machinist": "ARENA DO MAQUINISTA",
 }
-OVERLOAD_VARIANTS = ("fenda", "onda", "rebote")
+OVERLOAD_VARIANTS = ("fenda", "onda", "rebote", "guarda")
 
 
 def integer(value, lower, upper):

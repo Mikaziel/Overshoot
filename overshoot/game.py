@@ -14,11 +14,11 @@ from .cargo import CargoLevel, RailLevel, SortingLevel, YardLevel
 from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
                           load_checkpoint, write_checkpoint)
 from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
-                     FAST_DASH_RECHARGE, FOV, FPS, HEIGHT, INK, MAX_DISTANCE,
+                     FAST_DASH_RECHARGE, FOV, FPS, GUARD_CONE, GUARD_RANGE, GUARD_SECONDS, HEIGHT, INK, MAX_DISTANCE,
                      MODS, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS, UPGRADED_OVERLOAD_PER_HIT,
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
-                     RAM_GAUNTLET, RED, SENTINEL_CRATE_WAVES, SENTINEL_KINDS, SENTINEL_REWARDS, SHOTGUN,
+                     RAM_GAUNTLET, RED, RETURN_RECHARGE, SENTINEL_CRATE_WAVES, SENTINEL_KINDS, SENTINEL_REWARDS, SHOTGUN,
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
 from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         ESCAPE_TARGET_HEALTH, ESCAPE_TARGET_KILLS, PRECISION_MIN_SHOTS,
@@ -48,7 +48,8 @@ CHOICES = {
               ("ELEVADOR", "Abra o atalho central com luz de emergência.")),
     "loadout": (("FENDA", "Atravessa criaturas alinhadas até atingir uma parede."),
                 ("ONDA", "Atinge e empurra criaturas próximas ao seu redor."),
-                ("REBOTE", "Concentra o dano em um alvo e reflete em metal.")),
+                ("REBOTE", "Concentra o dano em um alvo e reflete em metal."),
+                ("GUARDA", "Dissipa projéteis que vêm pela frente por 0,9 s.")),
     "new_campaign": (("VOLTAR", "Mantenha o checkpoint salvo."),
                      ("NOVA CAMPANHA", "Substitua o checkpoint e comece no Setor 07.")),
     "endless": (("EXTRAIR", "Encerre a incursão e guarde o resultado."),
@@ -98,7 +99,7 @@ DAMAGE_POPUP_OFFSETS = (0, -19, 19, -36, 36)
 ENEMY_HEIGHTS = {"sentinel": 1.38, "machinist": 1.38, "mini_sentinel": 1.08, "brute": 1.04}
 ENEMY_HEALTH_COLOR = (96, 224, 115)
 FPS_RECT = pygame.Rect(413, 214, 57, 15)
-CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3)
+CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4)
 CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel)
 RETURN_STAGE = 5
 NEXT_CHECKPOINT = ("sublevel", "cargo", "yard", "sorting")
@@ -229,6 +230,7 @@ class Game:
         self.overload_variant = self.loadout
         self.overheat = 0.0
         self.pulse_time = 0.0
+        self.guard_until = -1.0
         self.mod = None
         self.pump = 0.0
         self.wave = 0
@@ -853,8 +855,9 @@ class Game:
         elif self.choice == "reward":
             self.apply_arena_reward(self.reward_offers[index])
 
-    @staticmethod
-    def choice_rect(index):
+    def choice_rect(self, index):
+        if self.choice == "loadout":
+            return pygame.Rect(78, 86 + index * 38, 324, 34)
         return pygame.Rect(78, 97 + index * 42, 324, 36)
 
     def pause(self):
@@ -1552,8 +1555,12 @@ class Game:
                                   if self.arena_run else 1)
                     damage = self.damage_enemy(enemy, spec["damage"] * multiplier, PULSE, 12,
                                                source=RAM_GAUNTLET)
-                    if self.weapon_mod(RAM_GAUNTLET) == "shockwave":
+                    mod = self.weapon_mod(RAM_GAUNTLET)
+                    if mod == "shockwave":
                         damage += self.gauntlet_shockwave(enemy, multiplier)
+                    elif mod == "return" and damage > 0 and self.dash_cooldown > 0:
+                        self.dash_cooldown = max(0, self.dash_cooldown - RETURN_RECHARGE)
+                        self.notify("RETORNO | DASH RECARREGADO EM PARTE", 1.5)
                     self.finish_shot(True, charge=True)
                     self.arena_weapon_landed(RAM_GAUNTLET, damage, multiplier)
                     return x, y
@@ -1600,9 +1607,13 @@ class Game:
         self.burst_remaining = 0
         self.overheat = OVERLOAD_COOLDOWN
         self.pulse_time = .24
+        self.audio.play("pulse", .57)
+        if self.overload_variant == "guarda":
+            self.guard_until = self.elapsed + GUARD_SECONDS
+            self.notify("GUARDA ATIVA | PROTEÇÃO FRONTAL", GUARD_SECONDS)
+            return
         self.recoil = 2.7
         self.shots_fired += 1
-        self.audio.play("pulse", .57)
         targets = self.fire_pulse()
         sentinel_defeated = any(e.kind == "sentinel" and e.hp <= 0 for _, e in targets)
         if not sentinel_defeated and (self.mode == "arena" or self.kills < self.level.total_enemies):
@@ -2203,6 +2214,17 @@ class Game:
         enemy.cooldown = 1.1
         return False
 
+    @property
+    def guard_active(self):
+        return self.elapsed < self.guard_until
+
+    def guard_intercepts(self, projectile):
+        dx, dy = projectile.x - self.px, projectile.y - self.py
+        distance = math.hypot(dx, dy)
+        return (distance <= GUARD_RANGE
+                and dx * math.cos(self.angle) + dy * math.sin(self.angle) >= distance * GUARD_CONE
+                and dx * projectile.vx + dy * projectile.vy < 0)
+
     def update_projectiles(self, dt):
         alive = []
         for p in self.projectiles:
@@ -2218,6 +2240,11 @@ class Game:
                     keep = False
                     break
                 if p.appearance == "machinist" and self.level.machinist.receive_pulse(self, p.x, p.y):
+                    keep = False
+                    break
+                if self.guard_active and self.guard_intercepts(p):
+                    self.spark(p.x, p.y, CYAN, 8)
+                    self.audio.play("ricochet", .38)
                     keep = False
                     break
                 if math.hypot(p.x - self.px, p.y - self.py) < PLAYER_RADIUS + .10:
@@ -2572,6 +2599,13 @@ class Game:
         fill = self.overheat / OVERLOAD_COOLDOWN if self.overheat else self.overload_charge / OVERLOAD_MAX
         d.rect(self.screen, pulse_color, (210, 253, int(59 * fill), 5))
         status = "RESFRIANDO" if self.overheat else ("PRONTO" if pulse_ready else f"{self.overload_charge:02d}%")
+        if self.guard_active:
+            status = "GUARDA ATIVA"
+            pulse_color = CYAN
+            length = int(59 * (self.guard_until - self.elapsed) / GUARD_SECONDS)
+            d.rect(self.screen, (33, 45, 49), (210, 253, 59, 5))
+            d.rect(self.screen, CYAN, (210, 253, length, 5))
+            d.arc(self.screen, CYAN, (115, 70, 250, 165), .27, math.pi - .27, 2)
         text(self.screen, status, (210, 261), 7, pulse_color)
         weapon = self.active_weapon
         text(self.screen, WEAPONS[weapon]["name"], (283, 240), 8 if weapon in SENTINEL_REWARDS else 9, MUTED)
@@ -3069,7 +3103,8 @@ class Game:
             self.menu_button("[C] CONTRATOS DA INCURSÃO", INC_CONTRACTS_BUTTON, CYAN)
             text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 253), 8, MUTED, "center")
         elif self.mode != "arena" or self.choice == "mod":
-            text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 231), 9, MUTED, "center")
+            y = 249 if self.choice == "loadout" else 231
+            text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, y), 9, MUTED, "center")
 
     def draw_incursion_contracts(self):
         self.screen.fill(INK)

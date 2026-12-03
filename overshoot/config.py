@@ -25,6 +25,10 @@ OVERLOAD_MAX = 100
 OVERLOAD_PER_HIT = 17
 UPGRADED_OVERLOAD_PER_HIT = 25
 OVERLOAD_COOLDOWN = 1.15
+GUARD_SECONDS = .9
+GUARD_RANGE = 2.6
+GUARD_CONE = math.cos(math.radians(55))
+RETURN_RECHARGE = .65
 DASH_RECHARGE = 1.6
 FAST_DASH_RECHARGE = 1.15
 ESCAPE_SECONDS = 30.0
@@ -50,6 +54,7 @@ MODS = {
     "concentrated": WeaponMod(SHOTGUN, "DISPARO CONCENTRADO", "Troca os sete fragmentos por um tiro preciso."),
     "rhythm_break": WeaponMod(PULSE_RIFLE, "QUEBRA DE RITMO", "Três pulsos no mesmo alvo interrompem o preparo."),
     "fourth_pulse": WeaponMod(PULSE_RIFLE, "QUARTO PULSO", "Carabina com quatro pulsos por rajada."),
+    "return": WeaponMod(RAM_GAUNTLET, "RETORNO", "Acertar a investida reduz em 0,65 s a recarga do dash."),
     "shockwave": WeaponMod(RAM_GAUNTLET, "ABALO", "A Manopla atinge criaturas próximas do impacto."),
 }
 CAMPAIGN_MODS = ("ricochet", "impact")

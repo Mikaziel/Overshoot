@@ -23,7 +23,7 @@ from overshoot.incursion import (BET_POINTS, BET_TIME_LIMIT, DASH_PULSE_CHARGE,
                                 DEFENSE_SECONDS, TERMINAL_HIT_DAMAGE)
 from overshoot.records import load_incursion_medals, load_record, save_record
 from overshoot.stages import MINI_SENTINEL_WAVE, ArenaLevel, SwitchingArena, WarehouseArena, wave_size
-from overshoot.world import Enemy
+from overshoot.world import Enemy, Projectile
 
 
 class WarehouseTests(unittest.TestCase):
@@ -349,6 +349,46 @@ class WarehouseTests(unittest.TestCase):
             self.assertEqual(game.mod_options(), mods)
             draw.assert_not_called()
 
+    def test_guard_intercepts_front_only_and_expires_without_counting_as_a_shot(self):
+        game = self.game
+        self.press(pygame.K_v)
+        game.render()
+        self.press(pygame.K_4)
+        game.start("arena")
+        game.angle = 0
+        game.overload_charge = OVERLOAD_MAX
+        self.press(pygame.K_q)
+        self.assertTrue(game.guard_active)
+        self.assertEqual((game.overload_charge, game.shots_fired), (0, 0))
+        front = Projectile(game.px + 1.4, game.py, -4, 0, 10)
+        back = Projectile(game.px - 1.4, game.py, 4, 0, 10)
+        game.projectiles = [front, back]
+        game.update_projectiles(.4)
+        self.assertEqual((game.health, game.projectiles), (90, []))
+        game.render()
+        game.elapsed = game.guard_until
+        game.projectiles = [Projectile(game.px + 1.4, game.py, -4, 0, 10)]
+        game.update_projectiles(.4)
+        self.assertEqual(game.health, 80)
+
+    def test_return_mod_refunds_dash_only_for_a_damaging_lunge(self):
+        game = self.game
+        game.start("arena")
+        game.arena_sentinel_weapons.append(RAM_GAUNTLET)
+        game.arena_run.mods[RAM_GAUNTLET] = "return"
+        game.weapon_slots[0] = RAM_GAUNTLET
+        game.px, game.py, game.angle = 14.5, 17.5, -math.pi / 2
+        game.dash_cooldown = 1.4
+        game.level.enemies = []
+        game.shoot()
+        game.advance_lunge(.3)
+        self.assertAlmostEqual(game.dash_cooldown, 1.4)
+        game.cooldown = 0
+        game.level.enemies = [Enemy("runner", 14.5, 16.4)]
+        game.shoot()
+        game.advance_lunge(.3)
+        self.assertAlmostEqual(game.dash_cooldown, .75)
+
     def test_new_mods_apply_to_their_own_weapons_in_the_same_run(self):
         game = self.game
         game.start("arena")
@@ -392,7 +432,7 @@ class WarehouseTests(unittest.TestCase):
         with patch.object(game.rng, "sample", return_value=["fourth_pulse", "shockwave"]) as draw:
             game.apply_arena_reward("armament")
         eligible, count = draw.call_args.args
-        self.assertEqual(set(eligible), {"ricochet", "quick_cycle", "fourth_pulse", "shockwave", "concentrated", "rhythm_break"})
+        self.assertEqual(set(eligible), {"ricochet", "quick_cycle", "fourth_pulse", "shockwave", "concentrated", "rhythm_break", "return"})
         self.assertEqual(count, 2)
         game.render()
         self.press(pygame.K_2)

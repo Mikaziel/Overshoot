@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.8 — Mods por arma**
+**Versão 0.9.9 — Retorno e Guarda**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -90,6 +90,8 @@ Um FPS retrô pixelado em Python e Pygame.
   Na Incursão, **Ciclo rápido** reduz o intervalo dos tiros da escopeta
   para 0,65 s, **Quarto pulso** adiciona um disparo à rajada da Carabina
   e **Abalo** faz a Manopla atingir criaturas próximas do impacto.
+  Com **Retorno**, acertar uma investida com a Manopla reduz em **0,65 s**
+  a recarga atual do dash.
 - **Contratos** — abra o painel com **C** no menu. Ao concluir os três
   desafios da lista atual, clique em **Atualizar** ou pressione **R** para
   sortear outros três de um catálogo com 18 contratos. Você pode renovar a
@@ -117,6 +119,10 @@ O baú abre o inventário com a recompensa selecionada. Use **1** ou **2**
 para equipá-la no slot correspondente. Depois, **I** reabre o inventário
 para recuperar uma arma guardada ou reorganizar os slots. Na campanha,
 o sorteio, a coleta e os slots escolhidos ficam registrados no checkpoint.
+
+No menu de **Sobrecarga** (**V**), escolha **Guarda** com **4**. Quando
+a carga estiver cheia, **Q** dissipa por **0,9 s** os projéteis que vêm pela
+frente. Continue se movendo para evitar ataques laterais, traseiros e corpo a corpo.
 
 O **Treino de Encontros** abre direto pelo menu com **T**. Escolha **Sentinela**
 para lutar na arena ou **Evacuação** para começar com os 30 segundos da fuga.
