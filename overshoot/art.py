@@ -33,6 +33,7 @@ class Art:
         self.mini_sentinel_sprites = {state: self.sentinel_sprite(state, compact=True)
                                       for state in self.sentinel_sprites}
         self.defense_terminal = self.console(CYAN, "DEFESA")
+        self.escort_cell = self.console(ORANGE, "CÉLULA")
         self.magnetic_charge = surface((24, 24))
         pygame.draw.circle(self.magnetic_charge, INK, (12, 12), 11)
         pygame.draw.circle(self.magnetic_charge, VIOLET, (12, 12), 8, 3)

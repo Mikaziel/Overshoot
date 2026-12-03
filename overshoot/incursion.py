@@ -8,6 +8,9 @@ from typing import NamedTuple, Optional
 DEFENSE_SECONDS = 25
 TERMINAL_INTEGRITY = 100
 TERMINAL_HIT_DAMAGE = 6
+ESCORT_SPEED = 2.0
+ESCORT_PLAYER_RANGE = 2.4
+ESCORT_BLOCK_RANGE = 1.65
 
 
 class IncursionContract(NamedTuple):
@@ -30,7 +33,45 @@ INCURSION_CONTRACTS = (
     IncursionContract("switching_extract", 2, "OUTRO CAMINHO", "Extraia a partir da onda 5.", 5),
     IncursionContract("switching_bet", 2, "APOSTA PAGA", "Vença uma aposta e extraia da onda 10 em diante.",
                       10, "bet"),
+    IncursionContract("sector_escort", 0, "CARGA SEGURA", "Conclua uma escolta e extraia.", 15, "escort"),
+    IncursionContract("sector_arsenal", 0, "KIT MODIFICADO", "Extraia com mods em duas armas.", 5, "mods"),
+    IncursionContract("warehouse_extract", 1, "ROTA DO ARMAZÉM", "Extraia a partir da onda 5.", 5),
+    IncursionContract("warehouse_escort", 1, "CARGA ENTRE DOCAS", "Conclua uma escolta e extraia.", 15, "escort"),
+    IncursionContract("switching_escort", 2, "CARGA COMUTADA", "Conclua uma escolta e extraia.", 15, "escort"),
+    IncursionContract("switching_defense", 2, "DEFESA DA CÂMARA",
+                      "Extraia após uma defesa com 70%+ de integridade.", 5, "defense"),
 )
+CONTRACT_BY_KEY = {contract.key: contract for contract in INCURSION_CONTRACTS}
+
+
+class IncursionBoard(NamedTuple):
+    active: tuple[str, ...] = tuple(contract.key for contract in INCURSION_CONTRACTS[:6])
+    completed: frozenset[str] = frozenset()
+    medals: frozenset[str] = frozenset()
+
+    @property
+    def can_refresh(self):
+        return self.completed.issuperset(self.active)
+
+
+@dataclass
+class CellEscort:
+    route: tuple
+    progress: float = 0.0
+    status: str = "APROXIME-SE DA CÉLULA"
+
+    @property
+    def delivered(self):
+        return self.progress >= len(self.route) - 1
+
+    @property
+    def position(self):
+        index = int(self.progress)
+        x, y = self.route[index]
+        nx, ny = self.route[min(index + 1, len(self.route) - 1)]
+        blend = self.progress - index
+        return x + .5 + (nx - x) * blend, y + .5 + (ny - y) * blend
+
 
 
 BET_POINTS = 350
@@ -75,6 +116,8 @@ class ArenaRun:
     history: list = field(default_factory=list)
     mods: dict[int, str] = field(default_factory=dict)
     defense: Optional[TerminalDefense] = None
+    escort: Optional[CellEscort] = None
+    escorts_completed: int = 0
     best_defense: int = 0
     took_healing_reward: bool = False
     killed_exposed_mini: bool = False
@@ -98,6 +141,8 @@ class ArenaRun:
             "no_healing": not self.took_healing_reward and waves == 10,
             "core": self.killed_exposed_mini,
             "bet": self.bets_won > 0,
+            "escort": self.escorts_completed > 0,
+            "mods": len(self.mods) >= 2,
         }
         return tuple(contract.key for contract in INCURSION_CONTRACTS
                      if contract.arena == arena and waves >= contract.waves and conditions[contract.condition])

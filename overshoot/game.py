@@ -25,12 +25,12 @@ from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         ESCAPE_TARGET_HEALTH, ESCAPE_TARGET_KILLS, PRECISION_MIN_SHOTS,
                         PRECISION_PERCENT, SECTOR_TARGET_HEALTH, SECTOR_TARGET_SECONDS,
                         YARD_TARGET_SECONDS, ContractProgress)
-from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, BET_POINTS, BET_TIME_LIMIT,
-                        DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, DEFENSE_SECONDS, INCURSION_CONTRACTS,
-                        TERMINAL_HIT_DAMAGE, TERMINAL_INTEGRITY,
-                        ArenaBet, ArenaRun, TerminalDefense)
-from .records import (load_contract_progress, load_cooling_reward, load_incursion_medals, load_rail_splits, load_record, record_path,
-                      save_contracts, save_record, write_json)
+from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, BET_POINTS, BET_TIME_LIMIT, CONTRACT_BY_KEY,
+                        DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, DEFENSE_SECONDS, ESCORT_BLOCK_RANGE,
+                        ESCORT_PLAYER_RANGE, ESCORT_SPEED, INCURSION_CONTRACTS, TERMINAL_HIT_DAMAGE,
+                        TERMINAL_INTEGRITY, ArenaBet, ArenaRun, CellEscort, IncursionBoard, TerminalDefense)
+from .records import (load_contract_progress, load_cooling_reward, load_incursion_board, load_rail_splits,
+                      load_record, record_path, save_contracts, save_incursion_board, save_record, write_json)
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
 from .stages import ArenaLevel, BenchLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
@@ -169,7 +169,9 @@ class Game:
         self.arena_records = [load_record(path) if path else (0, 0)
                               for path in self.arena_score_paths]
         self.incursion_medal_path = self.score_path.with_name("incursion-medals.json") if self.score_path else None
-        self.incursion_medals = load_incursion_medals(self.incursion_medal_path) if self.incursion_medal_path else set()
+        self.incursion_board = (load_incursion_board(self.incursion_medal_path)
+                                if self.incursion_medal_path else IncursionBoard())
+        self.incursion_board_notice = ""
         self.incursion_suspend_path = self.score_path.with_name("incursion-suspended.json") if self.score_path else None
         self.suspended_incursion = None
         self.suspension_notice = ""
@@ -615,17 +617,18 @@ class Game:
         self.reward_offers = ()
         self.arena_mod_offers = ()
         self.burst_remaining = 0
+        self.level.barriers.clear()
         if isinstance(self.level, SwitchingArena) and self.wave % len(WAVE_SIZES) == 1:
             self.level.set_layout(self.wave, self.actors())
         self.level.spawn_wave(self.wave, self.px, self.py)
         plan = self.level.wave_plan(self.wave)
         self.arena_run.defense = (TerminalDefense(self.elapsed + DEFENSE_SECONDS)
                                   if plan.objective == "defense" else None)
+        self.arena_run.escort = (CellEscort(self.level.escort_route()) if plan.objective == "escort" else None)
         self.level.pickups[:] = [item for item in self.level.pickups if not item.taken][-10:]
         self.corpses.clear()
         self.damage_numbers.clear()
         self.projectiles.clear()
-        self.level.barriers.clear()
         self.flow_timer = 0
         self.resume_play()
         self.audio.play("door", .45)
@@ -639,6 +642,27 @@ class Game:
     @property
     def terminal_defense(self):
         return self.arena_run.defense if self.arena_run is not None else None
+
+    @property
+    def cell_escort(self):
+        return self.arena_run.escort if self.arena_run is not None else None
+
+    def update_cell_escort(self, dt):
+        escort = self.cell_escort
+        if escort is None or escort.delivered:
+            return
+        x, y = escort.position
+        if not self.is_near((x, y), ESCORT_PLAYER_RANGE):
+            escort.status = "APROXIME-SE DA CÉLULA"
+        elif any(math.hypot(enemy.x - x, enemy.y - y) <= ESCORT_BLOCK_RANGE
+                 and self.level.line_of_sight(x, y, enemy.x, enemy.y) for enemy in self.level.enemies):
+            escort.status = "CÉLULA BLOQUEADA"
+        else:
+            escort.progress = min(len(escort.route) - 1, escort.progress + dt * ESCORT_SPEED)
+            escort.status = "ELIMINE OS RESTANTES" if escort.delivered else "ACOMPANHE A CÉLULA"
+            if escort.delivered:
+                self.sound_at("key", .5, *escort.position)
+                self.notify("CÉLULA ENTREGUE", 3)
 
     def update_terminal_defense(self):
         defense = self.terminal_defense
@@ -654,9 +678,12 @@ class Game:
         return f"ONDA EXTRA {self.wave}"
 
     def check_wave_end(self):
-        defense = self.terminal_defense
-        if self.mode == "arena" and not self.level.enemies and (defense is None or defense.secured):
+        defense, escort = self.terminal_defense, self.cell_escort
+        if (self.mode == "arena" and self.wave > self.waves_cleared and not self.level.enemies
+                and (defense is None or defense.secured) and (escort is None or escort.delivered)):
             self.waves_cleared = self.wave
+            if escort is not None:
+                self.arena_run.escorts_completed += 1
             if defense is not None:
                 self.arena_run.best_defense = max(self.arena_run.best_defense, defense.integrity)
             self.resolve_arena_bet(completed=True)
@@ -1008,6 +1035,8 @@ class Game:
                     self.inventory_key(event.key)
                 elif self.state == "settings":
                     self.settings_menu.key(self, event.key)
+                elif self.state == "incursion_contracts" and event.key == pygame.K_r:
+                    self.refresh_incursion_contracts()
                 elif self.state == "arena_report":
                     if event.key in CHOICE_KEYS[:2]:
                         self.arena_report_tab = CHOICE_KEYS.index(event.key)
@@ -1106,8 +1135,11 @@ class Game:
                         elif CONTRACT_REFRESH.collidepoint(cursor):
                             self.refresh_contracts()
                     elif self.state == "incursion_contracts":
-                        if CONTRACT_BACK.collidepoint(self.virtual_mouse()):
+                        cursor = self.virtual_mouse()
+                        if CONTRACT_BACK.collidepoint(cursor):
                             self.open_choice("arena_map")
+                        elif CONTRACT_REFRESH.collidepoint(cursor):
+                            self.refresh_incursion_contracts()
                     elif self.state == "choice":
                         cursor = self.virtual_mouse()
                         if INC_SUSPEND_BUTTON.collidepoint(cursor):
@@ -2007,17 +2039,43 @@ class Game:
                 if path:
                     save_record(path, result)
 
+    @property
+    def incursion_medals(self):
+        return self.incursion_board.medals
+
+    def refresh_incursion_contracts(self):
+        if not self.incursion_board.can_refresh:
+            self.incursion_board_notice = "CONCLUA OS CONTRATOS ATIVOS PARA RENOVAR"
+            return
+        active = tuple(key for arena in range(len(ARENA_LEVELS)) for key in self.rng.sample(
+            [contract.key for contract in INCURSION_CONTRACTS if contract.arena == arena], 2))
+        if set(active) == set(self.incursion_board.active):
+            spare = next(contract.key for contract in INCURSION_CONTRACTS
+                         if contract.arena == 0 and contract.key not in active)
+            active = (spare, *active[1:])
+        board = IncursionBoard(active, frozenset(), self.incursion_board.medals)
+        if self.store_incursion_board(board):
+            self.incursion_board_notice = "NOVA LISTA DISPONÍVEL"
+        else:
+            self.incursion_board_notice = "FALHA AO SALVAR A LISTA"
+
+    def store_incursion_board(self, board):
+        if self.incursion_medal_path and not save_incursion_board(self.incursion_medal_path, board):
+            return False
+        self.incursion_board = board
+        return True
+
     def award_incursion_medals(self):
+        board = self.incursion_board
         earned = self.arena_run.earned_medals(self.selected_arena, self.waves_cleared)
-        new = tuple(key for key in earned if key not in self.incursion_medals)
-        if not new:
+        completed = board.completed.union(key for key in earned if key in board.active)
+        if completed == board.completed:
             return
-        medals = self.incursion_medals.union(new)
-        if self.incursion_medal_path and not write_json(self.incursion_medal_path, sorted(medals)):
+        medals = board.medals | completed
+        if self.store_incursion_board(board._replace(completed=completed, medals=medals)):
+            self.arena_run.new_medals = tuple(sorted(medals - board.medals))
+        else:
             self.arena_run.medal_save_failed = True
-            return
-        self.incursion_medals = medals
-        self.arena_run.new_medals = new
 
     def discover(self):
         for y in range(max(0, int(self.py) - 4), min(self.level.height, int(self.py) + 5)):
@@ -2104,7 +2162,10 @@ class Game:
         if self.fire_pressed or (self.fire_held and self.active_weapon != MAGNETIC):
             self.fire_pressed = False
             self.shoot()
-        if self.state != "play" or self.check_wave_end():
+        if self.state != "play":
+            return
+        self.update_cell_escort(dt)
+        if self.check_wave_end():
             return
         self.update_enemies(dt)
         if self.state != "play":
@@ -2407,6 +2468,8 @@ class Game:
     def can_place_barrier(self, cell):
         if self.level.tile(*cell) != "0" or cell in self.level.protected_cells():
             return False
+        if self.cell_escort is not None and cell in self.cell_escort.route:
+            return False
         tx, ty = cell
         actors = [(self.px, self.py, PLAYER_RADIUS)]
         actors.extend((e.x, e.y, ENEMIES[e.kind]["radius"]) for e in self.level.enemies)
@@ -2615,6 +2678,8 @@ class Game:
             sprites.append((*self.magnetic_charge, self.art.magnetic_charge, .24, .40, False))
         if self.terminal_defense is not None:
             sprites.append((*self.level.defense_terminal, self.art.defense_terminal, .72, 0, False))
+        if self.cell_escort is not None:
+            sprites.append((*self.cell_escort.position, self.art.escort_cell, .62, 0, False))
         for item in self.level.pickups:
             if not item.taken:
                 bob = .025 + math.sin(self.elapsed * 3 + item.x) * .018
@@ -2873,12 +2938,14 @@ class Game:
             text(self.screen, f"{self.score:05d}", (466, 247), 16, ORANGE, "right")
             text(self.screen, "PONTOS", (466, 239), 8, MUTED, "right")
         subtitle = self.level.name
-        defense = self.terminal_defense
+        defense, escort = self.terminal_defense, self.cell_escort
         mini_sentinel = self.level.mini_sentinel if self.mode == "arena" else None
         if self.mode == "bench":
             objective = f"{self.shots_fired} TIROS | [R] REPETIR TESTE"
         elif defense is not None and not defense.secured:
             objective = f"{self.wave_label()}  |  DEFENDA O TERMINAL"
+        elif escort is not None:
+            objective = f"{self.wave_label()}  |  {escort.status}"
         elif self.mode == "arena":
             objective = f"{self.wave_label()}  |  {len(self.level.enemies)} RESTANTES"
         elif self.escape_time is not None:
@@ -2970,7 +3037,7 @@ class Game:
         on_rails = isinstance(self.level, RailLevel)
         if self.message_time > 0:
             font_image = self.art.font(9).render(self.message, False, PAPER)
-            lower = sentinel is not None or defense is not None or escape_active or on_rails
+            lower = sentinel is not None or defense is not None or escort is not None or escape_active or on_rails
             banner_y = 78 if on_rails else 65 if lower else 48
             rect = font_image.get_rect(midtop=(WIDTH // 2, banner_y))
             d.rect(self.screen, INK, rect.inflate(12, 6))
@@ -2979,6 +3046,8 @@ class Game:
             self.draw_sentinel_hud(sentinel)
         elif defense is not None:
             self.draw_terminal_hud(defense)
+        elif escort is not None:
+            self.draw_escort_hud(escort)
         elif escape_active:
             self.draw_escape_hud()
         elif isinstance(self.level, SortingLevel) and self.level.boss_started and self.level.machinist.hp > 0:
@@ -3022,6 +3091,13 @@ class Game:
         text = self.art.text
         text(self.screen, ENEMIES[sentinel.kind]["name"], (122, 40), 9, PAPER)
         text(self.screen, label, (358, 41), 7, color, "right")
+
+    def draw_escort_hud(self, escort):
+        self.screen.fill(INK, (138, 38, 204, 22))
+        percentage = int(100 * escort.progress / (len(escort.route) - 1))
+        self.art.text(self.screen, f"ESCOLTA | {percentage}%", (145, 40), 9, PAPER)
+        pygame.draw.rect(self.screen, (57, 63, 69), (145, 52, 190, 4))
+        pygame.draw.rect(self.screen, ORANGE, (145, 52, 190 * percentage // 100, 4))
 
     def draw_terminal_hud(self, defense):
         color = (RED if defense.integrity <= 30 else CYAN) if not defense.secured else PULSE
@@ -3093,6 +3169,9 @@ class Game:
             self.art.text(self.screen, "PLATAFORMA", (24, 186), 9, CYAN)
             if self.level.blocking_enemies:
                 self.art.text(self.screen, "ALVOS DO SETOR", (24, 205), 9, ORANGE)
+        elif self.cell_escort is not None:
+            self.art.text(self.screen, "CÉLULA", (24, 148), 9, ORANGE)
+            self.art.text(self.screen, "DESTINO", (24, 167), 9, CYAN)
         elif isinstance(self.level, CoolingLevel):
             self.art.text(self.screen, "VÁLVULA", (24, 148), 9, CYAN)
             self.art.text(self.screen, "INUNDADO", (24, 167), 9, (88, 157, 192))
@@ -3171,6 +3250,9 @@ class Game:
             markers.append((case, ORANGE))
         if self.terminal_defense is not None:
             markers.append((self.level.defense_terminal, PULSE))
+        if self.cell_escort is not None:
+            x, y = self.level.escort_destination
+            markers.extend(((self.cell_escort.position, ORANGE), ((x + .5, y + .5), CYAN)))
         chest = self.reward_chest_position
         if chest is not None:
             markers.append((chest, VIOLET))
@@ -3357,9 +3439,11 @@ class Game:
         self.screen.fill(INK)
         text = self.art.text
         text(self.screen, "CONTRATOS DA INCURSÃO", (WIDTH // 2, 18), 19, PAPER, "center")
-        for index, contract in enumerate(INCURSION_CONTRACTS):
+        board = self.incursion_board
+        for index, key in enumerate(board.active):
+            contract = CONTRACT_BY_KEY[key]
             y = 49 + index * 27
-            complete = contract.key in self.incursion_medals
+            complete = key in board.completed
             self.screen.fill((24, 42, 49), (42, y, 396, 24))
             text(self.screen, contract.name, (51, y + 2), 9, PULSE if complete else CYAN)
             text(self.screen, contract.goal, (51, y + 13), 8, PAPER)
@@ -3367,8 +3451,11 @@ class Game:
             text(self.screen, "MEDALHA" if complete else "PENDENTE", (429, y + 13),
                  8, PULSE if complete else MUTED, "right")
         self.menu_button("[ESC] VOLTAR", CONTRACT_BACK, CYAN)
+        self.menu_button("[R] RENOVAR", CONTRACT_REFRESH, CYAN if board.can_refresh else MUTED)
         text(self.screen, f"{len(self.incursion_medals)}/{len(INCURSION_CONTRACTS)} MEDALHAS",
-             (429, 229), 9, PAPER, "right")
+             (429, 38), 8, PAPER, "right")
+        if self.incursion_board_notice:
+            text(self.screen, self.incursion_board_notice, (WIDTH // 2, 251), 8, PAPER, "center")
 
     def draw_contracts(self):
         self.screen.fill(INK)

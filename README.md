@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 0.9.16** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 0.9.17** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Jogar no Mac
 
@@ -18,7 +18,10 @@ o iniciador prepara o ambiente e instala o Pygame na primeira execução.
 
 Na **Incursão**, a extração aparece a cada cinco ondas. Nessa tela,
 **S** suspende a partida. **R** no seletor de arenas retoma a suspensão.
-Após o resultado, **B** abre a ficha de combate.
+Após o resultado, **B** abre a ficha de combate. A partir da onda 11,
+as escoltas pedem que você acompanhe a célula e limpe seu caminho. Use
+**R** no painel de contratos da Incursão para renovar a lista após
+concluir os seis ativos.
 
 Na **Volta ao Setor 07**, o registro do reator abre a oficina do
 Lançador Magnético. Na **Central de Refrigeração**, drene os corredores e

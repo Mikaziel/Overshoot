@@ -37,6 +37,8 @@ class V04Tests(unittest.TestCase):
         game.finish_shot(False)
         if game.terminal_defense is not None:
             game.elapsed = game.terminal_defense.until
+        if game.cell_escort is not None:
+            game.cell_escort.progress = len(game.cell_escort.route) - 1
         game.update(1 / 60)
 
     def take_supply(self):

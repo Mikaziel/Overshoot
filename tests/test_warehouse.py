@@ -1,5 +1,6 @@
 """Verifica a seleção de arena, os corredores e os recordes por mapa."""
 
+import json
 import math
 import os
 from random import Random
@@ -21,7 +22,7 @@ from overshoot.game import (ARENA_REPORT_BUTTON, ARENA_SUPPLIES, Game, INVENTORY
                             EXIT_CONFIRM_BUTTON, INVENTORY_SLOTS, MENU_ARENA, PAUSE_BACK_BUTTON)
 from overshoot.incursion import (BET_POINTS, BET_TIME_LIMIT, DASH_PULSE_CHARGE,
                                 DEFENSE_SECONDS, TERMINAL_HIT_DAMAGE)
-from overshoot.records import load_incursion_medals, load_record, save_record
+from overshoot.records import load_incursion_board, load_incursion_medals, load_record, save_record
 from overshoot.stages import MINI_SENTINEL_WAVE, ArenaLevel, SwitchingArena, WarehouseArena, wave_size
 from overshoot.world import Enemy, Projectile
 
@@ -50,6 +51,8 @@ class WarehouseTests(unittest.TestCase):
         game.level.enemies.clear()
         if game.terminal_defense is not None:
             game.elapsed = game.terminal_defense.until
+        if game.cell_escort is not None:
+            game.cell_escort.progress = len(game.cell_escort.route) - 1
         game.update(0)
 
     def test_selector_can_open_and_restart_either_arena(self):
@@ -246,6 +249,62 @@ class WarehouseTests(unittest.TestCase):
         game.start("arena", arena=2)
         self.assertEqual(game.incursion_medals, {"switching_extract"})
         self.assertFalse(game.arena_run.new_medals)
+
+    def test_escort_requires_a_clear_path_and_delivery_in_all_arenas(self):
+        game = self.game
+        for arena in range(3):
+            with self.subTest(arena=arena):
+                game.start("arena", arena=arena)
+                wave = next(wave for wave in range(11, 16) if game.level.wave_plan(wave).objective == "escort")
+                game.level.enemies.clear()
+                game.wave, game.waves_cleared = wave - 1, wave - 1
+                game.start_wave()
+                escort = game.cell_escort
+                x, y = escort.position
+                game.px, game.py = game.level.escort_destination
+                game.update_cell_escort(.5)
+                self.assertEqual(escort.progress, 0)
+                game.px, game.py = x, y
+                game.level.enemies = [Enemy("runner", x + .5, y)]
+                game.update_cell_escort(.5)
+                self.assertEqual((escort.progress, escort.status), (0, "CÉLULA BLOQUEADA"))
+                game.level.enemies.clear()
+                game.update(0)
+                self.assertEqual(game.state, "play")
+                game.render()
+                game.draw_map()
+                for _ in range(150):
+                    game.px, game.py = escort.position
+                    game.update(.15)
+                    if game.state != "play":
+                        break
+                self.assertTrue(escort.delivered)
+                self.assertEqual((game.waves_cleared, game.arena_run.escorts_completed), (wave, 1))
+                self.assertFalse(game.check_wave_end())
+        game.level.set_layout(16, ())
+        route = game.level.escort_route()
+        self.assertTrue(all(game.level.tile(*cell) == "0" for cell in route))
+
+    def test_contract_refresh_requires_completion_and_keeps_old_medals(self):
+        game = self.game
+        active = game.incursion_board.active
+        self.press(pygame.K_i)
+        self.press(pygame.K_c)
+        self.press(pygame.K_r)
+        self.assertEqual(game.incursion_board.active, active)
+        self.assertFalse(game.incursion_medal_path.exists())
+        game.incursion_medal_path.write_text(json.dumps(active), encoding="utf-8")
+        game.incursion_board = load_incursion_board(game.incursion_medal_path)
+        self.assertEqual(game.incursion_board.medals, set(active))
+        self.assertTrue(game.incursion_board.can_refresh)
+        self.press(pygame.K_r)
+        game.render()
+        board = load_incursion_board(game.incursion_medal_path)
+        self.assertEqual(board, game.incursion_board)
+        self.assertNotEqual(set(board.active), set(active))
+        self.assertEqual(board.medals, set(active))
+        self.assertFalse(board.can_refresh)
+        self.assertFalse(board.completed)
 
     def test_each_block_is_random_and_the_plan_is_stable(self):
         arena = ArenaLevel(Random(19))

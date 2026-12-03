@@ -211,7 +211,7 @@ class GridLevel:
             return True
         return self.raycast(x, y, dx / distance, dy / distance).distance >= distance - 0.02
 
-    def flow_field(self, x, y):
+    def flow_field(self, x, y, *, blocked=()):
         """Distâncias em blocos usadas pelos inimigos para contornar obstáculos."""
         start = (math.floor(x), math.floor(y))
         field = {start: 0}
@@ -219,7 +219,7 @@ class GridLevel:
         while queue:
             tx, ty = queue.popleft()
             for cell in ((tx - 1, ty), (tx + 1, ty), (tx, ty - 1), (tx, ty + 1)):
-                if cell not in field and self.tile(*cell) == "0":
+                if cell not in field and cell not in blocked and self.tile(*cell) == "0":
                     field[cell] = field[(tx, ty)] + 1
                     queue.append(cell)
         return field

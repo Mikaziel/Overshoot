@@ -133,6 +133,7 @@ WAVE_ALERTS = {
     "emergency": "LUZ DE EMERGÊNCIA",
     "flank": "ATAQUE PELOS DOIS LADOS",
     "defense": "DEFENDA O TERMINAL",
+    "escort": "ESCOLTE A CÉLULA",
     "mini_sentinel": "MINISSENTINELA",
 }
 
@@ -160,6 +161,7 @@ class ArenaLevel(GridLevel):
     description = "Sala aberta com pilares e linhas de tiro longas."
     record_suffix = ""
     defense_terminal = (14.5, 14.5)
+    escort_destination = (14, 6)
     spawn = (14.5, 20.5, -math.pi / 2)
     spawn_points = ((6.5, 7.5), (22.5, 7.5), (13.5, 6.5), (7.5, 15.5),
                     (21.5, 15.5), (17.5, 6.5), (22.5, 19.5),
@@ -184,15 +186,17 @@ class ArenaLevel(GridLevel):
             if events == previous:
                 events = events[1:] + events[:1]
         defense = events.index("normal") + 1
+        escort = events.index("normal", defense) + 1 if start > MINI_SENTINEL_WAVE else None
         if boss_block:
             events.append("normal")
-        return tuple(self.draw_wave(start + index, event, index == defense)
+        objectives = {defense: "defense", escort: "escort"}
+        return tuple(self.draw_wave(start + index, event, objectives.get(index, ""))
                      for index, event in enumerate(("normal", *events)))
 
-    def draw_wave(self, wave, condition, defense):
+    def draw_wave(self, wave, condition, objective):
         if wave == MINI_SENTINEL_WAVE:
             return ArenaWave(condition, ("mini_sentinel", "runner", "spitter"), "mini_sentinel")
-        if defense:
+        if objective == "defense":
             attackers = ("runner",) * (2 if wave <= len(WAVE_SIZES) else 3)
             guards = ("spitter", "spitter", "weaver", "weaver", "flanker", "flanker")
             return ArenaWave(condition, attackers + tuple(
@@ -206,13 +210,25 @@ class ArenaLevel(GridLevel):
             pool = ("runner", "runner", "spitter", "spitter", "weaver")
             if wave >= 4:
                 pool += ("brute",) if wave <= len(WAVE_SIZES) else ("brute", "brute", "flanker")
-        return ArenaWave(condition, roster + tuple(self.wave_rng.sample(pool, wave_size(wave) - len(roster))))
+        enemies = roster + tuple(self.wave_rng.sample(pool, wave_size(wave) - len(roster)))
+        return ArenaWave(condition, enemies, objective)
 
     def wave_plan(self, wave):
         block, offset = divmod(wave - 1, len(WAVE_SIZES))
         while len(self.wave_blocks) <= block:
             self.wave_blocks.append(self.draw_wave_block())
         return self.wave_blocks[block][offset]
+
+    def escort_route(self):
+        start = tuple(map(int, self.spawn[:2]))
+        field = self.flow_field(*self.escort_destination, blocked=getattr(self, "pending_gates", ()))
+        route = [start]
+        while route[-1] != self.escort_destination:
+            x, y = route[-1]
+            step = next(cell for cell in ((x, y - 1), (x - 1, y), (x + 1, y), (x, y + 1))
+                        if field.get(cell) == field[(x, y)] - 1)
+            route.append(step)
+        return tuple(route)
 
     def build_layout(self):
         self.carve(5, 5, 24, 22)

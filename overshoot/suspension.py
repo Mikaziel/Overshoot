@@ -65,6 +65,7 @@ class IncursionSuspension:
                 "mods": list(run.mods.values()),
                 "activations": [run.activations[key] for key in ARENA_IMPROVEMENTS],
                 "best_defense": run.best_defense,
+                "escorts_completed": run.escorts_completed,
                 "took_healing_reward": run.took_healing_reward,
                 "killed_exposed_mini": run.killed_exposed_mini,
                 "bet_offer": run.bet_offer,
@@ -135,6 +136,7 @@ def restore_run(data, owned, wave):
         activations=Counter({key: integer(value, 0, COUNTER_MAX) for key, value in zip(
             ARENA_IMPROVEMENTS, sequence(data["activations"], len(ARENA_IMPROVEMENTS)))}),
         best_defense=integer(data["best_defense"], 0, 100),
+        escorts_completed=integer(data.get("escorts_completed", 0), 0, wave // EXTRACTION_INTERVAL),
         took_healing_reward=data["took_healing_reward"],
         killed_exposed_mini=data["killed_exposed_mini"],
         bet_offer=choice(data["bet_offer"], tuple(ARENA_BETS)),

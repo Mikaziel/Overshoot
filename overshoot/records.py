@@ -7,7 +7,7 @@ import sys
 from tempfile import NamedTemporaryFile
 
 from .contracts import CONTRACTS, LEGACY_CONTRACT_BOARDS, ContractProgress
-from .incursion import INCURSION_CONTRACTS
+from .incursion import CONTRACT_BY_KEY, IncursionBoard
 
 
 def record_path():
@@ -53,15 +53,38 @@ def load_rail_splits(path):
             if type(value) is int and 0 < value <= 100_000_000}
 
 
-def load_incursion_medals(path):
+def incursion_keys(values):
+    if not isinstance(values, list):
+        return ()
+    return tuple(key for key in values if isinstance(key, str) and key in CONTRACT_BY_KEY)
+
+
+def load_incursion_board(path):
+    default = IncursionBoard()
     try:
-        keys = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
-        return set()
-    if not isinstance(keys, list):
-        return set()
-    known = {contract.key for contract in INCURSION_CONTRACTS}
-    return {key for key in keys if isinstance(key, str) and key in known}
+        return default
+    if isinstance(data, list):
+        medals = frozenset(incursion_keys(data))
+        return IncursionBoard(default.active, medals.intersection(default.active), medals)
+    if not isinstance(data, dict):
+        return default
+    medals = frozenset(incursion_keys(data.get("medals")))
+    active = incursion_keys(data.get("active"))
+    if len(active) != len(default.active) or len(set(active)) != len(active):
+        return default._replace(completed=medals.intersection(default.active), medals=medals)
+    completed = frozenset(incursion_keys(data.get("completed"))).intersection(active)
+    return IncursionBoard(active, completed, medals | completed)
+
+
+def load_incursion_medals(path):
+    return set(load_incursion_board(path).medals)
+
+
+def save_incursion_board(path, board):
+    return write_json(path, {"active": board.active, "completed": sorted(board.completed),
+                             "medals": sorted(board.medals)})
 
 
 def load_contracts(path):
