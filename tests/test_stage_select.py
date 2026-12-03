@@ -13,6 +13,7 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 import pygame
 
 from overshoot.cargo import CargoLevel, SortingLevel, YardLevel
+from overshoot.config import MAGNETIC, PISTOL
 from overshoot.game import Game, MENU_STAGES, PAUSE_BACK_BUTTON, STAGE_ROWS
 from overshoot.stages import ReactorLevel
 from overshoot.world import Level, ReturnLevel
@@ -34,6 +35,43 @@ class StageSelectTests(unittest.TestCase):
         with patch.object(self.game, "virtual_mouse", return_value=rect.center):
             pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
             self.game.events()
+
+    def test_bench_charge_needs_two_clicks_and_cannot_damage_through_a_wall(self):
+        game = self.game
+        self.press(pygame.K_f)
+        self.press(pygame.K_b)
+        self.assertEqual((game.mode, game.active_weapon), ("bench", MAGNETIC))
+        near, _, behind, _ = game.level.enemies
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
+        game.events()
+        game.update(.01)
+        charge = game.magnetic_charge
+        self.assertIsNotNone(charge)
+        game.update(.5)
+        self.assertEqual(game.magnetic_charge, charge)
+        self.assertEqual(near.hp, near.max_hp)
+        game.render()
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1))
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
+        game.events()
+        game.update(.01)
+        self.assertIsNone(game.magnetic_charge)
+        self.assertLess(near.hp, near.max_hp)
+        self.assertEqual(behind.hp, behind.max_hp)
+        self.assertEqual((game.shots_fired, game.shots_hit), (1, 1))
+        self.assertGreater(game.bench_damage, 0)
+        self.press(pygame.K_2)
+        self.press(pygame.K_e)
+        self.press(pygame.K_r)
+        self.assertEqual((game.active_weapon, game.weapon_mod(PISTOL)), (PISTOL, "ricochet"))
+        self.assertEqual((game.bench_damage, game.shots_fired), (0, 0))
+        self.press(pygame.K_i)
+        game.render()
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_BACKSPACE)
+        self.assertEqual(game.state, "stage_menu")
+        self.assertFalse(game.campaign_path.exists())
 
     def test_all_stages_open_in_campaign_order_from_a_fresh_game(self):
         game = self.game

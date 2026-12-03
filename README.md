@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.9 — Retorno e Guarda**
+**Versão 0.9.10 — Bancada e carga magnética**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -102,6 +102,12 @@ Um FPS retrô pixelado em Python e Pygame.
   por campanha.
 
 O menu **Fases**, aberto com **F**, lista os mapas na ordem da campanha.
+Use **B** nessa tela para abrir a **Bancada de Testes**. Selecione armas
+no inventário (**I**), alterne o mod da arma ativa com **E** e reinicie
+os alvos e o contador de dano com **R**. O protótipo **Lançador Magnético**
+está disponível na Bancada. Mire em uma superfície e clique para fixar
+uma carga. Solte o botão e clique de novo para detoná-la. Paredes bloqueiam
+a explosão. O teste usa equipamento próprio e pode ser repetido livremente.
 Clique em uma fase, aperte **1–6** ou use as setas e **Enter**. Cada mapa
 abre desde o início com equipamento básico e funciona como partida avulsa,
 com progresso separado da campanha. Ao concluir, escolha **Voltar às fases**.

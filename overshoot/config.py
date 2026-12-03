@@ -36,7 +36,7 @@ EXTRACTION_INTERVAL = 5
 SENTINEL_CRATE_WAVES = (5, 15)
 
 
-PISTOL, SHOTGUN, PULSE_RIFLE, RAM_GAUNTLET = range(4)
+PISTOL, SHOTGUN, PULSE_RIFLE, RAM_GAUNTLET, MAGNETIC = range(5)
 STARTER_WEAPONS = (PISTOL, SHOTGUN)
 SENTINEL_REWARDS = (PULSE_RIFLE, RAM_GAUNTLET)
 
@@ -69,6 +69,8 @@ WEAPONS = (
      "detail": "Rajada de tres pulsos com recarga de energia."},
     {"name": "MANOPLA DE INVESTIDA", "interval": 1.05, "damage": 100, "duration": .21, "speed": 11,
      "detail": "Avanco curto. Causa dano no primeiro contato."},
+    {"name": "LANÇADOR MAGNÉTICO", "interval": .35, "damage": 125, "range": 14, "radius": 2.6,
+     "detail": "Um clique arma a carga na parede. Outro detona."},
 )
 
 SENTINEL_KINDS = ("sentinel", "mini_sentinel")

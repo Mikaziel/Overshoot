@@ -4,7 +4,7 @@ import random
 
 import pygame
 
-from .config import CYAN, HEIGHT, INK, ORANGE, PAPER, PISTOL, PULSE, PULSE_RIFLE, SHOTGUN, VIOLET, WEAPONS, WIDTH
+from .config import CYAN, HEIGHT, INK, MAGNETIC, ORANGE, PAPER, PISTOL, PULSE, PULSE_RIFLE, SHOTGUN, VIOLET, WEAPONS, WIDTH
 
 
 def surface(size):
@@ -33,6 +33,10 @@ class Art:
         self.mini_sentinel_sprites = {state: self.sentinel_sprite(state, compact=True)
                                       for state in self.sentinel_sprites}
         self.defense_terminal = self.console(CYAN, "DEFESA")
+        self.magnetic_charge = surface((24, 24))
+        pygame.draw.circle(self.magnetic_charge, INK, (12, 12), 11)
+        pygame.draw.circle(self.magnetic_charge, VIOLET, (12, 12), 8, 3)
+        pygame.draw.rect(self.magnetic_charge, PAPER, (10, 10, 4, 4))
         self.pickups = {kind: self.pickup(kind) for kind in ("health", "shells", "key")}
         self.terminal = self.console(CYAN, "ENERGIA")
         self.machinist_sprites = {state: self.machinist_sprite(state)
@@ -479,7 +483,15 @@ class Art:
         d.polygon(image, (129, 101, 75), ((81, 69), (91, 70), (101, 91), (84, 86)))
         d.polygon(image, (33, 48, 51), ((88, 89), (113, 86), (136, 110), (86, 110)))
         d.line(image, (90, 117, 111), (90, 91), (113, 89), 2)
-        if index == PISTOL:
+        if index == MAGNETIC:
+            d.polygon(image, (14, 22, 30), ((48, 31), (58, 12), (81, 10), (112, 75), (98, 98), (64, 76)))
+            d.polygon(image, (85, 101, 112), ((55, 32), (63, 18), (78, 16), (104, 74), (94, 89), (68, 73)))
+            d.ellipse(image, (34, 24, 54), (52, 13, 34, 30))
+            d.ellipse(image, VIOLET, (55, 15, 28, 25), 4)
+            d.ellipse(image, PAPER, (66, 23, 8, 7))
+            for x, y in ((68, 49), (72, 56), (76, 63)):
+                d.line(image, VIOLET, (x, y), (x + 14, y - 5), 3)
+        elif index == PISTOL:
             d.polygon(image, (12, 18, 24), ((54, 24), (75, 18), (100, 65), (85, 93), (62, 77)))
             d.polygon(image, (75, 91, 94), ((57, 25), (73, 22), (94, 63), (78, 74), (62, 60)))
             d.polygon(image, (132, 147, 140), ((57, 25), (72, 22), (78, 33), (62, 38)))

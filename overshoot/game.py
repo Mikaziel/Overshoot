@@ -14,7 +14,7 @@ from .cargo import CargoLevel, RailLevel, SortingLevel, YardLevel
 from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
                           load_checkpoint, write_checkpoint)
 from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
-                     FAST_DASH_RECHARGE, FOV, FPS, GUARD_CONE, GUARD_RANGE, GUARD_SECONDS, HEIGHT, INK, MAX_DISTANCE,
+                     FAST_DASH_RECHARGE, FOV, FPS, GUARD_CONE, GUARD_RANGE, GUARD_SECONDS, HEIGHT, INK, MAGNETIC, MAX_DISTANCE,
                      MODS, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS, UPGRADED_OVERLOAD_PER_HIT,
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
@@ -32,7 +32,7 @@ from .records import (load_contract_progress, load_incursion_medals, load_record
                       save_contracts, save_record, write_json)
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
-from .stages import ArenaLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
+from .stages import ArenaLevel, BenchLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
 from .training import (ENCOUNTERS, KITS, TrainingRecord, TrainingSetup, format_time,
                        load_training_records, save_training_records)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ReturnLevel, ray_circle
@@ -116,8 +116,9 @@ STAGE_ROWS = tuple(pygame.Rect(44, 52 + stage * 27, 392, 25) for stage in range(
 STAGE_KEYS = tuple(pygame.K_1 + stage for stage in range(len(CAMPAIGN_LEVELS)))
 STAGE_BACK_BUTTON = pygame.Rect(44, 219, 152, 28)
 STAGE_START_BUTTON = pygame.Rect(244, 219, 192, 28)
-INVENTORY_ROWS = tuple(pygame.Rect(44, 52 + row * 34, 392, 31)
-                       for row in range(len(WEAPONS)))
+BENCH_START_BUTTON = pygame.Rect(290, 19, 146, 23)
+INVENTORY_ROWS = tuple(pygame.Rect(44, 52 + row * 34, 392, 31) for row in range(MAGNETIC))
+BENCH_INVENTORY_ROWS = tuple(pygame.Rect(44, 52 + row * 27, 392, 25) for row in range(len(WEAPONS)))
 INVENTORY_SLOTS = (pygame.Rect(44, 193, 190, 32), pygame.Rect(246, 193, 190, 32))
 INVENTORY_BACK = pygame.Rect(156, 233, 168, 24)
 INVENTORY_NEXT_WAVE = pygame.Rect(112, 233, 256, 24)
@@ -193,13 +194,18 @@ class Game:
         if mode == "arena":
             self.selected_arena = arena
             self.level = ARENA_LEVELS[arena](random.Random(self.rng.getrandbits(64)))
+        elif mode == "bench":
+            self.level = BenchLevel()
         else:
             self.level = CAMPAIGN_LEVELS[stage]()
         self.px, self.py, self.angle = self.level.spawn
         self.health = 100
         self.shells = 12
         self.weapon = 0
-        self.weapon_slots = list(STARTER_WEAPONS)
+        self.weapon_slots = [MAGNETIC, PISTOL] if mode == "bench" else list(STARTER_WEAPONS)
+        self.bench_mods = {}
+        self.bench_damage = 0.0
+        self.magnetic_charge = None
         self.inventory_selection = PISTOL
         self.inventory_after_wave = False
         self.sentinel_reward = None
@@ -257,6 +263,8 @@ class Game:
             "TRIAGEM. Use a alavanca para escolher o ramal.",
             "VOLTA AO SETOR 07. Retorne ao ponto de desembarque.",
         )[stage]
+        if mode == "bench":
+            self.message = "BANCADA | [I] ARMAS · [E] MOD · [R] REPETIR TESTE"
         self.message_time = 4.5
         self.projectiles = []
         self.particles = []
@@ -327,6 +335,8 @@ class Game:
         self.update_settings(muted=self.audio.muted)
 
     def weapon_mod(self, weapon):
+        if self.mode == "bench":
+            return self.bench_mods.get(weapon)
         if self.arena_run is not None:
             return self.arena_run.mods.get(weapon)
         return self.mod if self.mod is not None and MODS[self.mod].weapon == weapon else None
@@ -337,6 +347,8 @@ class Game:
 
     @property
     def owned_weapons(self):
+        if self.mode == "bench":
+            return tuple(range(len(WEAPONS)))
         if self.mode == "arena":
             return (*STARTER_WEAPONS, *self.arena_sentinel_weapons)
         if self.reward_claimed:
@@ -380,8 +392,12 @@ class Game:
         elif self.inventory_after_wave and key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self.close_inventory()
 
+    @property
+    def inventory_rows(self):
+        return BENCH_INVENTORY_ROWS if self.mode == "bench" else INVENTORY_ROWS
+
     def inventory_click(self, cursor):
-        for weapon, rect in zip(self.owned_weapons, INVENTORY_ROWS):
+        for weapon, rect in zip(self.owned_weapons, self.inventory_rows):
             if rect.collidepoint(cursor):
                 self.inventory_selection = weapon
                 return
@@ -398,7 +414,9 @@ class Game:
         self.start("stage", stage)
 
     def stage_menu_key(self, key):
-        if key in STAGE_KEYS:
+        if key == pygame.K_b:
+            self.start("bench")
+        elif key in STAGE_KEYS:
             self.play_selected_stage(STAGE_KEYS.index(key))
         elif key in (pygame.K_UP, pygame.K_DOWN):
             direction = 1 if key == pygame.K_DOWN else -1
@@ -407,6 +425,9 @@ class Game:
             self.play_selected_stage(self.selected_stage)
 
     def stage_menu_click(self, cursor):
+        if BENCH_START_BUTTON.collidepoint(cursor):
+            self.start("bench")
+            return
         for stage, rect in enumerate(STAGE_ROWS):
             if rect.collidepoint(cursor):
                 self.play_selected_stage(stage)
@@ -872,7 +893,7 @@ class Game:
     def return_from_attempt(self):
         if self.mode == "training":
             self.open_submenu("training_menu")
-        elif self.mode == "stage":
+        elif self.mode in ("stage", "bench"):
             self.open_submenu("stage_menu")
         elif self.mode == "arena":
             self.reset()
@@ -982,6 +1003,8 @@ class Game:
                         self.switch_weapon(event.key - pygame.K_1)
                     elif event.key == pygame.K_e:
                         self.interact()
+                    elif event.key == pygame.K_r and self.mode == "bench":
+                        self.reset_bench_trial()
                     elif event.key == pygame.K_i:
                         self.open_inventory()
                     elif event.key == pygame.K_SPACE:
@@ -1209,6 +1232,16 @@ class Game:
         return None, ""
 
     def interact(self):
+        if self.mode == "bench":
+            modes = [None, *(key for key, mod in MODS.items() if mod.weapon == self.active_weapon)]
+            if len(modes) == 1:
+                self.notify("ESTA ARMA AINDA NÃO TEM MODS")
+            else:
+                index = (modes.index(self.weapon_mod(self.active_weapon)) + 1) % len(modes)
+                self.bench_mods[self.active_weapon] = modes[index]
+                label = MODS[modes[index]].name if modes[index] is not None else "SEM MOD"
+                self.notify("BANCADA | " + label)
+            return
         action, hint = self.interaction()
         if action == "secret":
             self.level.open_secret()
@@ -1342,8 +1375,11 @@ class Game:
         elif sentinel:
             amount *= 1.25
             color = PULSE
+        effective = min(max(0, enemy.hp), amount)
         if self.arena_run is not None and source is not None:
-            self.arena_run.damage[source] += min(max(0, enemy.hp), amount)
+            self.arena_run.damage[source] += effective
+        elif self.mode == "bench":
+            self.bench_damage += effective
         enemy.hp -= amount
         if display:
             self.record_damage(enemy, amount)
@@ -1438,7 +1474,9 @@ class Game:
         spec = WEAPONS[weapon]
         mod = self.weapon_mod(weapon)
         self.cooldown = .65 if mod == "quick_cycle" else spec["interval"]
-        if weapon == PULSE_RIFLE:
+        if weapon == MAGNETIC:
+            self.use_magnetic_launcher()
+        elif weapon == PULSE_RIFLE:
             self.burst_remaining = spec["burst"] + (mod == "fourth_pulse")
             self.burst_timer, self.burst_charged = 0.0, False
             self.burst_target, self.burst_hits = None, 0
@@ -1451,6 +1489,41 @@ class Game:
             self.audio.play("dash", .38)
         else:
             self.fire_round(weapon)
+
+    def use_magnetic_launcher(self):
+        spec = WEAPONS[MAGNETIC]
+        if self.magnetic_charge is None:
+            dx, dy = math.cos(self.angle), math.sin(self.angle)
+            hit = self.level.raycast(self.px, self.py, dx, dy, spec["range"])
+            self.shots_fired += 1
+            if hit.distance >= spec["range"]:
+                self.notify("SUPERFÍCIE FORA DO ALCANCE")
+                return
+            reach = max(0, hit.distance - .13)
+            self.magnetic_charge = (self.px + dx * reach, self.py + dy * reach)
+            self.muzzle = .09
+            self.spark(*self.magnetic_charge, VIOLET, 8)
+            self.audio.play("key", .32)
+            self.notify("CARGA FIXADA | CLIQUE DE NOVO PARA DETONAR")
+            return
+        x, y = self.magnetic_charge
+        self.magnetic_charge = None
+        self.spark(x, y, VIOLET, 28)
+        self.audio.play("pulse", .55)
+        landed = False
+        for enemy in self.level.enemies:
+            distance = math.hypot(enemy.x - x, enemy.y - y)
+            if distance < spec["radius"] and self.level.line_of_sight(x, y, enemy.x, enemy.y):
+                damage = spec["damage"] * (1 - .6 * distance / spec["radius"])
+                landed |= self.damage_enemy(enemy, damage, VIOLET, 9, source=MAGNETIC) > 0
+        self.finish_shot(landed, charge=True)
+        self.recoil = 1.4
+        self.notify("CARGA DETONADA", 1.5)
+
+    def reset_bench_trial(self):
+        weapons, slot, mods = self.weapon_slots[:], self.weapon, self.bench_mods.copy()
+        self.start("bench")
+        self.weapon_slots, self.weapon, self.bench_mods = weapons, slot, mods
 
     def update_burst(self, dt):
         if not self.burst_remaining:
@@ -1700,7 +1773,7 @@ class Game:
         for cell in [cell for cell, barrier in self.level.barriers.items() if barrier.owner is enemy]:
             del self.level.barriers[cell]
             self.flow_timer = 0
-        if self.rng.random() < .3:
+        if self.mode != "bench" and self.rng.random() < .3:
             self.level.pickups.append(Pickup("shells", enemy.x, enemy.y))
         if self.mode not in ("campaign", "stage") or isinstance(self.level, RailLevel):
             return
@@ -1935,7 +2008,7 @@ class Game:
             self.flow_timer = .28
             self.discover()
         self.update_burst(dt)
-        if self.fire_held or self.fire_pressed:
+        if self.fire_pressed or (self.fire_held and self.active_weapon != MAGNETIC):
             self.fire_pressed = False
             self.shoot()
         if self.state != "play" or self.check_wave_end():
@@ -2073,6 +2146,13 @@ class Game:
         return amplified
 
     def update_enemies(self, dt):
+        if self.mode == "bench":
+            for enemy in self.level.enemies:
+                enemy.flash = max(0, enemy.flash - dt)
+                enemy.cooldown = max(0, enemy.cooldown - dt)
+                if enemy.kind == "weaver" and enemy.cooldown == 0:
+                    enemy.attack = .6
+            return
         amplified = self.link_amplifiers()
         defense = self.terminal_defense
         for enemy in self.level.enemies:
@@ -2376,6 +2456,8 @@ class Game:
                          if enemy.kind == "shield" else self.art.monsters[enemy.kind][frame])
             sprites.append((enemy.x, enemy.y, image, tall, 0,
                             enemy.flash > 0 or enemy.attack > 0 or enemy.burrow_recovery > 0, enemy))
+        if self.magnetic_charge is not None:
+            sprites.append((*self.magnetic_charge, self.art.magnetic_charge, .24, .40, False))
         if self.terminal_defense is not None:
             sprites.append((*self.level.defense_terminal, self.art.defense_terminal, .72, 0, False))
         for item in self.level.pickups:
@@ -2549,7 +2631,7 @@ class Game:
         if self.overheat > 0:
             y += int(15 * min(1, self.overheat * 4))
         self.screen.blit(image, (x, y))
-        if self.pulse_time > 0:
+        if self.pulse_time > 0 and self.overload_variant != "guarda":
             intensity = self.pulse_time / .24
             center = (WIDTH // 2, int(HEIGHT * .44))
             tip = (x + 79, y + 15)
@@ -2608,13 +2690,18 @@ class Game:
             d.arc(self.screen, CYAN, (115, 70, 250, 165), .27, math.pi - .27, 2)
         text(self.screen, status, (210, 261), 7, pulse_color)
         weapon = self.active_weapon
-        text(self.screen, WEAPONS[weapon]["name"], (283, 240), 8 if weapon in SENTINEL_REWARDS else 9, MUTED)
+        text(self.screen, WEAPONS[weapon]["name"], (283, 240), 8 if weapon in (*SENTINEL_REWARDS, MAGNETIC) else 9, MUTED)
         ammo = f"{self.shells:02d}" if weapon == SHOTGUN else "--"
         text(self.screen, ammo, (281, 248), 20, PAPER)
-        ammo_label = ("INFINITA", "CARTUCHOS", "ENERGIA", "IMPACTO")[weapon]
+        ammo_label = ("INFINITA", "CARTUCHOS", "ENERGIA", "IMPACTO", "CARGA")[weapon]
+        if weapon == MAGNETIC and self.magnetic_charge is not None:
+            ammo_label = "ARMADA"
         text(self.screen, ammo_label, (320, 256), 8, MUTED)
         d.line(self.screen, (48, 62, 65), (386, 242), (386, 264))
-        if self.mode == "training":
+        if self.mode == "bench":
+            text(self.screen, f"{self.bench_damage:.0f}", (466, 247), 16, VIOLET, "right")
+            text(self.screen, "DANO NO TESTE", (466, 239), 8, MUTED, "right")
+        elif self.mode == "training":
             accuracy = round(self.shots_hit / self.shots_fired * 100) if self.shots_fired else None
             text(self.screen, f"{accuracy}%" if accuracy is not None else "--",
                  (466, 247), 16, PULSE, "right")
@@ -2625,7 +2712,9 @@ class Game:
         subtitle = self.level.name
         defense = self.terminal_defense
         mini_sentinel = self.level.mini_sentinel if self.mode == "arena" else None
-        if defense is not None and not defense.secured:
+        if self.mode == "bench":
+            objective = f"{self.shots_fired} TIROS | [R] REPETIR TESTE"
+        elif defense is not None and not defense.secured:
             objective = f"{self.wave_label()}  |  DEFENDA O TERMINAL"
         elif self.mode == "arena":
             objective = f"{self.wave_label()}  |  {len(self.level.enemies)} RESTANTES"
@@ -2669,7 +2758,7 @@ class Game:
             subtitle += " / " + ("ILUMINACAO" if self.level.power == "lights" else "ELEVADOR")
         if self.mode == "stage":
             subtitle += " / AVULSA"
-        mod = self.weapon_mod(self.active_weapon) if self.mode == "arena" else self.mod
+        mod = self.weapon_mod(self.active_weapon) if self.mode in ("arena", "bench") else self.mod
         if mod:
             subtitle += " / " + MODS[mod].name
         d.rect(self.screen, INK, (10, 10, 235, 24))
@@ -2935,7 +3024,7 @@ class Game:
         draw, text = pygame.draw, self.art.text
         cursor = self.virtual_mouse()
         text(self.screen, "FASES", (44, 16), 24, PAPER)
-        text(self.screen, "PARTIDA AVULSA", (436, 28), 9, MUTED, "right")
+        self.menu_button("[B] BANCADA", BENCH_START_BUTTON, VIOLET)
         draw.line(self.screen, (60, 82, 89), (44, 46), (436, 46))
         for index, (level, briefing, rect) in enumerate(zip(CAMPAIGN_LEVELS, STAGE_BRIEFINGS, STAGE_ROWS)):
             selected = index == self.selected_stage
@@ -2957,7 +3046,7 @@ class Game:
         cursor = self.virtual_mouse()
         text(self.screen, "INVENTARIO", (44, 17), 22, PAPER)
         text(self.screen, "SELECIONE UMA ARMA", (436, 28), 9, MUTED, "right")
-        for weapon, rect in zip(self.owned_weapons, INVENTORY_ROWS):
+        for weapon, rect in zip(self.owned_weapons, self.inventory_rows):
             spec = WEAPONS[weapon]
             draw.rect(self.screen, (41, 53, 63) if rect.collidepoint(cursor) else (26, 37, 46), rect)
             if self.inventory_selection == weapon:
@@ -2965,7 +3054,8 @@ class Game:
             text(self.screen, spec["name"], (rect.x + 12, rect.y + 5), 11, PAPER)
             mod = self.weapon_mod(weapon)
             detail = f"MOD · {MODS[mod].name}" if mod else spec["detail"]
-            text(self.screen, detail, (rect.x + 12, rect.y + 19), 8, VIOLET if mod else MUTED)
+            detail_y = 15 if self.mode == "bench" else 19
+            text(self.screen, detail, (rect.x + 12, rect.y + detail_y), 8, VIOLET if mod else MUTED)
             status = f"SLOT {self.weapon_slots.index(weapon) + 1}" if weapon in self.weapon_slots else "GUARDADA"
             text(self.screen, status, (rect.right - 10, rect.y + 7), 8, CYAN, "right")
         for slot, rect in enumerate(INVENTORY_SLOTS):
@@ -3207,7 +3297,7 @@ class Game:
              (WIDTH // 2, 125), 10, PAPER, "center")
         self.menu_button(button)
         if self.state == "pause":
-            label = {"training": "VOLTAR AO TREINO", "stage": "VOLTAR AS FASES",
+            label = {"training": "VOLTAR AO TREINO", "stage": "VOLTAR AS FASES", "bench": "VOLTAR AS FASES",
                      "arena": "VOLTAR AS ARENAS"}.get(self.mode, "VOLTAR AO MENU")
             self.menu_button("[O] CONFIGURAÇÕES", PAUSE_SETTINGS, CYAN)
             self.menu_button(label, PAUSE_BACK_BUTTON, (140, 185, 181))

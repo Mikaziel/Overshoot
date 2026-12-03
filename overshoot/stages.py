@@ -319,3 +319,20 @@ class SwitchingArena(ArenaLevel):
 
     def protected_cells(self):
         return super().protected_cells() | self.center_gates | self.side_gates
+
+
+class BenchLevel(GridLevel):
+    name = "BANCADA DE TESTES"
+    spawn = (14.5, 18.5, -math.pi / 2)
+
+    def __init__(self):
+        super().__init__()
+        self.carve(7, 7, 22, 21)
+        self.grid[10][12:17] = ["H"] * 5
+        for x, y in ((10, 13), (19, 14)):
+            self.grid[y][x] = "2"
+        self.reset_targets()
+
+    def reset_targets(self):
+        self.populate((("brute", 14.5, 12.4), ("weaver", 15.9, 12.7), ("runner", 14.5, 9.5),
+                       ("brute", 11.5, 16.1)))
