@@ -37,6 +37,8 @@ class Enemy:
     burrow_target: Optional[Tuple[float, float]] = None
     burrow_time: float = 0
     burrow_recovery: float = 0
+    drain_timer: float = 0
+    drain_recovery: float = 0
     max_hp: float = field(init=False)
 
     def shield_blocks(self, x, y):

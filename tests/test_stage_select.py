@@ -14,6 +14,7 @@ import pygame
 
 from overshoot.cargo import CargoLevel, SortingLevel, YardLevel
 from overshoot.config import MAGNETIC, PISTOL
+from overshoot.cooling import CoolingLevel
 from overshoot.game import Game, MENU_STAGES, PAUSE_BACK_BUTTON, STAGE_ROWS
 from overshoot.stages import ReactorLevel
 from overshoot.world import Level, ReturnLevel
@@ -100,7 +101,7 @@ class StageSelectTests(unittest.TestCase):
         self.press(pygame.K_f)
         self.assertEqual(game.state, "stage_menu")
         game.render()
-        for index, level in enumerate((Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel)):
+        for index, level in enumerate((Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel, CoolingLevel)):
             with self.subTest(level=level.name):
                 self.press(pygame.K_1 + index)
                 self.assertEqual((game.state, game.mode, game.stage), ("play", "stage", index))
@@ -119,12 +120,12 @@ class StageSelectTests(unittest.TestCase):
         self.click(MENU_STAGES)
         self.press(pygame.K_UP)
         self.press(pygame.K_RETURN)
-        self.assertEqual((game.state, game.stage), ("play", 5))
+        self.assertEqual((game.state, game.stage), ("play", 6))
         self.press(pygame.K_ESCAPE)
         self.click(PAUSE_BACK_BUTTON)
         self.assertEqual(game.state, "exit_confirm")
         self.press(pygame.K_s)
-        self.assertEqual((game.state, game.selected_stage), ("stage_menu", 5))
+        self.assertEqual((game.state, game.selected_stage), ("stage_menu", 6))
 
         self.click(STAGE_ROWS[2])
         game.hurt(1000)

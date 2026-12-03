@@ -16,6 +16,7 @@ import pygame
 from overshoot.cargo import CargoLevel, SortingLevel, YardLevel
 from overshoot.checkpoints import load_checkpoint
 from overshoot.config import CYAN, MAGNETIC, PISTOL, PULSE_RIFLE
+from overshoot.cooling import CoolingLevel, DRAIN_AMOUNT
 from overshoot.game import Game, PAUSE_BACK_BUTTON
 from overshoot.records import load_rail_splits
 from overshoot.world import Enemy
@@ -411,10 +412,54 @@ class CargoTests(unittest.TestCase):
         game.interact()
         self.assertEqual(game.state, "win")
         self.assertFalse(game.magnetic_claimed)
-        self.assertIsNone(load_checkpoint(game.campaign_path))
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "cooling")
         game.render()
         game.confirm_menu()
-        self.assertEqual(game.state, "menu")
+        self.assertIsInstance(game.level, CoolingLevel)
+
+    def test_cooling_valves_open_two_routes_and_gate_extraction(self):
+        game = self.new_game()
+        game.start("stage", 6)
+        level = game.level
+        exit_cell = tuple(map(int, level.exit))
+        self.assertNotIn(exit_cell, level.flow_field(*level.spawn[:2]))
+        for index, valve in enumerate(level.valves):
+            game.px, game.py = valve
+            game.interact()
+            self.assertEqual(level.drained, index + 1)
+            self.assertTrue(all(level.tile(*cell) == "0" for cell in level.flooded_gates[index]))
+            game.render()
+        self.assertIn(exit_cell, level.flow_field(*level.spawn[:2]))
+        game.px, game.py = level.exit
+        game.interact()
+        self.assertEqual(game.state, "play")
+        for enemy in level.enemies:
+            game.damage_enemy(enemy, 1000, CYAN, 0)
+        game.finish_shot(False)
+        game.interact()
+        self.assertEqual(game.state, "win")
+        self.assertIsNone(load_checkpoint(game.campaign_path))
+
+    def test_drainer_loses_link_on_cover_and_becomes_vulnerable(self):
+        game = self.new_game()
+        game.start("stage", 6)
+        game.px, game.py = 14.5, 19.5
+        enemy = Enemy("drainer", 13.5, 17.5, cooldown=0)
+        game.level.enemies = [enemy]
+        game.overload_charge = 60
+        game.update_enemies(.1)
+        self.assertGreater(enemy.attack, 0)
+        self.assertEqual(game.overload_charge, 60)
+        game.update_enemies(.7)
+        self.assertGreater(enemy.charge, 0)
+        game.update_enemies(.36)
+        self.assertEqual(game.overload_charge, 60 - DRAIN_AMOUNT)
+        game.level.grid[18][14] = "H"
+        game.update_enemies(.36)
+        self.assertEqual(game.overload_charge, 60 - DRAIN_AMOUNT)
+        self.assertGreater(enemy.drain_recovery, 0)
+        self.assertEqual(game.damage_enemy(enemy, 20, CYAN, 0), 25)
+        game.render()
 
     def test_magnetic_pickup_and_equipment_survive_campaign_resume(self):
         game = self.new_game()
@@ -459,6 +504,10 @@ class CargoTests(unittest.TestCase):
         game.hurt(1000)
         game.retry()
         self.assertEqual((game.stage, game.active_weapon), (5, MAGNETIC))
+        game.finish("win")
+        game.confirm_menu()
+        self.assertEqual((game.stage, game.active_weapon), (6, MAGNETIC))
+        self.assertEqual(load_checkpoint(game.campaign_path).weapon_slots, (MAGNETIC, PULSE_RIFLE))
 
     def test_digger_warns_and_can_be_dodged_before_recovery(self):
         game = self.new_game()

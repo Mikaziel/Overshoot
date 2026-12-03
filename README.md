@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.14 — Confirmação de saída**
+**Versão 0.9.15 — Central de Refrigeração e Drenador**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -116,13 +116,13 @@ os alvos e o contador de dano com **R**. O **Lançador Magnético** também
 está disponível na Bancada. Mire em uma superfície e clique para fixar
 uma carga. Solte o botão e clique de novo para detoná-la. Paredes bloqueiam
 a explosão. O teste usa equipamento próprio e pode ser repetido livremente.
-Clique em uma fase, aperte **1–6** ou use as setas e **Enter**. Cada mapa
+Clique em uma fase, aperte **1–7** ou use as setas e **Enter**. Cada mapa
 abre desde o início com equipamento básico e funciona como partida avulsa,
 com progresso separado da campanha. Ao concluir, escolha **Voltar às fases**.
 Durante a pausa, sair da partida abre uma confirmação.
 **Esc** ou **Enter** cancela e **S** confirma. Fechar a janela durante
 uma partida também pede confirmação. A **Volta ao Setor 07** é a
-sexta opção e a última fase da campanha. O percurso começa na antiga
+sexta opção da campanha. O percurso começa na antiga
 saída e retorna ao desembarque por acessos alterados. Leia o registro na
 área do reator com **E** para abrir as duas portas da oficina e descobrir
 o segredo do depósito. Na oficina, pressione **E** para recolher o
@@ -153,7 +153,11 @@ para a nova tentativa. Na Estação de Carga ou no Pátio de Manobras, **R**
 volta à primeira parada do mapa atual com o equipamento da chegada.
 O Pátio salva a entrada do Terminal de Triagem. Derrote o Maquinista e
 alcance a saída da Triagem para salvar o início da Volta ao Setor 07 com
-o equipamento que já obteve. O retorno ao desembarque encerra a campanha.
+o equipamento que já obteve. A saída no desembarque leva à **Central de
+Refrigeração** com o mesmo inventário. Abra as duas válvulas em sequência
+para drenar os corredores e abrir caminho. O **Drenador** avisa antes de
+criar um vínculo que consome Sobrecarga. Passe atrás de uma cobertura
+para cortar o feixe e aproveite a abertura para atacar.
 Escolher **Nova campanha** quando há progresso salvo pede confirmação.
 
 O cenário nasce de um mapa 2D e é desenhado por raycasting. A resolução interna
@@ -217,7 +221,7 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | I ou botão Incursão | Abrir a seleção de arena |
 | 1 / 2 ou clique na seleção de arena | Jogar na Arena 07 ou no Armazém |
 | F ou botão Fases | Abrir a seleção de fases da campanha |
-| 1–5, setas e Enter ou clique em Fases | Entrar direto em uma fase |
+| 1–7, setas e Enter ou clique em Fases | Entrar direto em uma fase |
 | V no menu | Escolher a variante da Sobrecarga |
 | C no menu | Consultar contratos da campanha |
 | R no painel de contratos | Liberar a próxima lista após concluir os três contratos |

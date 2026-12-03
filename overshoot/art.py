@@ -15,7 +15,7 @@ class Art:
     def __init__(self):
         self.fonts = {}
         self.wall_columns = {}
-        for tile in ("1", "2", "S", "D", "L", "B", "C", "X", "W", "H"):
+        for tile in ("1", "2", "S", "D", "L", "B", "C", "X", "W", "H", "F"):
             texture = self.wall_texture(tile)
             shades = []
             for shade in range(16):
@@ -25,7 +25,7 @@ class Art:
                 shades.append([darkened.subsurface((u, 0, 1, 64)).copy() for u in range(64)])
             self.wall_columns[tile] = shades
         self.monsters = {kind: [self.monster(kind, frame) for frame in range(4)]
-                         for kind in ("runner", "spitter", "brute", "weaver", "flanker", "amplifier", "saboteur", "digger")}
+                         for kind in ("runner", "spitter", "brute", "weaver", "flanker", "amplifier", "saboteur", "digger", "drainer")}
         self.shield_sprites = {front: [self.shield_sprite(frame, front) for frame in range(4)]
                                for front in (False, True)}
         self.sentinel_sprites = {state: self.sentinel_sprite(state) for state in (
@@ -43,6 +43,7 @@ class Art:
                                   for state in ("patrol", "aim_volley", "exposed")}
         self.receiver = self.console(CYAN, "RECEPTOR")
         self.return_clue = self.console(VIOLET, "REGISTRO")
+        self.cooling_valve = self.console(CYAN, "VÁLVULA")
         self.burrow_warning = surface((32, 18))
         pygame.draw.ellipse(self.burrow_warning, (95, 41, 28), (0, 0, 32, 18))
         pygame.draw.ellipse(self.burrow_warning, ORANGE, (0, 0, 32, 18), 2)
@@ -147,6 +148,13 @@ class Art:
                 pygame.draw.circle(image, (15, 22, 25), (x, 57), 6)
                 pygame.draw.circle(image, (63, 80, 82), (x, 57), 3)
             pygame.draw.rect(image, (82, 98, 94), (26, 55, 12, 3))
+            return image
+        if tile == "F":
+            image.fill((29, 56, 65))
+            for y in (3, 16, 46, 60):
+                pygame.draw.line(image, (78, 145, 143), (3, y), (61, y), 2)
+            pygame.draw.rect(image, CYAN, (6, 20, 52, 24), 1)
+            self.text(image, "INUNDADO", (32, 27), 9, CYAN, "center")
             return image
         if tile == "B":
             image.fill((44, 23, 56))
@@ -373,6 +381,16 @@ class Art:
             draw.rect(image, ORANGE, (18, 14, 13, 3))
             draw.line(image, PULSE, (11, 42), (4, 53), 3)
             draw.circle(image, CYAN, (4, 53), 3)
+        elif kind == "drainer":
+            draw.polygon(image, outline, ((7, 39), (8, 18), (21, 9), (36, 14),
+                                          (42, 38), (36, 48), (11, 48)))
+            draw.polygon(image, (50, 91, 86), ((11, 38), (13, 20), (23, 13), (33, 19),
+                                                (38, 37), (35, 43), (13, 43)))
+            draw.ellipse(image, INK, (14, 20, 21, 19))
+            draw.circle(image, PULSE, (24, 29), 5 + abs(step), 2)
+            for x in (13, 24, 34):
+                draw.line(image, outline, (x, 43), (x + step, 61), 5)
+                draw.line(image, CYAN, (x, 43), (x + step, 58), 1)
         elif kind == "amplifier":
             draw.ellipse(image, outline, (7, 14, 34, 43))
             draw.ellipse(image, (87, 42, 119), (10, 17, 28, 37))

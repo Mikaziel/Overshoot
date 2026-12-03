@@ -10,7 +10,7 @@ def main():
     parser.add_argument("--mute", action="store_true", help="iniciar sem som")
     parser.add_argument("--headless", action="store_true", help="executar sem janela")
     parser.add_argument("--frames", type=int, default=0, help="encerrar depois de N quadros")
-    parser.add_argument("--scene", choices=("menu", "play", "reactor", "cargo", "yard", "sorting", "return", "arena", "warehouse", "switching", "bench"),
+    parser.add_argument("--scene", choices=("menu", "play", "reactor", "cargo", "yard", "sorting", "return", "cooling", "arena", "warehouse", "switching", "bench"),
                         default="menu")
     parser.add_argument("--screenshot", help="salvar um quadro em PNG e encerrar")
     args = parser.parse_args()
@@ -43,6 +43,8 @@ def main():
         game.start("stage", 4)
     elif args.scene == "return":
         game.start("stage", 5)
+    elif args.scene == "cooling":
+        game.start("stage", 6)
     elif args.scene == "arena":
         game.start("arena")
     elif args.scene == "warehouse":

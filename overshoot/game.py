@@ -20,6 +20,7 @@ from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ES
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
                      RAM_GAUNTLET, RED, RETURN_RECHARGE, SENTINEL_CRATE_WAVES, SENTINEL_KINDS, SENTINEL_REWARDS, SHOTGUN,
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
+from .cooling import CoolingLevel, DRAIN_AMOUNT, DRAIN_RANGE, DRAIN_TICK
 from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         ESCAPE_TARGET_HEALTH, ESCAPE_TARGET_KILLS, PRECISION_MIN_SHOTS,
                         PRECISION_PERCENT, SECTOR_TARGET_HEALTH, SECTOR_TARGET_SECONDS,
@@ -97,9 +98,9 @@ ENEMY_HEIGHTS = {"sentinel": 1.38, "machinist": 1.38, "mini_sentinel": 1.08, "br
 ENEMY_HEALTH_COLOR = (96, 224, 115)
 FPS_RECT = pygame.Rect(413, 214, 57, 15)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4)
-CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel)
+CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel, CoolingLevel)
 RETURN_STAGE = 5
-NEXT_CHECKPOINT = ("sublevel", "cargo", "yard", "sorting", "return")
+NEXT_CHECKPOINT = ("sublevel", "cargo", "yard", "sorting", "return", "cooling")
 ENTRY_STAGES = {point: stage for stage, point in enumerate(NEXT_CHECKPOINT, start=1)}
 STAGE_BRIEFINGS = (
     "Encontre o cartao e libere a saida.",
@@ -108,8 +109,9 @@ STAGE_BRIEFINGS = (
     "Leve o vagao pelas curvas e limpe a plataforma.",
     "Escolha um ramal e entregue a carga.",
     "Retorne ao ponto de desembarque por novos acessos.",
+    "Drene os corredores e interrompa o vínculo do Drenador.",
 )
-STAGE_ROWS = tuple(pygame.Rect(44, 52 + stage * 27, 392, 25) for stage in range(len(CAMPAIGN_LEVELS)))
+STAGE_ROWS = tuple(pygame.Rect(44, 50 + stage * 23, 392, 22) for stage in range(len(CAMPAIGN_LEVELS)))
 STAGE_KEYS = tuple(pygame.K_1 + stage for stage in range(len(CAMPAIGN_LEVELS)))
 STAGE_BACK_BUTTON = pygame.Rect(44, 219, 152, 28)
 STAGE_START_BUTTON = pygame.Rect(244, 219, 192, 28)
@@ -264,6 +266,7 @@ class Game:
             "PATIO DE MANOBRAS. Limpe o setor para despachar o vagao.",
             "TRIAGEM. Use a alavanca para escolher o ramal.",
             "VOLTA AO SETOR 07. Retorne ao ponto de desembarque.",
+            "CENTRAL. Abra as válvulas para drenar os corredores.",
         )[stage]
         if mode == "bench":
             self.message = "BANCADA | [I] ARMAS · [E] MOD · [R] REPETIR TESTE"
@@ -1193,6 +1196,16 @@ class Game:
         hit = self.level.raycast(self.px, self.py, dx, dy)
         if isinstance(self.level, RailLevel):
             return self.cargo_interaction(hit)
+        if isinstance(self.level, CoolingLevel):
+            valve = self.level.active_valve
+            if self.is_near(valve, 1.25) and self.level.line_of_sight(self.px, self.py, *valve):
+                return "cooling_valve", "[E] DRENAR CORREDORES"
+            if self.is_near(self.level.exit, 1.4):
+                return ("exit", "[E] EXTRAIR") if self.level.can_extract else (
+                    "locked_exit", "DRENE OS CORREDORES E ELIMINE AS CRIATURAS")
+            if hit.tile == "F" and hit.distance < 1.55:
+                return None, "CORREDOR INUNDADO. ABRA A VÁLVULA."
+            return None, ""
         chest = self.reward_chest_position
         if self.is_near(chest, 1.18) and self.level.line_of_sight(self.px, self.py, *chest):
             return "reward_chest", "[E] ABRIR BAU DA SENTINELA"
@@ -1310,6 +1323,12 @@ class Game:
             self.save_equipment()
             self.audio.play("key")
             self.open_inventory(MAGNETIC)
+        elif action == "cooling_valve":
+            x, y = self.level.active_valve
+            self.level.drain_section()
+            self.flow_timer = 0
+            self.sound_at("door", .55, x, y)
+            self.notify(f"NÍVEL BAIXOU | {self.level.drained}/{len(self.level.valves)} SETORES DRENADOS", 3)
         elif action == "gate":
             self.level.open_gate()
             self.audio.play("door")
@@ -1411,7 +1430,7 @@ class Game:
     def damage_enemy(self, enemy, amount, color, sparks, *, display=True, source=None):
         if enemy.burrow_target is not None:
             return 0
-        if enemy.burrow_recovery > 0:
+        if enemy.burrow_recovery > 0 or enemy.drain_recovery > 0:
             amount *= 1.25
         if enemy.shield_blocks(self.px, self.py):
             enemy.alert = True
@@ -2154,6 +2173,38 @@ class Game:
             return True
         return False
 
+    def update_drainer(self, enemy, dt, distance, los):
+        if enemy.drain_recovery > 0:
+            enemy.drain_recovery = max(0, enemy.drain_recovery - dt)
+            return True
+        if (enemy.charge > 0 or enemy.attack > 0) and (not los or distance > DRAIN_RANGE):
+            enemy.attack = enemy.charge = 0
+            enemy.drain_recovery, enemy.cooldown = 1.4, 3.0
+            self.notify("VÍNCULO CORTADO | DRENADOR VULNERÁVEL", 1.4)
+            return True
+        if enemy.charge > 0:
+            tick_time = min(dt, enemy.charge)
+            enemy.charge -= tick_time
+            enemy.drain_timer -= tick_time
+            while enemy.drain_timer <= 0:
+                self.overload_charge = max(0, self.overload_charge - DRAIN_AMOUNT)
+                enemy.drain_timer += DRAIN_TICK
+            if enemy.charge == 0:
+                enemy.cooldown = 3.0
+            return True
+        if enemy.attack > 0:
+            enemy.attack = max(0, enemy.attack - dt)
+            if enemy.attack == 0:
+                enemy.charge, enemy.drain_timer = 2.1, DRAIN_TICK
+                self.sound_at("weave", .4, enemy.x, enemy.y)
+            return True
+        if los and 1.25 < distance <= DRAIN_RANGE and enemy.cooldown <= 0 and self.overload_charge > 0:
+            enemy.attack = .7
+            self.sound_at("ready", .28, enemy.x, enemy.y)
+            self.notify("DRENADOR | QUEBRE A LINHA DE VISÃO", 2)
+            return True
+        return False
+
     def update_saboteur(self, enemy, dt):
         level = self.level
         if level.data_status != "upload":
@@ -2225,6 +2276,8 @@ class Game:
             distance = max(.001, math.hypot(dx, dy))
             los = self.level.line_of_sight(enemy.x, enemy.y, tx, ty)
             if enemy.kind == "digger" and self.update_digger(enemy, dt, distance, los):
+                continue
+            if enemy.kind == "drainer" and self.update_drainer(enemy, dt, distance, los):
                 continue
             if los and distance < 8:
                 enemy.alert = True
@@ -2433,6 +2486,9 @@ class Game:
         for enemy in self.level.enemies:
             if enemy.burrow_target is not None:
                 self.draw_floor_line((enemy.x, enemy.y), enemy.burrow_target, horizon, ORANGE, 2)
+            if enemy.kind == "drainer" and (enemy.attack > 0 or enemy.charge > 0):
+                color = CYAN if enemy.charge > 0 else ORANGE
+                self.draw_floor_line((enemy.x, enemy.y), (self.px, self.py), horizon, color, 2)
             if enemy.kind == "mini_sentinel" and enemy.pattern == "aim_charge":
                 dx, dy = enemy.direction
                 reach = enemy.charge_speed * enemy.charge_time
@@ -2548,6 +2604,8 @@ class Game:
                     sprites.append((*self.level.data_position, self.art.data_drive, .34, .05, False))
             for position in self.level.receivers:
                 sprites.append((*position, self.art.receiver, .64, 0, False))
+        if isinstance(self.level, CoolingLevel) and self.level.active_valve is not None:
+            sprites.append((*self.level.active_valve, self.art.cooling_valve, .65, 0, False))
         if isinstance(self.level, ReturnLevel):
             sprites.append((*self.level.clue, self.art.return_clue, .61, 0, False))
             case = self.magnetic_case_position
@@ -2790,6 +2848,11 @@ class Game:
                              "ACOMPANHE O VAGAO" if self.level.cart_target is not None else "DESPACHE O VAGAO [E]")
         elif self.stage == 1 and self.level.power is None:
             objective = "ATIVE O TERMINAL DE ENERGIA"
+        elif isinstance(self.level, CoolingLevel):
+            if self.level.active_valve is not None:
+                objective = f"ABRA A VÁLVULA {self.level.drained + 1}/{len(self.level.valves)}"
+            else:
+                objective = "ALCANCE A SAÍDA" if self.level.can_extract else "ELIMINE AS CRIATURAS"
         elif self.stage == RETURN_STAGE:
             objective = "LIMPE A ROTA DE VOLTA" if self.level.enemies else "RETORNE AO DESEMBARQUE"
         elif not self.has_key:
@@ -2973,6 +3036,9 @@ class Game:
             self.art.text(self.screen, "PLATAFORMA", (24, 186), 9, CYAN)
             if self.level.blocking_enemies:
                 self.art.text(self.screen, "ALVOS DO SETOR", (24, 205), 9, ORANGE)
+        elif isinstance(self.level, CoolingLevel):
+            self.art.text(self.screen, "VÁLVULA", (24, 148), 9, CYAN)
+            self.art.text(self.screen, "INUNDADO", (24, 167), 9, (88, 157, 192))
         elif isinstance(self.level, ReturnLevel):
             self.art.text(self.screen, "DESEMBARQUE", (24, 148), 9, CYAN)
             if self.magnetic_case_position is not None:
@@ -3019,6 +3085,8 @@ class Game:
                     color = ORANGE
                 if tile == "C" and known:
                     color = (222, 170, 87)
+                if tile == "F" and known:
+                    color = (88, 157, 192)
                 if tile == "H" and known:
                     color = (75, 125, 130)
                 if tile == "B" and known:
@@ -3038,6 +3106,8 @@ class Game:
             elif (int(enemy.x), int(enemy.y)) in self.discovered or remaining <= 3:
                 pygame.draw.circle(target, RED, center, 2)
         markers = [(self.level.exit, CYAN)]
+        if isinstance(self.level, CoolingLevel):
+            markers.append((self.level.active_valve, CYAN))
         case = self.magnetic_case_position
         if case is not None:
             markers.append((case, ORANGE))
@@ -3111,9 +3181,9 @@ class Game:
             draw.rect(self.screen, (46, 56, 62) if hover else (26, 37, 46), rect)
             if selected or hover:
                 draw.rect(self.screen, accent, rect, 1)
-            text(self.screen, str(index + 1), (60, rect.y + 6), 13, accent, "center")
+            text(self.screen, str(index + 1), (60, rect.y + 4), 12, accent, "center")
             text(self.screen, level.name, (80, rect.y + 2), 11, PAPER)
-            text(self.screen, briefing, (80, rect.y + 15), 8, MUTED)
+            text(self.screen, briefing, (80, rect.y + 13), 8, MUTED)
         self.menu_button("[ESC] VOLTAR", STAGE_BACK_BUTTON, (140, 185, 181))
         self.menu_button("[ENTER] JOGAR", STAGE_START_BUTTON)
         text(self.screen, f"SETAS ESCOLHER  |  1-{len(CAMPAIGN_LEVELS)} ABRIR FASE", (WIDTH // 2, 253), 8, MUTED, "center")
@@ -3288,7 +3358,8 @@ class Game:
             title, color, button = "PAUSA", PAPER, "CONTINUAR  >"
         elif self.state == "win":
             title = ("SETOR SOB CONTROLE", "EXTRACAO CONCLUIDA", "CARGA ENTREGUE",
-                     "PATIO LIBERADO", "TRIAGEM CONCLUIDA", "CAMPANHA CONCLUIDA")[self.stage]
+                     "PATIO LIBERADO", "TRIAGEM CONCLUIDA", "RETORNO CONCLUIDO",
+                     "CAMPANHA CONCLUIDA")[self.stage]
             color = CYAN
             if next_stage:
                 button = f"{CAMPAIGN_LEVELS[self.stage + 1].name}  >"
