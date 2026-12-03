@@ -25,18 +25,20 @@ from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         PRECISION_PERCENT, SECTOR_TARGET_HEALTH, SECTOR_TARGET_SECONDS,
                         YARD_TARGET_SECONDS, ContractProgress)
 from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, BET_POINTS, BET_TIME_LIMIT,
-                        DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, DEFENSE_SECONDS, TERMINAL_HIT_DAMAGE, TERMINAL_INTEGRITY,
+                        DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, DEFENSE_SECONDS, INCURSION_CONTRACTS,
+                        TERMINAL_HIT_DAMAGE, TERMINAL_INTEGRITY,
                         ArenaBet, ArenaRun, TerminalDefense)
-from .records import load_contract_progress, load_record, record_path, save_contracts, save_record
+from .records import (load_contract_progress, load_incursion_medals, load_record, record_path,
+                      save_contracts, save_record, write_json)
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
-from .stages import ArenaLevel, ReactorLevel, WAVE_SIZES, WarehouseArena
+from .stages import ArenaLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
 from .training import (ENCOUNTERS, KITS, TrainingRecord, TrainingSetup, format_time,
                        load_training_records, save_training_records)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ReturnLevel, ray_circle
 
 
-ARENA_LEVELS = (ArenaLevel, WarehouseArena)
+ARENA_LEVELS = (ArenaLevel, WarehouseArena, SwitchingArena)
 
 CHOICES = {
     "arena_map": tuple((level.name, level.description) for level in ARENA_LEVELS),
@@ -81,6 +83,7 @@ TRAINING_START_BUTTON = pygame.Rect(246, 221, 190, 30)
 CONTRACT_BACK = pygame.Rect(63, 219, 166, 28)
 CONTRACT_REFRESH = pygame.Rect(251, 219, 166, 28)
 OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
+INC_CONTRACTS_BUTTON = pygame.Rect(143, 224, 194, 24)
 ARENA_REPORT_BUTTON = pygame.Rect(130, 204, 220, 26)
 REPORT_TABS = (pygame.Rect(38, 62, 194, 24), pygame.Rect(248, 62, 194, 24))
 REPORT_BACK = pygame.Rect(38, 231, 154, 25)
@@ -164,6 +167,8 @@ class Game:
         )
         self.arena_records = [load_record(path) if path else (0, 0)
                               for path in self.arena_score_paths]
+        self.incursion_medal_path = self.score_path.with_name("incursion-medals.json") if self.score_path else None
+        self.incursion_medals = load_incursion_medals(self.incursion_medal_path) if self.incursion_medal_path else set()
         self.selected_arena = 0
         self.contract_path = self.score_path.with_name("contracts.json") if self.score_path else None
         self.contract_progress = (
@@ -618,6 +623,8 @@ class Game:
         self.reward_offers = ()
         self.arena_mod_offers = ()
         self.burst_remaining = 0
+        if isinstance(self.level, SwitchingArena) and self.wave % len(WAVE_SIZES) == 1:
+            self.level.set_layout(self.wave, self.actors())
         self.level.spawn_wave(self.wave, self.px, self.py)
         plan = self.level.wave_plan(self.wave)
         self.arena_run.defense = (TerminalDefense(self.elapsed + DEFENSE_SECONDS)
@@ -631,6 +638,8 @@ class Game:
         self.resume_play()
         self.audio.play("door", .45)
         alert = plan.alert
+        if isinstance(self.level, SwitchingArena) and self.wave % len(WAVE_SIZES) == 1:
+            alert = self.level.layout_hint(self.wave)
         if plan.objective == "mini_sentinel":
             alert = "ATRAIA A INVESTIDA CONTRA A COBERTURA DE METAL"
         self.notify(f"{self.wave_label()} | {alert}", 3)
@@ -656,6 +665,8 @@ class Game:
         defense = self.terminal_defense
         if self.mode == "arena" and not self.level.enemies and (defense is None or defense.secured):
             self.waves_cleared = self.wave
+            if defense is not None:
+                self.arena_run.best_defense = max(self.arena_run.best_defense, defense.integrity)
             self.resolve_arena_bet(completed=True)
             self.projectiles.clear()
             self.level.barriers.clear()
@@ -757,6 +768,8 @@ class Game:
                 self.arena_mod_offers = tuple(self.rng.sample(eligible, 2))
             self.open_choice("mod")
             return
+        if reward in ("health", "supplies"):
+            self.arena_run.took_healing_reward = True
         if reward == "health":
             self.health = min(100, self.health + 35)
         elif reward == "shells":
@@ -897,6 +910,8 @@ class Game:
                             self.open_choice("reward")
                         elif self.mode != "arena":
                             self.resume_play()
+                    elif self.state == "incursion_contracts":
+                        self.open_choice("arena_map")
                     elif self.state == "arena_report":
                         self.state = self.arena_result_state
                     elif self.state in ("win", "dead"):
@@ -921,7 +936,9 @@ class Game:
                 elif self.mode == "arena" and self.state in ("win", "dead") and event.key == pygame.K_b:
                     self.open_arena_report()
                 elif self.state == "choice":
-                    if event.key in CHOICE_KEYS:
+                    if self.choice == "arena_map" and event.key == pygame.K_c:
+                        self.open_submenu("incursion_contracts")
+                    elif event.key in CHOICE_KEYS:
                         self.choose(CHOICE_KEYS.index(event.key))
                 elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     self.confirm_menu()
@@ -1005,8 +1022,14 @@ class Game:
                             self.back_to_menu()
                         elif CONTRACT_REFRESH.collidepoint(cursor):
                             self.refresh_contracts()
+                    elif self.state == "incursion_contracts":
+                        if CONTRACT_BACK.collidepoint(self.virtual_mouse()):
+                            self.open_choice("arena_map")
                     elif self.state == "choice":
                         cursor = self.virtual_mouse()
+                        if self.choice == "arena_map" and INC_CONTRACTS_BUTTON.collidepoint(cursor):
+                            self.open_submenu("incursion_contracts")
+                            continue
                         for index in range(len(self.choice_options())):
                             if self.choice_rect(index).collidepoint(cursor):
                                 self.choose(index)
@@ -1610,6 +1633,7 @@ class Game:
             self.projectiles[:] = [p for p in self.projectiles if p.appearance != "machinist"]
             self.notify("MAQUINISTA DERRUBADO. Siga para a saída.", 4)
         if enemy.kind == "mini_sentinel":
+            self.arena_run.killed_exposed_mini = enemy.exposed
             self.spark(enemy.x, enemy.y, PULSE, 24)
             self.audio.play("sentinel_crash", .58)
             self.notify("MINISSENTINELA DERRUBADA.", 3)
@@ -1755,12 +1779,26 @@ class Game:
             self.complete_training_attempt(state)
         elif self.mode == "arena":
             self.resolve_arena_bet(completed=False)
+            if state == "win":
+                self.award_incursion_medals()
             result = (self.waves_cleared, self.score)
             if result > self.best_run:
                 self.arena_records[self.selected_arena] = result
                 path = self.arena_score_paths[self.selected_arena]
                 if path:
                     save_record(path, result)
+
+    def award_incursion_medals(self):
+        earned = self.arena_run.earned_medals(self.selected_arena, self.waves_cleared)
+        new = tuple(key for key in earned if key not in self.incursion_medals)
+        if not new:
+            return
+        medals = self.incursion_medals.union(new)
+        if self.incursion_medal_path and not write_json(self.incursion_medal_path, sorted(medals)):
+            self.arena_run.medal_save_failed = True
+            return
+        self.incursion_medals = medals
+        self.arena_run.new_medals = new
 
     def complete_training_attempt(self, state):
         elapsed = ESCAPE_SECONDS - self.escape_time if self.escape_time is not None else self.elapsed
@@ -1835,6 +1873,9 @@ class Game:
                 else:
                     nx, ny = self.px, self.py
         self.px, self.py = nx, ny
+        if isinstance(self.level, SwitchingArena) and self.level.pending_gates:
+            if self.level.close_gates(self.actors()):
+                self.flow_timer = 0
         if isinstance(self.level, RailLevel):
             self.update_cargo(dt)
         if self.stage == 1 and self.level.enter_sentinel_room(nx, ny):
@@ -2811,7 +2852,7 @@ class Game:
         if self.checkpoint_write_failed:
             text(self.screen, "FALHA AO GRAVAR O CHECKPOINT", (WIDTH // 2, 119), 9, ORANGE, "center")
         self.menu_button("[I] INCURSAO", MENU_ARENA, CYAN)
-        text(self.screen, "2 ARENAS | ONDAS EXTRAS", (MENU_ARENA.centerx, 196), 8, MUTED, "center")
+        text(self.screen, "3 ARENAS | ONDAS EXTRAS", (MENU_ARENA.centerx, 196), 8, MUTED, "center")
         self.menu_button("[T] TREINO", MENU_TRAINING, (177, 142, 204))
         text(self.screen, "SENTINELA / FUGA", (MENU_TRAINING.centerx, 196), 8, MUTED, "center")
         self.menu_button("[F] FASES", MENU_STAGES, CYAN)
@@ -2978,10 +3019,33 @@ class Game:
             next_extraction = (self.waves_cleared // EXTRACTION_INTERVAL + 1) * EXTRACTION_INTERVAL
             text(self.screen, f"PROXIMA EXTRACAO NA ONDA {next_extraction}",
                  (WIDTH // 2, 231), 9, MUTED, "center")
-            alert = self.level.wave_plan(self.waves_cleared + 1).alert
+            next_wave = self.waves_cleared + 1
+            alert = self.level.wave_plan(next_wave).alert
+            if isinstance(self.level, SwitchingArena) and next_wave % len(WAVE_SIZES) == 1:
+                alert = self.level.layout_hint(next_wave)
             text(self.screen, f"PROXIMA ONDA | {alert}", (WIDTH // 2, 247), 9, ORANGE, "center")
+        elif self.choice == "arena_map":
+            self.menu_button("[C] CONTRATOS DA INCURSÃO", INC_CONTRACTS_BUTTON, CYAN)
+            text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 253), 8, MUTED, "center")
         elif self.mode != "arena" or self.choice == "mod":
             text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, 231), 9, MUTED, "center")
+
+    def draw_incursion_contracts(self):
+        self.screen.fill(INK)
+        text = self.art.text
+        text(self.screen, "CONTRATOS DA INCURSÃO", (WIDTH // 2, 18), 19, PAPER, "center")
+        for index, contract in enumerate(INCURSION_CONTRACTS):
+            y = 49 + index * 27
+            complete = contract.key in self.incursion_medals
+            self.screen.fill((24, 42, 49), (42, y, 396, 24))
+            text(self.screen, contract.name, (51, y + 2), 9, PULSE if complete else CYAN)
+            text(self.screen, contract.goal, (51, y + 13), 8, PAPER)
+            text(self.screen, ARENA_LEVELS[contract.arena].name, (429, y + 3), 8, MUTED, "right")
+            text(self.screen, "MEDALHA" if complete else "PENDENTE", (429, y + 13),
+                 8, PULSE if complete else MUTED, "right")
+        self.menu_button("[ESC] VOLTAR", CONTRACT_BACK, CYAN)
+        text(self.screen, f"{len(self.incursion_medals)}/{len(INCURSION_CONTRACTS)} MEDALHAS",
+             (429, 229), 9, PAPER, "right")
 
     def draw_contracts(self):
         self.screen.fill(INK)
@@ -3084,6 +3148,12 @@ class Game:
             text(self.screen, detail, (WIDTH // 2, 191 if arena else 202), 9, MUTED, "center")
             if arena:
                 self.menu_button("[B] FICHA DA INCURSÃO", ARENA_REPORT_BUTTON, CYAN)
+                medals = len(self.arena_run.new_medals)
+                if self.arena_run.medal_save_failed:
+                    text(self.screen, "FALHA AO SALVAR MEDALHAS", (WIDTH // 2, 143), 9, ORANGE, "center")
+                elif medals:
+                    text(self.screen, f"+{medals} MEDALHA" + ("S" if medals > 1 else ""),
+                         (WIDTH // 2, 143), 9, PULSE, "center")
             shortcut = "R RETOMAR CHECKPOINT" if can_retry else "R REINICIAR"
             back = {"stage": "FASES", "arena": "ARENAS"}.get(self.mode, "MENU")
             text(self.screen, f"{shortcut}   ESC {back}", (WIDTH // 2, 241 if arena else 228), 9, MUTED, "center")
@@ -3172,6 +3242,9 @@ class Game:
             return
         if self.state == "contracts":
             self.draw_contracts()
+            return
+        if self.state == "incursion_contracts":
+            self.draw_incursion_contracts()
             return
         self.render_world()
         if self.state == "menu":

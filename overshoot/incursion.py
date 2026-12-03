@@ -2,12 +2,37 @@
 
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import NamedTuple, Optional
 
 
 DEFENSE_SECONDS = 25
 TERMINAL_INTEGRITY = 100
 TERMINAL_HIT_DAMAGE = 6
+
+
+class IncursionContract(NamedTuple):
+    key: str
+    arena: int
+    name: str
+    goal: str
+    waves: int
+    condition: str = ""
+
+
+INCURSION_CONTRACTS = (
+    IncursionContract("sector_extract", 0, "PRIMEIRA EXTRAÇÃO", "Extraia a partir da onda 5.", 5),
+    IncursionContract("sector_defense", 0, "DEFESA FIRME", "Extraia após uma defesa com 70%+ de integridade.",
+                      5, "defense"),
+    IncursionContract("warehouse_no_healing", 1, "SEM RESERVA", "Extraia na onda 10 sem escolher cura.",
+                      10, "no_healing"),
+    IncursionContract("warehouse_core", 1, "CURTO-CIRCUITO", "Derrube a Minissentinela exposta e extraia.",
+                      10, "core"),
+    IncursionContract("switching_extract", 2, "OUTRO CAMINHO", "Extraia a partir da onda 5.", 5),
+    IncursionContract("switching_bet", 2, "APOSTA PAGA", "Vença uma aposta e extraia da onda 10 em diante.",
+                      10, "bet"),
+)
+
+
 BET_POINTS = 350
 BET_TIME_LIMIT = 28
 ARENA_BETS = {
@@ -49,6 +74,11 @@ class ArenaRun:
     activations: Counter = field(default_factory=Counter)
     history: list = field(default_factory=list)
     defense: Optional[TerminalDefense] = None
+    best_defense: int = 0
+    took_healing_reward: bool = False
+    killed_exposed_mini: bool = False
+    new_medals: tuple[str, ...] = ()
+    medal_save_failed: bool = False
     bet_offer: Optional[str] = None
     bet: Optional[ArenaBet] = None
     bet_outcome: Optional[bool] = None
@@ -59,6 +89,17 @@ class ArenaRun:
     swap_weapon: Optional[int] = None
     last_hit_weapon: Optional[int] = None
     last_hit_at: float = -999
+
+    def earned_medals(self, arena, waves):
+        conditions = {
+            "": True,
+            "defense": self.best_defense >= 70,
+            "no_healing": not self.took_healing_reward and waves == 10,
+            "core": self.killed_exposed_mini,
+            "bet": self.bets_won > 0,
+        }
+        return tuple(contract.key for contract in INCURSION_CONTRACTS
+                     if contract.arena == arena and waves >= contract.waves and conditions[contract.condition])
 
     def start_wave(self, elapsed):
         self.dash_until = self.swap_until = -1

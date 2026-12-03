@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.6 — Defesa de terminal e Minissentinela**
+**Versão 0.9.7 — Câmara de Comutação e contratos da Incursão**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -35,9 +35,12 @@ Um FPS retrô pixelado em Python e Pygame.
   largá-la e liberar o combate. Impeça que o **Sabotador** interrompa a
   transferência. Se ele conseguir, use **E** no leitor para reiniciá-la.
   A transferência libera uma sala de manutenção com suprimentos.
-- **Incursão** — abra o menu com **I** e escolha **Arena 07** ou **Armazém**.
-  Use as docas laterais e pilhas de contêineres do Armazém para circular e
-  se proteger. Cada arena tem cinco ondas iniciais. Entre as ondas, escolha
+- **Incursão** — abra o menu com **I** e escolha **Arena 07**, **Armazém**
+  ou **Câmara de Comutação**. As comportas da Câmara alternam a cada cinco
+  ondas entre um corredor central longo e trajetos curtos pelas laterais.
+  Na seleção da arena, pressione **C** para ver os seis contratos da
+  Incursão. Cumpra o objetivo e extraia para salvar a medalha no Mac.
+  Cada arena tem cinco ondas iniciais. Entre as ondas, escolha
   uma das três recompensas, com pelo menos uma opção de suprimento.
   A cada cinco ondas concluídas (5, 10, 15
   e assim por diante), escolha entre extrair ou seguir para a recompensa.

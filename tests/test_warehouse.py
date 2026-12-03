@@ -21,8 +21,8 @@ from overshoot.game import (ARENA_REPORT_BUTTON, ARENA_SUPPLIES, Game, INVENTORY
                             INVENTORY_SLOTS, MENU_ARENA)
 from overshoot.incursion import (BET_POINTS, BET_TIME_LIMIT, DASH_PULSE_CHARGE,
                                 DEFENSE_SECONDS, TERMINAL_HIT_DAMAGE)
-from overshoot.records import load_record, save_record
-from overshoot.stages import MINI_SENTINEL_WAVE, ArenaLevel, WarehouseArena, wave_size
+from overshoot.records import load_incursion_medals, load_record, save_record
+from overshoot.stages import MINI_SENTINEL_WAVE, ArenaLevel, SwitchingArena, WarehouseArena, wave_size
 from overshoot.world import Enemy
 
 
@@ -103,6 +103,52 @@ class WarehouseTests(unittest.TestCase):
                 self.assertEqual(len(level.enemies), wave_size(wave))
                 for enemy in level.enemies:
                     self.assertGreaterEqual(math.dist(point, (enemy.x, enemy.y)), 2)
+
+    def test_switching_arena_connects_both_layouts_and_waits_for_player_to_exit_gate(self):
+        game = self.game
+        self.press(pygame.K_i)
+        self.press(pygame.K_3)
+        level = game.level
+        self.assertIsInstance(level, SwitchingArena)
+        self.assertFalse(level.solid(14.5, 9.5))
+        self.assertTrue(level.solid(7.5, 9.5))
+        game.wave = 5
+        game.px, game.py = 14.5, 9.5
+        game.level.enemies.clear()
+        game.start_wave()
+        self.assertTrue(level.can_stand(game.px, game.py, .2))
+        self.assertFalse(level.solid(7.5, 9.5))
+        self.assertTrue(level.solid(14.5, 14.5))
+        game.py = 10.5
+        game.update(0)
+        self.assertTrue(level.solid(14.5, 9.5))
+        flow = level.flow_field(*level.spawn[:2])
+        for point in (*level.spawn_points, level.defense_terminal):
+            self.assertIn(tuple(map(int, point)), flow)
+        game.render()
+
+    def test_incursion_medals_save_only_on_extraction_and_stay_separate(self):
+        game = self.game
+        self.press(pygame.K_i)
+        game.render()
+        self.press(pygame.K_c)
+        self.assertEqual(game.state, "incursion_contracts")
+        game.render()
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_3)
+        self.reach_extraction(5)
+        game.finish("dead")
+        self.assertFalse(game.incursion_medals)
+        game.start("arena", arena=2)
+        self.reach_extraction(5)
+        game.choose(0)
+        self.assertEqual(game.arena_run.new_medals, ("switching_extract",))
+        self.assertEqual(load_record(game.arena_score_paths[2]), (5, game.score))
+        self.assertEqual(load_incursion_medals(game.incursion_medal_path), {"switching_extract"})
+        self.assertEqual(load_record(self.scores), (6, 4600))
+        game.start("arena", arena=2)
+        self.assertEqual(game.incursion_medals, {"switching_extract"})
+        self.assertFalse(game.arena_run.new_medals)
 
     def test_each_block_is_random_and_the_plan_is_stable(self):
         arena = ArenaLevel(Random(19))

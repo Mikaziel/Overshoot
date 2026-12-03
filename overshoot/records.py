@@ -7,6 +7,7 @@ import sys
 from tempfile import NamedTemporaryFile
 
 from .contracts import CONTRACTS, LEGACY_CONTRACT_BOARDS, ContractProgress
+from .incursion import INCURSION_CONTRACTS
 
 
 def record_path():
@@ -32,6 +33,17 @@ def load_record(path):
 
 def save_record(path, record):
     return write_json(path, {"waves": record[0], "score": record[1]})
+
+
+def load_incursion_medals(path):
+    try:
+        keys = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return set()
+    if not isinstance(keys, list):
+        return set()
+    known = {contract.key for contract in INCURSION_CONTRACTS}
+    return {key for key in keys if isinstance(key, str) and key in known}
 
 
 def load_contracts(path):

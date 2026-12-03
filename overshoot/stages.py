@@ -271,3 +271,51 @@ class WarehouseArena(ArenaLevel):
                                (11, 17, 13, 19), (16, 17, 18, 19)):
             for y in range(y0, y1):
                 self.grid[y][x0:x1] = ["H"] * (x1 - x0)
+
+
+class SwitchingArena(ArenaLevel):
+    name = "CÂMARA DE COMUTAÇÃO"
+    description = "Comportas alternam o corredor central e as rotas laterais."
+    record_suffix = "-switching"
+    defense_terminal = (14.5, 12.5)
+    spawn = (14.5, 19.5, -math.pi / 2)
+    spawn_points = ((6.5, 5.5), (22.5, 5.5), (14.5, 5.5), (9.5, 7.5),
+                    (20.5, 7.5), (6.5, 12.5), (22.5, 12.5), (11.5, 11.5),
+                    (17.5, 12.5), (6.5, 17.5), (22.5, 17.5), (11.5, 18.5),
+                    (17.5, 18.5), (5.5, 19.5), (23.5, 19.5))
+    center_gates = frozenset((x, y) for y in (9, 14) for x in (13, 14, 15))
+    side_gates = frozenset(((7, 9), (8, 9), (20, 9), (21, 9),
+                            (10, 14), (11, 14), (17, 14), (18, 14)))
+
+    @staticmethod
+    def layout_hint(wave):
+        block = (wave - 1) // len(WAVE_SIZES)
+        return "CORREDORES LATERAIS" if block % 2 else "CORREDOR CENTRAL"
+
+    def build_layout(self):
+        self.carve(4, 4, 25, 21)
+        for y in (9, 14):
+            self.grid[y][6:23] = ["H"] * 17
+        for x, y in ((8, 6), (19, 6), (8, 11), (19, 11), (8, 17), (20, 17)):
+            self.grid[y][x] = "2"
+        self.set_layout(1, ())
+
+    def set_layout(self, wave, actors):
+        side_route = (wave - 1) // len(WAVE_SIZES) % 2
+        opened, closed = ((self.side_gates, self.center_gates) if side_route
+                          else (self.center_gates, self.side_gates))
+        for x, y in opened:
+            self.grid[y][x] = "0"
+        self.pending_gates = closed
+        self.close_gates(actors)
+
+    def close_gates(self, actors):
+        settled = {cell for cell in self.pending_gates
+                   if not any(self.occupies_cell(actor, cell) for actor in actors)}
+        for x, y in settled:
+            self.grid[y][x] = "L"
+        self.pending_gates = self.pending_gates - settled
+        return bool(settled)
+
+    def protected_cells(self):
+        return super().protected_cells() | self.center_gates | self.side_gates
