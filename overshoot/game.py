@@ -29,7 +29,7 @@ from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, BET_POINTS, BET_TIME_LIM
                         DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, DEFENSE_SECONDS, INCURSION_CONTRACTS,
                         TERMINAL_HIT_DAMAGE, TERMINAL_INTEGRITY,
                         ArenaBet, ArenaRun, TerminalDefense)
-from .records import (load_contract_progress, load_incursion_medals, load_rail_splits, load_record, record_path,
+from .records import (load_contract_progress, load_cooling_reward, load_incursion_medals, load_rail_splits, load_record, record_path,
                       save_contracts, save_record, write_json)
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
@@ -94,7 +94,7 @@ EXIT_CONFIRM_BUTTON = pygame.Rect(246, 146, 170, 32)
 MINIMAP_RECT = pygame.Rect(388, 86, 82, 82)
 DAMAGE_POPUP_TIME = .75
 DAMAGE_POPUP_OFFSETS = (0, -19, 19, -36, 36)
-ENEMY_HEIGHTS = {"sentinel": 1.38, "machinist": 1.38, "mini_sentinel": 1.08, "brute": 1.04}
+ENEMY_HEIGHTS = {"sentinel": 1.38, "machinist": 1.38, "mini_sentinel": 1.08, "guardian": 1.42, "brute": 1.04}
 ENEMY_HEALTH_COLOR = (96, 224, 115)
 FPS_RECT = pygame.Rect(413, 214, 57, 15)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4)
@@ -176,6 +176,8 @@ class Game:
         self.confirm_suspend_replace = False
         self.rail_splits_path = self.score_path.with_name("rail-splits.json") if self.score_path else None
         self.rail_records = load_rail_splits(self.rail_splits_path) if self.rail_splits_path else {}
+        self.cooling_reward_path = self.score_path.with_name("cooling-reward.json") if self.score_path else None
+        self.cooling_reward = load_cooling_reward(self.cooling_reward_path) if self.cooling_reward_path else False
         self.selected_arena = 0
         self.contract_path = self.score_path.with_name("contracts.json") if self.score_path else None
         self.contract_progress = (
@@ -352,6 +354,8 @@ class Game:
             return self.bench_mods.get(weapon)
         if self.arena_run is not None:
             return self.arena_run.mods.get(weapon)
+        if weapon == MAGNETIC and self.cooling_reward:
+            return "reinforced_magnet"
         return self.mod if self.mod is not None and MODS[self.mod].weapon == weapon else None
 
     @property
@@ -488,7 +492,7 @@ class Game:
         self.update_checkpoint(Checkpoint(
             point=point,
             position=(CAMPAIGN_LEVELS[entry_stage].spawn if at_start else
-                      self.level.boss_entry if point == "machinist" else (self.px, self.py, self.angle)),
+                      self.level.boss_entry if point in ("machinist", "guardian") else (self.px, self.py, self.angle)),
             health=max(self.health, 45 if at_start else 1),
             shells=max(self.shells, 8) if at_start else self.shells,
             weapon=self.weapon,
@@ -518,7 +522,8 @@ class Game:
 
     def resume_checkpoint(self):
         saved = self.checkpoint
-        self.start(stage=4 if saved.point == "machinist" else ENTRY_STAGES.get(saved.point, 1))
+        boss_stages = {"machinist": 4, "guardian": CAMPAIGN_LEVELS.index(CoolingLevel)}
+        self.start(stage=boss_stages.get(saved.point, ENTRY_STAGES.get(saved.point, 1)))
         self.health, self.shells, self.weapon = saved.health, saved.shells, saved.weapon
         self.weapon_slots = list(saved.weapon_slots)
         self.sentinel_reward = saved.sentinel_reward
@@ -539,6 +544,14 @@ class Game:
             self.level.restore_boss_arena()
             if saved.rail_data_delivered:
                 self.level.open_maintenance(supplies=False)
+            self.level.total_enemies = saved.kills + 1
+            self.level.pickups = [Pickup(kind, x, y) for kind, x, y in saved.pickups]
+            self.discovered = set(saved.seen)
+            self.px, self.py, self.angle = saved.position
+            self.flow_timer = 0
+            self.discover()
+        elif saved.point == "guardian":
+            self.level.restore_guardian_room()
             self.level.total_enemies = saved.kills + 1
             self.level.pickups = [Pickup(kind, x, y) for kind, x, y in saved.pickups]
             self.discovered = set(saved.seen)
@@ -1200,9 +1213,14 @@ class Game:
             valve = self.level.active_valve
             if self.is_near(valve, 1.25) and self.level.line_of_sight(self.px, self.py, *valve):
                 return "cooling_valve", "[E] DRENAR CORREDORES"
+            vent = self.level.active_vent
+            if self.is_near(vent, 1.22) and self.level.line_of_sight(self.px, self.py, *vent):
+                if self.level.guardian.pressurized:
+                    return "cooling_vent", "[E] LIBERAR PRESSÃO"
+                return None, "AGUARDE A PRESSÃO SUBIR"
             if self.is_near(self.level.exit, 1.4):
                 return ("exit", "[E] EXTRAIR") if self.level.can_extract else (
-                    "locked_exit", "DRENE OS CORREDORES E ELIMINE AS CRIATURAS")
+                    "locked_exit", "LIBERE A CENTRAL E DERROTE O GUARDIÃO")
             if hit.tile == "F" and hit.distance < 1.55:
                 return None, "CORREDOR INUNDADO. ABRA A VÁLVULA."
             return None, ""
@@ -1329,6 +1347,10 @@ class Game:
             self.flow_timer = 0
             self.sound_at("door", .55, x, y)
             self.notify(f"NÍVEL BAIXOU | {self.level.drained}/{len(self.level.valves)} SETORES DRENADOS", 3)
+        elif action == "cooling_vent":
+            if self.level.guardian.vent():
+                self.audio.play("sentinel_crash", .5)
+                self.notify("NÚCLEO EXPOSTO | ATAQUE AGORA", 3)
         elif action == "gate":
             self.level.open_gate()
             self.audio.play("door")
@@ -1440,7 +1462,7 @@ class Game:
                 enemy.flash = .12
                 self.notify("ESCUDO FRONTAL. Use o dash para flanquear.", 1.8)
             return 0
-        if enemy.kind == "machinist" and not enemy.exposed:
+        if enemy.kind in ("machinist", "guardian") and not enemy.exposed:
             self.spark(enemy.x, enemy.y, ORANGE, 2)
             return 0
         sentinel = enemy.kind in SENTINEL_KINDS
@@ -1582,11 +1604,12 @@ class Game:
         self.magnetic_charge = None
         self.spark(x, y, VIOLET, 28)
         self.audio.play("pulse", .55)
+        radius = 3.4 if self.weapon_mod(MAGNETIC) == "reinforced_magnet" else spec["radius"]
         landed = False
         for enemy in self.level.enemies:
             distance = math.hypot(enemy.x - x, enemy.y - y)
-            if distance < spec["radius"] and self.level.line_of_sight(x, y, enemy.x, enemy.y):
-                damage = spec["damage"] * (1 - .6 * distance / spec["radius"])
+            if distance < radius and self.level.line_of_sight(x, y, enemy.x, enemy.y):
+                damage = spec["damage"] * (1 - .6 * distance / radius)
                 landed |= self.damage_enemy(enemy, damage, VIOLET, 9, source=MAGNETIC) > 0
         self.finish_shot(landed, charge=True)
         self.recoil = 1.4
@@ -1760,11 +1783,11 @@ class Game:
         self.recoil = 2.7
         self.shots_fired += 1
         targets = self.fire_pulse()
-        sentinel_defeated = any(e.kind == "sentinel" and e.hp <= 0 for _, e in targets)
-        if not sentinel_defeated and (self.mode == "arena" or self.kills < self.level.total_enemies):
+        boss_defeated = any(e.kind in BOSS_KINDS and e.hp <= 0 for _, e in targets)
+        if not boss_defeated and (self.mode == "arena" or self.kills < self.level.total_enemies):
             self.notify(f"{self.overload_variant.upper()} | {len(targets)} alvo(s) | Resfriando...", 1.6)
         if len(targets) >= 3:
-            self.award_contract("triple", announce=not sentinel_defeated)
+            self.award_contract("triple", announce=not boss_defeated)
         self.finish_shot(bool(targets))
 
     def fire_pulse(self):
@@ -1817,6 +1840,16 @@ class Game:
         self.score += ENEMIES[enemy.kind]["score"]
         self.audio.play("kill", .22)
         self.corpses.append((enemy.x, enemy.y, enemy.kind))
+        if enemy.kind == "guardian":
+            first_win = not self.cooling_reward
+            self.cooling_reward = True
+            if first_win and self.cooling_reward_path:
+                write_json(self.cooling_reward_path, True)
+            self.spark(enemy.x, enemy.y, CYAN, 26)
+            self.audio.play("sentinel_crash", .6)
+            label = "ÍMÃ REFORÇADO LIBERADO" if first_win else "GUARDIÃO DERRUBADO"
+            self.notify(label + " | SIGA PARA A SAÍDA", 5)
+            return
         if enemy.kind == "machinist":
             self.projectiles[:] = [p for p in self.projectiles if p.appearance != "machinist"]
             self.notify("MAQUINISTA DERRUBADO. Siga para a saída.", 4)
@@ -2051,6 +2084,9 @@ class Game:
                 self.flow_timer = 0
         if isinstance(self.level, RailLevel):
             self.update_cargo(dt)
+        elif isinstance(self.level, CoolingLevel) and self.level.enter_guardian_room(ny):
+            self.save_checkpoint("guardian")
+            self.notify("GUARDIÃO ATIVO | ALTERNAR VÁLVULAS LATERAIS", 4)
         if self.stage == 1 and self.level.enter_sentinel_room(nx, ny):
             self.save_checkpoint("sentinel")
             self.flow_timer = 0
@@ -2495,6 +2531,13 @@ class Game:
                 hit = self.level.raycast(enemy.x, enemy.y, dx, dy, reach)
                 end = (enemy.x + dx * hit.distance, enemy.y + dy * hit.distance)
                 self.draw_floor_line((enemy.x, enemy.y), end, horizon, ORANGE, 3)
+        if isinstance(self.level, CoolingLevel):
+            guardian = self.level.guardian
+            if guardian is not None and guardian.hp > 0 and guardian.pressurized:
+                color = ORANGE if guardian.pattern == "aim_pressure" else RED
+                for edge in (-1, 1):
+                    x = guardian.lane + guardian.pressure_width * edge
+                    self.draw_floor_line((x, 2.1), (x, 7.9), horizon, color, 3)
         if isinstance(self.level, SortingLevel):
             boss = self.level.machinist
             if self.level.boss_started and boss.hp > 0 and boss.pattern == "aim_volley":
@@ -2560,6 +2603,8 @@ class Game:
                 image = self.art.mini_sentinel_sprites[enemy.pattern]
             elif enemy.kind == "machinist":
                 image = self.art.machinist_sprites[enemy.pattern]
+            elif enemy.kind == "guardian":
+                image = self.art.guardian_sprites[enemy.pattern]
             else:
                 frame = int(enemy.phase) % 4 if enemy.alert else 0
                 image = (self.art.shield_sprites[enemy.shield_blocks(self.px, self.py)][frame]
@@ -2585,6 +2630,8 @@ class Game:
                 flattened = self.art.mini_sentinel_sprites["patrol"]
             elif kind == "machinist":
                 flattened = self.art.machinist_sprites["patrol"]
+            elif kind == "guardian":
+                flattened = self.art.guardian_sprites["patrol"]
             elif kind == "shield":
                 flattened = self.art.shield_sprites[False][0]
             else:
@@ -2604,8 +2651,12 @@ class Game:
                     sprites.append((*self.level.data_position, self.art.data_drive, .34, .05, False))
             for position in self.level.receivers:
                 sprites.append((*position, self.art.receiver, .64, 0, False))
-        if isinstance(self.level, CoolingLevel) and self.level.active_valve is not None:
-            sprites.append((*self.level.active_valve, self.art.cooling_valve, .65, 0, False))
+        if isinstance(self.level, CoolingLevel):
+            valve, vent = self.level.active_valve, self.level.active_vent
+            if valve is not None:
+                sprites.append((*valve, self.art.cooling_valve, .65, 0, False))
+            if vent is not None:
+                sprites.append((*vent, self.art.vent_ready, .65, 0, False))
         if isinstance(self.level, ReturnLevel):
             sprites.append((*self.level.clue, self.art.return_clue, .61, 0, False))
             case = self.magnetic_case_position
@@ -2851,8 +2902,10 @@ class Game:
         elif isinstance(self.level, CoolingLevel):
             if self.level.active_valve is not None:
                 objective = f"ABRA A VÁLVULA {self.level.drained + 1}/{len(self.level.valves)}"
+            elif self.level.active_vent is not None:
+                objective = "LIBERE A PRESSÃO PELA VÁLVULA"
             else:
-                objective = "ALCANCE A SAÍDA" if self.level.can_extract else "ELIMINE AS CRIATURAS"
+                objective = "ALCANCE A SAÍDA" if self.level.can_extract else "LIMPE A CÂMARA SUPERIOR"
         elif self.stage == RETURN_STAGE:
             objective = "LIMPE A ROTA DE VOLTA" if self.level.enemies else "RETORNE AO DESEMBARQUE"
         elif not self.has_key:
@@ -2911,6 +2964,8 @@ class Game:
             sentinel = self.level.sentinel
         elif mini_sentinel is not None and mini_sentinel.hp > 0:
             sentinel = mini_sentinel
+        if isinstance(self.level, CoolingLevel) and self.level.active_vent is not None:
+            sentinel = self.level.guardian
         escape_active = self.escape_time is not None
         on_rails = isinstance(self.level, RailLevel)
         if self.message_time > 0:
@@ -2953,6 +3008,8 @@ class Game:
             "aim_volley": "RAJADA | USE COBERTURA",
             "aim_charge": "INVESTIDA | DESVIE COM O DASH",
             "charge": "INVESTIDA",
+            "aim_pressure": "ABRA A VÁLVULA",
+            "pressure": "CORREDOR PRESSURIZADO",
             "exposed": "NUCLEO EXPOSTO | ATAQUE AGORA",
         }
         label = labels.get(sentinel.pattern, "BLINDAGEM ATIVA")
@@ -3108,6 +3165,7 @@ class Game:
         markers = [(self.level.exit, CYAN)]
         if isinstance(self.level, CoolingLevel):
             markers.append((self.level.active_valve, CYAN))
+            markers.append((self.level.active_vent, ORANGE))
         case = self.magnetic_case_position
         if case is not None:
             markers.append((case, ORANGE))

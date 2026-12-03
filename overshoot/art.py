@@ -41,6 +41,9 @@ class Art:
         self.terminal = self.console(CYAN, "ENERGIA")
         self.machinist_sprites = {state: self.machinist_sprite(state)
                                   for state in ("patrol", "aim_volley", "exposed")}
+        self.guardian_sprites = {state: self.guardian_sprite(state)
+                                 for state in ("patrol", "aim_pressure", "pressure", "exposed")}
+        self.vent_ready = self.console(ORANGE, "VENTILAR")
         self.receiver = self.console(CYAN, "RECEPTOR")
         self.return_clue = self.console(VIOLET, "REGISTRO")
         self.cooling_valve = self.console(CYAN, "VÁLVULA")
@@ -275,6 +278,16 @@ class Art:
         color = PULSE if state == "exposed" else ORANGE
         for x in range(width // 4 + 4, width * 3 // 4 - 2, 7):
             pygame.draw.rect(image, color, (x, height // 4 + 2, 3, 6))
+        return image
+
+    def guardian_sprite(self, state):
+        pattern = "aim_volley" if state in ("aim_pressure", "pressure") else state
+        image = self.sentinel_sprite(pattern, compact=True)
+        for x in (17, 53):
+            pygame.draw.rect(image, INK, (x - 3, 9, 10, 43))
+            pygame.draw.rect(image, (49, 110, 124), (x - 1, 11, 6, 38))
+            color = ORANGE if state in ("aim_pressure", "pressure") else CYAN
+            pygame.draw.rect(image, color, (x, 16, 4, 12))
         return image
 
     def shield_sprite(self, frame, front):

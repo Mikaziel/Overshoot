@@ -55,6 +55,7 @@ MODS = {
     "rhythm_break": WeaponMod(PULSE_RIFLE, "QUEBRA DE RITMO", "Três pulsos no mesmo alvo interrompem o preparo."),
     "fourth_pulse": WeaponMod(PULSE_RIFLE, "QUARTO PULSO", "Carabina com quatro pulsos por rajada."),
     "return": WeaponMod(RAM_GAUNTLET, "RETORNO", "Acertar a investida reduz em 0,65 s a recarga do dash."),
+    "reinforced_magnet": WeaponMod(MAGNETIC, "ÍMÃ REFORÇADO", "A carga tem um raio de explosão maior."),
     "shockwave": WeaponMod(RAM_GAUNTLET, "ABALO", "A Manopla atinge criaturas próximas do impacto."),
 }
 CAMPAIGN_MODS = ("ricochet", "impact")
@@ -74,9 +75,11 @@ WEAPONS = (
 )
 
 SENTINEL_KINDS = ("sentinel", "mini_sentinel")
-BOSS_KINDS = (*SENTINEL_KINDS, "machinist")
+BOSS_KINDS = (*SENTINEL_KINDS, "machinist", "guardian")
 
 ENEMIES = {
+    "guardian": {"name": "GUARDIÃO DA REFRIGERAÇÃO", "hp": 320, "speed": 0,
+                 "radius": .42, "damage": 24, "score": 1600},
     "sentinel": {"name": "SENTINELA", "hp": 350, "speed": 1.02,
                  "radius": 0.39, "damage": 26, "score": 1000},
     "mini_sentinel": {"name": "MINISSENTINELA", "hp": 195, "speed": 1.48,

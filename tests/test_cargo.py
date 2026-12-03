@@ -18,7 +18,7 @@ from overshoot.checkpoints import load_checkpoint
 from overshoot.config import CYAN, MAGNETIC, PISTOL, PULSE_RIFLE
 from overshoot.cooling import CoolingLevel, DRAIN_AMOUNT
 from overshoot.game import Game, PAUSE_BACK_BUTTON
-from overshoot.records import load_rail_splits
+from overshoot.records import load_cooling_reward, load_rail_splits
 from overshoot.world import Enemy
 
 
@@ -437,8 +437,57 @@ class CargoTests(unittest.TestCase):
             game.damage_enemy(enemy, 1000, CYAN, 0)
         game.finish_shot(False)
         game.interact()
-        self.assertEqual(game.state, "win")
+        self.assertEqual(game.state, "play")
+        game.update(0)
+        self.assertIsNotNone(level.guardian)
+        self.assertFalse(level.can_extract)
         self.assertIsNone(load_checkpoint(game.campaign_path))
+
+    def test_guardian_alternates_vents_and_has_a_campaign_checkpoint(self):
+        game = self.new_game()
+        game.start(stage=6)
+        level = game.level
+        for valve in level.valves:
+            game.px, game.py = valve
+            game.interact()
+        game.px, game.py, game.angle = level.boss_entry
+        for enemy in level.enemies:
+            game.damage_enemy(enemy, 1000, CYAN, 0)
+        game.finish_shot(False)
+        game.update(0)
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "guardian")
+        game.hurt(1000)
+        game.retry()
+        level = game.level
+        boss = level.guardian
+        self.assertEqual(level.drained, 2)
+        self.assertEqual(game.damage_enemy(boss, 100, CYAN, 0), 0)
+        self.assertEqual(len(level.enemies), 1)
+
+        for side in (0, 1):
+            game.px, game.py = level.active_vent
+            self.assertEqual(boss.vent_side, side)
+            game.interact()
+            self.assertFalse(boss.exposed)
+            game.update_enemies(1.5)
+            self.assertTrue(boss.pressurized)
+            game.render()
+            game.interact()
+            self.assertTrue(boss.exposed)
+            game.damage_enemy(boss, 90, CYAN, 0)
+            game.update_enemies(4)
+        self.assertFalse(game.cooling_reward)
+        game.px, game.py = level.active_vent
+        game.update_enemies(1.5)
+        game.interact()
+        self.assertTrue(boss.exposed)
+        game.damage_enemy(boss, 200, CYAN, 0)
+        game.finish_shot(False)
+        self.assertTrue(load_cooling_reward(game.cooling_reward_path))
+        self.assertEqual(game.weapon_mod(MAGNETIC), "reinforced_magnet")
+        game.px, game.py = level.exit
+        game.interact()
+        self.assertEqual(game.state, "win")
 
     def test_drainer_loses_link_on_cover_and_becomes_vulnerable(self):
         game = self.new_game()

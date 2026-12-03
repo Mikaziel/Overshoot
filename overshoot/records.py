@@ -35,6 +35,13 @@ def save_record(path, record):
     return write_json(path, {"waves": record[0], "score": record[1]})
 
 
+def load_cooling_reward(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) is True
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
 def load_rail_splits(path):
     try:
         values = json.loads(path.read_text(encoding="utf-8"))
