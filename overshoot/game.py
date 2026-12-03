@@ -33,6 +33,7 @@ from .records import (load_contract_progress, load_incursion_medals, load_record
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
 from .stages import ArenaLevel, BenchLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
+from .suspension import IncursionSuspension, load_suspension, save_suspension
 from .training import (ENCOUNTERS, KITS, TrainingRecord, TrainingSetup, format_time,
                        load_training_records, save_training_records)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ReturnLevel, ray_circle
@@ -85,6 +86,7 @@ CONTRACT_BACK = pygame.Rect(63, 219, 166, 28)
 CONTRACT_REFRESH = pygame.Rect(251, 219, 166, 28)
 OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
 INC_CONTRACTS_BUTTON = pygame.Rect(143, 224, 194, 24)
+INC_SUSPEND_BUTTON = pygame.Rect(120, 12, 240, 23)
 ARENA_REPORT_BUTTON = pygame.Rect(130, 204, 220, 26)
 REPORT_TABS = (pygame.Rect(38, 62, 194, 24), pygame.Rect(248, 62, 194, 24))
 REPORT_BACK = pygame.Rect(38, 231, 154, 25)
@@ -171,6 +173,10 @@ class Game:
                               for path in self.arena_score_paths]
         self.incursion_medal_path = self.score_path.with_name("incursion-medals.json") if self.score_path else None
         self.incursion_medals = load_incursion_medals(self.incursion_medal_path) if self.incursion_medal_path else set()
+        self.incursion_suspend_path = self.score_path.with_name("incursion-suspended.json") if self.score_path else None
+        self.suspended_incursion = None
+        self.suspension_notice = ""
+        self.confirm_suspend_replace = False
         self.selected_arena = 0
         self.contract_path = self.score_path.with_name("contracts.json") if self.score_path else None
         self.contract_progress = (
@@ -188,12 +194,13 @@ class Game:
         self.reset()
         self.menu_time = 0.0
 
-    def reset(self, mode="campaign", stage=0, *, arena=0):
+    def reset(self, mode="campaign", stage=0, *, arena=0, arena_seed=None):
         self.mode = mode
         self.stage = stage
         if mode == "arena":
             self.selected_arena = arena
-            self.level = ARENA_LEVELS[arena](random.Random(self.rng.getrandbits(64)))
+            self.arena_seed = self.rng.getrandbits(64) if arena_seed is None else arena_seed
+            self.level = ARENA_LEVELS[arena](random.Random(self.arena_seed))
         elif mode == "bench":
             self.level = BenchLevel()
         else:
@@ -729,10 +736,70 @@ class Game:
             run.bets_failed += 1
 
     def open_choice(self, choice):
+        self.suspension_notice = ""
+        self.confirm_suspend_replace = False
+        if choice == "arena_map" and self.incursion_suspend_path:
+            self.suspended_incursion = load_suspension(self.incursion_suspend_path, len(ARENA_LEVELS))
         self.choice = choice
         self.state = "choice"
         self.clear_play_input()
         self.capture_mouse(False)
+
+    def suspend_incursion(self):
+        if self.state != "choice" or self.choice != "endless" or not self.incursion_suspend_path:
+            return
+        path = self.incursion_suspend_path
+        if path.exists() and not self.confirm_suspend_replace:
+            self.confirm_suspend_replace = True
+            self.suspension_notice = "JÁ HÁ UMA INCURSÃO SALVA. CONFIRME A TROCA."
+            return
+        if not save_suspension(path, IncursionSuspension.capture(self)):
+            self.suspension_notice = "FALHA AO SALVAR. A INCURSÃO CONTINUA ABERTA."
+            return
+        self.return_from_attempt()
+        self.suspension_notice = "INCURSÃO SALVA NESTE MAC"
+
+    def resume_incursion(self):
+        if self.state != "choice" or self.choice != "arena_map" or not self.incursion_suspend_path:
+            return
+        path = self.incursion_suspend_path
+        saved = load_suspension(path, len(ARENA_LEVELS))
+        if saved is None:
+            self.suspended_incursion = None
+            return
+        try:
+            path.unlink()
+        except OSError:
+            self.suspension_notice = "FALHA AO ABRIR A INCURSÃO SALVA."
+            return
+        self.suspended_incursion = None
+        self.reset("arena", arena=saved.arena, arena_seed=saved.seed)
+        self.wave = self.waves_cleared = saved.wave
+        self.px, self.py, self.angle = saved.position
+        if isinstance(self.level, SwitchingArena):
+            self.level.set_layout(self.wave, self.actors())
+        if not self.level.can_stand(self.px, self.py, PLAYER_RADIUS):
+            self.px, self.py, self.angle = self.level.spawn
+        self.flow = self.level.flow_field(self.px, self.py)
+        self.health, self.shells = saved.health, saved.shells
+        self.weapon_slots, self.weapon = list(saved.slots), saved.weapon
+        self.arena_sentinel_weapons = list(saved.rewards)
+        self.overload_charge, self.overload_variant = saved.charge, saved.variant
+        self.cooldown, self.dash_cooldown, self.overheat, self.dash_time, dx, dy = saved.timers
+        self.dash_direction = (dx, dy)
+        self.score, self.elapsed, self.kills = saved.score, saved.elapsed, saved.kills
+        self.shots_fired, self.shots_hit = saved.shots, saved.hits
+        self.level.total_enemies = saved.total
+        self.discovered = set(saved.seen)
+        self.level.pickups = [Pickup(kind, x, y) for kind, x, y in saved.pickups if not self.level.solid(x, y)]
+        self.arena_run = saved.run
+        if "dash" in self.arena_run.upgrades:
+            self.dash_recharge = FAST_DASH_RECHARGE
+        if "capacitor" in self.arena_run.upgrades:
+            self.overload_per_hit = UPGRADED_OVERLOAD_PER_HIT
+        self.rng.setstate(saved.rng_state)
+        self.message_time = 0
+        self.open_choice("endless")
 
     def resume_play(self):
         self.choice = None
@@ -972,6 +1039,10 @@ class Game:
                 elif self.state == "choice":
                     if self.choice == "arena_map" and event.key == pygame.K_c:
                         self.open_submenu("incursion_contracts")
+                    elif self.choice == "arena_map" and event.key == pygame.K_r:
+                        self.resume_incursion()
+                    elif self.choice == "endless" and event.key == pygame.K_s:
+                        self.suspend_incursion()
                     elif event.key in CHOICE_KEYS:
                         self.choose(CHOICE_KEYS.index(event.key))
                 elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
@@ -1063,6 +1134,13 @@ class Game:
                             self.open_choice("arena_map")
                     elif self.state == "choice":
                         cursor = self.virtual_mouse()
+                        if INC_SUSPEND_BUTTON.collidepoint(cursor):
+                            if self.choice == "arena_map" and self.suspended_incursion is not None:
+                                self.resume_incursion()
+                                continue
+                            if self.choice == "endless" and self.incursion_suspend_path:
+                                self.suspend_incursion()
+                                continue
                         if self.choice == "arena_map" and INC_CONTRACTS_BUTTON.collidepoint(cursor):
                             self.open_submenu("incursion_contracts")
                             continue
@@ -3135,6 +3213,14 @@ class Game:
             "arena_map": "ESCOLHA A ARENA",
         }[self.choice]
         text(self.screen, title, (WIDTH // 2, 48), 20, PAPER, "center")
+        if self.choice == "endless" and self.incursion_suspend_path:
+            label = "[S] SUBSTITUIR PARTIDA SALVA" if self.confirm_suspend_replace else "[S] SUSPENDER INCURSÃO"
+            self.menu_button(label, INC_SUSPEND_BUTTON, VIOLET)
+        elif self.choice == "arena_map" and self.suspended_incursion is not None:
+            label = f"[R] RETOMAR · ONDA {self.suspended_incursion.wave}"
+            self.menu_button(label, INC_SUSPEND_BUTTON, VIOLET)
+        if self.choice in ("endless", "arena_map") and self.suspension_notice:
+            text(self.screen, self.suspension_notice, (WIDTH // 2, 38), 8, ORANGE, "center")
         if self.choice == "power":
             route = {"lights": "ILUMINACAO", "lift": "ELEVADOR", None: "DESLIGADO"}[self.level.power]
             text(self.screen, f"CIRCUITO ATUAL  {route}", (WIDTH // 2, 75), 9, MUTED, "center")

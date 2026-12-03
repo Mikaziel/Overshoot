@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.10 — Bancada e carga magnética**
+**Versão 0.9.11 — Suspender Incursão**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -44,6 +44,10 @@ Um FPS retrô pixelado em Python e Pygame.
   uma das três recompensas, com pelo menos uma opção de suprimento.
   A cada cinco ondas concluídas (5, 10, 15
   e assim por diante), escolha entre extrair ou seguir para a recompensa.
+  Na tela de extração, use **S** para suspender e poder fechar o jogo.
+  No seletor de arenas, use **R** para retomar na mesma decisão de extração,
+  com equipamento, recursos, aposta e sorteios preservados. Retomar consome
+  a suspensão. Para guardar de novo, use **S** na tela de extração.
   Nas demais ondas, a recompensa aparece direto. Cada arena tem seu
   próprio recorde, que compara primeiro as ondas completas e depois os pontos.
   No começo de cada bloco de cinco, o jogo sorteia a composição das

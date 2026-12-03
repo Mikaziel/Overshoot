@@ -308,6 +308,8 @@ class SwitchingArena(ArenaLevel):
             self.grid[y][x] = "0"
         self.pending_gates = closed
         self.close_gates(actors)
+        for x, y in self.pending_gates:
+            self.grid[y][x] = "0"
 
     def close_gates(self, actors):
         settled = {cell for cell in self.pending_gates

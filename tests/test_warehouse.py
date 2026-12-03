@@ -127,6 +127,58 @@ class WarehouseTests(unittest.TestCase):
             self.assertIn(tuple(map(int, point)), flow)
         game.render()
 
+    def test_suspend_and_resume_preserve_the_run_and_future_draws(self):
+        game = self.game
+        game.start("arena", arena=2)
+        self.reach_extraction(5)
+        game.health, game.shells = 62, 19
+        game.arena_run.mods[SHOTGUN] = "concentrated"
+        game.arena_run.upgrades.add("dash")
+        game.arena_run.damage[SHOTGUN] = 81
+        game.arena_run.history.append((4, "MOD · DISPARO CONCENTRADO"))
+        game.overload_charge, game.overload_variant = 74, "guarda"
+        game.score = 500
+        game.arena_run.bet_offer = "speed"
+        expected_plan = game.level.wave_plan(6)
+        expected_rng = game.rng.getstate()
+        saved_path = game.incursion_suspend_path
+        self.press(pygame.K_s)
+        self.assertTrue(saved_path.is_file())
+        self.assertEqual(game.choice, "arena_map")
+        game.render()
+        game.close()
+
+        self.game = game = Game(headless=True, mute=True, seed=71, score_path=self.scores)
+        self.press(pygame.K_i)
+        self.press(pygame.K_r)
+        self.assertFalse(saved_path.exists())
+        self.assertEqual((game.state, game.choice, game.selected_arena, game.wave), ("choice", "endless", 2, 5))
+        self.assertEqual((game.health, game.shells, game.score), (62, 19, 500))
+        self.assertEqual((game.weapon_mod(SHOTGUN), game.dash_recharge), ("concentrated", FAST_DASH_RECHARGE))
+        self.assertEqual((game.overload_charge, game.overload_variant), (74, "guarda"))
+        self.assertEqual(game.arena_run.damage[SHOTGUN], 81)
+        self.assertEqual(game.level.wave_plan(6), expected_plan)
+        self.assertEqual(game.rng.getstate(), expected_rng)
+        self.press(pygame.K_3)
+        self.assertEqual((game.choice, game.arena_run.bet.kind), ("reward", "speed"))
+        game.choose(next(i for i, key in enumerate(game.reward_offers) if key in ARENA_SUPPLIES))
+        self.assertEqual((game.wave, game.level.wave_plan(6), game.state), (6, expected_plan, "play"))
+
+    def test_suspend_keeps_the_existing_save_until_replacement_is_confirmed(self):
+        game = self.game
+        game.start("arena")
+        self.reach_extraction(5)
+        self.press(pygame.K_s)
+        old = game.incursion_suspend_path.read_bytes()
+        game.start("arena", arena=1)
+        self.reach_extraction(5)
+        self.press(pygame.K_s)
+        self.assertEqual((game.choice, game.confirm_suspend_replace), ("endless", True))
+        self.assertEqual(game.incursion_suspend_path.read_bytes(), old)
+        self.press(pygame.K_s)
+        self.assertEqual(game.suspended_incursion.arena, 1)
+        self.assertNotEqual(game.incursion_suspend_path.read_bytes(), old)
+
     def test_incursion_medals_save_only_on_extraction_and_stay_separate(self):
         game = self.game
         self.press(pygame.K_i)
