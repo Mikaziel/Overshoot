@@ -28,14 +28,14 @@ class Machinist(Enemy):
                 game.projectiles.append(Projectile(self.x, self.y, dx / distance * 5.1,
                                                    dy / distance * 5.1, ENEMIES[self.kind]["damage"],
                                                    appearance="machinist"))
-                game.audio.play("pulse", .45)
+                game.sound_at("pulse", .45, self.x, self.y)
             self.pattern, self.timer = "patrol", 2.35
         elif self.exposed:
             self.pattern, self.timer = "patrol", .65
         elif game.level.line_of_sight(self.x, self.y, game.px, game.py):
             self.aim = game.px, game.py
             self.pattern, self.timer = "aim_volley", 1.0
-            game.audio.play("sentinel_aim", .5)
+            game.sound_at("sentinel_aim", .5, self.x, self.y)
 
     def receive_pulse(self, game, x, y):
         if self.hp <= 0 or self.exposed:

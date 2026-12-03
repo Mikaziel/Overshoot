@@ -28,7 +28,7 @@ from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, BET_POINTS, BET_TIME_LIM
                         DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, DEFENSE_SECONDS, INCURSION_CONTRACTS,
                         TERMINAL_HIT_DAMAGE, TERMINAL_INTEGRITY,
                         ArenaBet, ArenaRun, TerminalDefense)
-from .records import (load_contract_progress, load_incursion_medals, load_record, record_path,
+from .records import (load_contract_progress, load_incursion_medals, load_rail_splits, load_record, record_path,
                       save_contracts, save_record, write_json)
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
@@ -136,7 +136,7 @@ class DamageNumber:
 
 class Game:
     def __init__(self, headless=False, mute=False, seed=None, score_path=None, persist_campaign=True):
-        pygame.mixer.pre_init(22050, -16, 1, 512)
+        pygame.mixer.pre_init(22050, -16, 2, 512)
         pygame.init()
         self.headless = headless
         self.window = pygame.display.set_mode((1152, 648), pygame.RESIZABLE)
@@ -177,6 +177,8 @@ class Game:
         self.suspended_incursion = None
         self.suspension_notice = ""
         self.confirm_suspend_replace = False
+        self.rail_splits_path = self.score_path.with_name("rail-splits.json") if self.score_path else None
+        self.rail_records = load_rail_splits(self.rail_splits_path) if self.rail_splits_path else {}
         self.selected_arena = 0
         self.contract_path = self.score_path.with_name("contracts.json") if self.score_path else None
         self.contract_progress = (
@@ -237,6 +239,8 @@ class Game:
         self.escape_kills = 0
         self.evacuation_checkpoint_pending = False
         self.elapsed = 0.0
+        self.rail_split_start = 0.0
+        self.last_rail_split = None
         self.cooldown = 0.0
         self.overload_charge = 0
         self.overload_per_hit = OVERLOAD_PER_HIT
@@ -340,6 +344,14 @@ class Game:
     def toggle_sound(self):
         self.audio.toggle()
         self.update_settings(muted=self.audio.muted)
+
+    def sound_at(self, name, volume, x, y):
+        pan = 0.0
+        if self.settings.directional_audio:
+            dx, dy = x - self.px, y - self.py
+            pan = (dy * math.cos(self.angle) - dx * math.sin(self.angle)) / max(.01, math.hypot(dx, dy))
+            pan = max(-1, min(1, pan))
+        self.audio.play(name, volume, pan=pan)
 
     def weapon_mod(self, weapon):
         if self.mode == "bench":
@@ -592,6 +604,7 @@ class Game:
         self.score, self.elapsed, self.kills = saved.score, saved.elapsed, saved.kills
         self.shots_fired, self.shots_hit = saved.shots, saved.hits
         self.completed_contracts = set(saved.contracts)
+        self.rail_split_start = self.elapsed
 
         if saved.point == "machinist":
             self.level = SortingLevel(saved.rail_branch)
@@ -912,6 +925,7 @@ class Game:
         elif self.choice == "rail_route":
             branch = SortingLevel.routes[index]
             self.level = SortingLevel(branch)
+            self.rail_split_start = self.elapsed
             self.flow_timer = 0
             self.audio.play("door")
             self.notify("RAMAL " + ("CURTO" if branch == "short" else "LONGO") + " SELECIONADO. Limpe o setor.")
@@ -2120,6 +2134,8 @@ class Game:
         ambush_open = level.ambush_open
         if level.advance(dt, self.actors()):
             self.flow_timer = 0
+        if level.stop != previous_stop:
+            self.record_rail_split(level, previous_stop)
         if isinstance(level, SortingLevel) and level.delivered and not level.blocking_enemies:
             if not level.arena_open:
                 level.open_boss_arena()
@@ -2133,7 +2149,7 @@ class Game:
             self.audio.play("door")
             self.notify("DOCA ABERTA! Use o vagão como cobertura.", 4)
         elif level.stop != previous_stop:
-            self.audio.play("key", .55)
+            self.sound_at("key", .55, level.cart_cell[0] + .5, level.cart_cell[1] + .5)
             if level.can_extract:
                 message = "CARGA ENTREGUE. Alcance a plataforma ao norte."
             elif level.delivered:
@@ -2141,6 +2157,19 @@ class Game:
             else:
                 message = f"PARADA {level.stop + 1}. Use a passagem lateral aberta."
             self.notify(message, 4)
+
+    def record_rail_split(self, level, trip):
+        elapsed = round((self.elapsed - self.rail_split_start) * 1000)
+        self.rail_split_start = self.elapsed
+        if elapsed <= 0 or not level.split_route:
+            return
+        key = f"{level.split_route}:{trip}"
+        best = self.rail_records.get(key)
+        self.last_rail_split = (trip + 1, elapsed, best)
+        if best is None or elapsed < best:
+            self.rail_records[key] = elapsed
+            if self.rail_splits_path:
+                write_json(self.rail_splits_path, self.rail_records)
 
     def update_data_transfer(self, dt):
         level = self.level
@@ -2267,7 +2296,7 @@ class Game:
                     self.projectiles.append(Projectile(enemy.x, enemy.y, dx / distance * 4.1,
                                                        dy / distance * 4.1, spec["damage"], appearance="plasma"))
                     enemy.cooldown, enemy.flash = 1.65, .12
-                    self.audio.play("sentinel_volley", .23)
+                    self.sound_at("sentinel_volley", .23, enemy.x, enemy.y)
             if enemy.kind == "weaver" and self.update_weaver(enemy, dt, dx / distance, dy / distance, distance, los):
                 continue
             if enemy.charge > 0:
@@ -2288,6 +2317,7 @@ class Game:
             if enemy.kind == "brute" and los and 1.5 < distance < 5 and enemy.cooldown <= 0:
                 enemy.attack = .65
                 enemy.charge_dx, enemy.charge_dy = dx / distance, dy / distance
+                self.sound_at("ready", .24, enemy.x, enemy.y)
                 continue
             reach = .84 if targets_terminal else .66
             if distance < reach and los and enemy.cooldown <= 0:
@@ -2304,7 +2334,7 @@ class Game:
                 self.projectiles.append(Projectile(enemy.x, enemy.y,
                     dx / distance * 2.8, dy / distance * 2.8, spec["damage"]))
                 enemy.cooldown = 2.3 + self.rng.random() * .5
-                self.audio.play("spit", .16)
+                self.sound_at("spit", .16, enemy.x, enemy.y)
             if distance < (.70 if targets_terminal else .55) or (
                     enemy.kind in ("spitter", "weaver") and los and distance < 4):
                 continue
@@ -2358,7 +2388,7 @@ class Game:
                 if cell is not None and self.can_place_barrier(cell):
                     self.level.barriers[cell] = Barrier(enemy)
                     self.flow_timer = 0
-                    self.audio.play("weave", .35)
+                    self.sound_at("weave", .35, enemy.x, enemy.y)
                 enemy.cooldown = 6.0
             return True
         if not los or not 2.5 < distance < 7 or enemy.cooldown > 0:
@@ -2367,7 +2397,7 @@ class Game:
             cell = (math.floor(self.px + offset_x * 1.45), math.floor(self.py + offset_y * 1.45))
             if self.can_place_barrier(cell):
                 enemy.web_cell, enemy.attack = cell, .60
-                self.audio.play("ready", .19)
+                self.sound_at("ready", .19, enemy.x, enemy.y)
                 return True
         enemy.cooldown = 1.1
         return False
@@ -2495,7 +2525,7 @@ class Game:
         return self.stage == 1 and (self.level.power != "lights" or self.escape_time is not None)
 
     def render_world(self):
-        horizon = HEIGHT * .44 + (math.sin(self.walk_phase) * 1.1 if self.moving else 0)
+        horizon = HEIGHT * .44 + (math.sin(self.walk_phase) * 1.1 if self.moving and self.settings.weapon_bob else 0)
         horizon -= self.recoil * 2
         emergency = self.emergency_lighting
         backdrop = self.art.emergency_background if emergency else self.art.background
@@ -2695,8 +2725,10 @@ class Game:
 
     def draw_weapon(self):
         weapon = self.active_weapon
-        bob_x = math.sin(self.walk_phase * .5) * (2.5 if self.moving else .5)
-        bob_y = abs(math.sin(self.walk_phase)) * (2 if self.moving else .5)
+        bob_x = bob_y = 0
+        if self.settings.weapon_bob:
+            bob_x = math.sin(self.walk_phase * .5) * (2.5 if self.moving else .5)
+            bob_y = abs(math.sin(self.walk_phase)) * (2 if self.moving else .5)
         image = self.art.weapons[weapon]
         image = pygame.transform.scale(image, (173, 132))
         x = int(WIDTH / 2 - 80 + bob_x + self.recoil * 3)
@@ -2709,7 +2741,7 @@ class Game:
         if self.overheat > 0:
             y += int(15 * min(1, self.overheat * 4))
         self.screen.blit(image, (x, y))
-        if self.pulse_time > 0 and self.overload_variant != "guarda":
+        if self.settings.flashes and self.pulse_time > 0 and self.overload_variant != "guarda":
             intensity = self.pulse_time / .24
             center = (WIDTH // 2, int(HEIGHT * .44))
             tip = (x + 79, y + 15)
@@ -2724,7 +2756,7 @@ class Game:
                 pygame.draw.line(self.screen, color, tip, center, max(2, int(7 * intensity)))
                 pygame.draw.line(self.screen, PAPER, tip, center, 1)
                 pygame.draw.circle(self.screen, color, center, int(9 + (1 - intensity) * 25), 1)
-        if self.muzzle > 0:
+        if self.settings.flashes and self.muzzle > 0:
             mx, my = x + 79, y + (20 if weapon == PISTOL else 13)
             spread = 37 if weapon == SHOTGUN else 20
             points = [(mx + math.cos(i * math.pi / 5) * (spread if i % 2 == 0 else spread * .35),
@@ -2879,7 +2911,8 @@ class Game:
         if self.message_time > 0:
             font_image = self.art.font(9).render(self.message, False, PAPER)
             lower = sentinel is not None or defense is not None or escape_active or on_rails
-            rect = font_image.get_rect(midtop=(WIDTH // 2, 65 if lower else 48))
+            banner_y = 78 if on_rails else 65 if lower else 48
+            rect = font_image.get_rect(midtop=(WIDTH // 2, banner_y))
             d.rect(self.screen, INK, rect.inflate(12, 6))
             self.screen.blit(font_image, rect)
         if sentinel is not None:
@@ -2897,14 +2930,14 @@ class Game:
             hint = "UNIDADE DE DADOS  |  [G] LARGAR"
         if hint:
             text(self.screen, hint, (WIDTH // 2, 204), 10, CYAN, "center", True)
-        if self.health <= 25 and int(self.elapsed * 3) % 2:
+        if self.health <= 25 and (not self.settings.flashes or int(self.elapsed * 3) % 2):
             text(self.screen, "INTEGRIDADE CRITICA", (WIDTH // 2, 220), 9, RED, "center", True)
-        if self.damage_flash > 0:
+        if self.settings.flashes and self.damage_flash > 0:
             layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             alpha = int(155 * self.damage_flash / .3)
             d.rect(layer, (210, 35, 35, alpha), (0, 0, WIDTH, HEIGHT), 9)
             self.screen.blit(layer, (0, 0))
-        elif self.pickup_flash > 0:
+        elif self.settings.flashes and self.pickup_flash > 0:
             d.rect(self.screen, CYAN, (0, 0, WIDTH, HEIGHT - 35), 1)
 
     def draw_sentinel_hud(self, sentinel):
@@ -2949,7 +2982,7 @@ class Game:
 
     def draw_cargo_hud(self):
         level = self.level
-        rect = pygame.Rect(128, 38, 224, 22)
+        rect = pygame.Rect(128, 38, 224, 34)
         self.screen.fill(INK, rect)
         stops = len(level.stops)
         step = 96 // stops
@@ -2959,6 +2992,23 @@ class Game:
             if index == level.cart_target:
                 color = ORANGE
             pygame.draw.rect(self.screen, color, (244 + index * step, 44, step - 4, 8))
+        if self.last_rail_split is not None and (level.delivered or self.elapsed - self.rail_split_start < 4):
+            trip, elapsed, best = self.last_rail_split
+            label = f"TRECHO {trip}  {elapsed / 1000:.2f} s"
+            if best is None:
+                comparison = "PRIMEIRO TEMPO"
+            else:
+                comparison = f"{(elapsed - best) / 1000:+.2f} s"
+            color = CYAN if best is None or elapsed <= best else ORANGE
+        elif level.split_route and not level.delivered:
+            label = f"TRECHO {level.stop + 1}  {self.elapsed - self.rail_split_start:.2f} s"
+            best = self.rail_records.get(f"{level.split_route}:{level.stop}")
+            comparison = f"MELHOR {best / 1000:.2f} s" if best is not None else "SEM TEMPO"
+            color = MUTED
+        else:
+            return
+        self.art.text(self.screen, label, (137, 58), 8, PAPER)
+        self.art.text(self.screen, comparison, (339, 58), 8, color, "right")
 
     def draw_map(self):
         layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -3445,7 +3495,8 @@ class Game:
         if self.arena_report_tab == 0:
             text(self.screen, "DANO EFETIVO", (43, 99), 10, CYAN)
             text(self.screen, "ATIVAÇÕES DE MELHORIAS", (252, 99), 10, CYAN)
-            sources = (*enumerate(spec["name"] for spec in WEAPONS), ("overload", "SOBRECARGA"))
+            weapons = (*STARTER_WEAPONS, *SENTINEL_REWARDS)
+            sources = (*((key, WEAPONS[key]["name"]) for key in weapons), ("overload", "SOBRECARGA"))
             for row, (key, name) in enumerate(sources):
                 y = 119 + row * 17
                 text(self.screen, name, (43, y), 9, PAPER)

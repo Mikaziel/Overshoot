@@ -15,7 +15,7 @@ import pygame
 
 from overshoot.game import MENU_SETTINGS, MINIMAP_RECT, PAUSE_SETTINGS, Game
 from overshoot.settings import Settings, load_settings
-from overshoot.settings_menu import INTERFACE_ROWS, SETTINGS_BACK, SETTINGS_TABS, SOUND_MUTE
+from overshoot.settings_menu import INTERFACE_ROWS, SETTINGS_BACK, SETTINGS_TABS, SOUND_DIRECTION, SOUND_MUTE
 
 
 class SettingsTests(unittest.TestCase):
@@ -72,7 +72,7 @@ class SettingsTests(unittest.TestCase):
         sound = Mock()
         game.audio.sounds["pistol"] = sound
         game.audio.play("pistol", .5)
-        sound.set_volume.assert_called_once_with(.4)
+        sound.play.return_value.set_volume.assert_called_once_with(.4, .4)
         self.click(SOUND_MUTE)
         self.assertTrue(game.audio.muted)
         game.audio.play("pistol")
@@ -91,6 +91,36 @@ class SettingsTests(unittest.TestCase):
         self.press(pygame.K_m)
         self.assertFalse(self.game.audio.muted)
         self.assertEqual(load_settings(self.game.settings_path), Settings(80, False, False))
+
+    def test_directional_cues_and_comfort_switches(self):
+        game = self.game
+        game.angle = 0
+        sound = Mock()
+        game.audio.sounds["spit"] = sound
+        channel = sound.play.return_value
+        game.sound_at("spit", .5, game.px, game.py + 1)
+        left, right = channel.set_volume.call_args.args
+        self.assertAlmostEqual(left, .1)
+        self.assertAlmostEqual(right, .5)
+        game.sound_at("spit", .5, game.px, game.py - 1)
+        left, right = channel.set_volume.call_args.args
+        self.assertAlmostEqual(left, .5)
+        self.assertAlmostEqual(right, .1)
+
+        self.press(pygame.K_o)
+        self.press(pygame.K_2)
+        self.click(SOUND_DIRECTION)
+        game.sound_at("spit", .5, game.px, game.py + 1)
+        self.assertEqual(channel.set_volume.call_args.args, (.5, .5))
+        self.press(pygame.K_3)
+        self.click(INTERFACE_ROWS[5])
+        self.click(INTERFACE_ROWS[6])
+        self.assertEqual(load_settings(game.settings_path),
+                         Settings(weapon_bob=False, flashes=False, directional_audio=False))
+        game.start()
+        game.muzzle = .1
+        game.hurt(5)
+        game.render()
 
     def test_invalid_preferences_keep_valid_values_and_use_defaults(self):
         path = self.game.settings_path

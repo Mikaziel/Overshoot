@@ -12,14 +12,17 @@ SOUND_MINUS = pygame.Rect(52, 132, 28, 25)
 SOUND_PLUS = pygame.Rect(400, 132, 28, 25)
 SOUND_LEVEL = pygame.Rect(88, 132, 304, 25)
 SOUND_MUTE = pygame.Rect(52, 179, 180, 25)
+SOUND_DIRECTION = pygame.Rect(246, 179, 182, 25)
 INTERFACE_OPTIONS = (
     ("minimap", "Minimapa"),
     ("damage_numbers", "Números de dano"),
     ("damage_style", "Modo de exibição"),
     ("enemy_health", "Barras de vida dos inimigos"),
     ("show_fps", "Contador de FPS"),
+    ("weapon_bob", "Balanço ao caminhar"),
+    ("flashes", "Clarões de combate"),
 )
-INTERFACE_ROWS = tuple(pygame.Rect(48, 92 + index * 23, 384, 21)
+INTERFACE_ROWS = tuple(pygame.Rect(48, 90 + index * 18, 384, 17)
                        for index in range(len(INTERFACE_OPTIONS)))
 CONTROL_COLUMNS = (
     (("Mover", "W A S D"), ("Mirar", "Mouse / ← →"), ("Atirar", "Clique esquerdo"),
@@ -44,6 +47,8 @@ class SettingsMenu:
                 self.set_volume(game, game.settings.volume - 10)
             elif key == pygame.K_RIGHT:
                 self.set_volume(game, game.settings.volume + 10)
+            elif key == pygame.K_d:
+                game.update_settings(directional_audio=not game.settings.directional_audio)
         elif self.section == 2:
             if key in (pygame.K_UP, pygame.K_DOWN):
                 direction = 1 if key == pygame.K_DOWN else -1
@@ -68,6 +73,8 @@ class SettingsMenu:
                 self.set_volume(game, (segment + 1) * 10)
             elif SOUND_MUTE.collidepoint(cursor):
                 game.toggle_sound()
+            elif SOUND_DIRECTION.collidepoint(cursor):
+                game.update_settings(directional_audio=not game.settings.directional_audio)
         elif self.section == 2:
             for index, rect in enumerate(INTERFACE_ROWS):
                 if rect.collidepoint(cursor):
@@ -99,7 +106,7 @@ class SettingsMenu:
             accent = CYAN if index == self.section else (113, 137, 140)
             game.menu_button(f"[{index + 1}] {label}", rect, accent)
 
-        pygame.draw.rect(screen, (23, 34, 42), (38, 86, 404, 134))
+        pygame.draw.rect(screen, (23, 34, 42), (38, 86, 404, 140))
         if self.section == 0:
             pygame.draw.line(screen, (72, 94, 98), (240, 95), (240, 211))
             for column, rows in enumerate(CONTROL_COLUMNS):
@@ -119,7 +126,9 @@ class SettingsMenu:
                                  (90 + index * 30, 137, 26, 13))
             label = "ATIVAR SOM [M]" if game.audio.muted else "SILENCIAR [M]"
             game.menu_button(label, SOUND_MUTE, CYAN)
-            text(screen, "← → AJUSTAR VOLUME", (428, 185), 9, MUTED, "right")
+            direction = "SIM" if game.settings.directional_audio else "NÃO"
+            game.menu_button(f"[D] DIRECIONAL: {direction}", SOUND_DIRECTION, CYAN)
+            text(screen, "← → AJUSTAR VOLUME", (428, 211), 8, MUTED, "right")
         else:
             self.draw_interface(game)
 
@@ -137,4 +146,4 @@ class SettingsMenu:
             label = DAMAGE_STYLES[value] if key == "damage_style" else ("LIGADO" if value else "DESLIGADO")
             button = pygame.Rect(rect.right - 127, rect.y + 1, 123, rect.h - 2)
             game.menu_button(label, button, CYAN if value else (113, 137, 140))
-        text(screen, "↑ ↓ SELECIONAR   ENTER ALTERAR", (54, 209), 8, MUTED)
+        text(screen, "↑ ↓ SELECIONAR   ENTER ALTERAR", (54, 218), 8, MUTED)

@@ -16,7 +16,7 @@ class Audio:
         self.sounds = {}
         try:
             if not pygame.mixer.get_init():
-                pygame.mixer.init(22050, -16, 1, 512)
+                pygame.mixer.init(22050, -16, 2, 512)
             for name, duration, frequency, noise in (
                 ("pistol", .14, 140, .8), ("shotgun", .36, 66, .84),
                 ("hurt", .17, 95, .5), ("hit", .065, 190, .65),
@@ -58,10 +58,14 @@ class Audio:
         stream.seek(0)
         return pygame.mixer.Sound(stream)
 
-    def play(self, name, volume=.45):
-        if not self.muted and self.volume > 0 and name in self.sounds:
-            self.sounds[name].set_volume(volume * self.volume)
-            self.sounds[name].play()
+    def play(self, name, volume=.45, *, pan=0.0):
+        if self.muted or self.volume <= 0 or name not in self.sounds:
+            return
+        channel = self.sounds[name].play()
+        if channel is not None:
+            gain = volume * self.volume
+            channel.set_volume(gain * (1 - .8 * max(0, pan)),
+                               gain * (1 + .8 * min(0, pan)))
 
     def toggle(self):
         self.muted = not self.muted

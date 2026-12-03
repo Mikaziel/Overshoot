@@ -17,6 +17,7 @@ from overshoot.cargo import CargoLevel, SortingLevel, YardLevel
 from overshoot.checkpoints import load_checkpoint
 from overshoot.config import CYAN
 from overshoot.game import Game, PAUSE_BACK_BUTTON
+from overshoot.records import load_rail_splits
 from overshoot.world import Enemy
 
 
@@ -33,6 +34,27 @@ class CargoTests(unittest.TestCase):
         for enemy in game.level.blocking_enemies:
             game.damage_enemy(enemy, 1000, CYAN, 0)
         game.finish_shot(False)
+
+    def test_rail_splits_compare_only_matching_routes_and_save_best(self):
+        game = self.new_game()
+        for elapsed, previous, stored in ((4, None, 4000), (5, 4000, 4000), (3, 4000, 3000)):
+            game.start("stage", 2)
+            self.clear_stop(game)
+            game.interact()
+            game.elapsed = elapsed
+            game.update_cargo(2)
+            self.assertEqual(game.last_rail_split, (1, elapsed * 1000, previous))
+            self.assertEqual(game.rail_records["cargo:0"], stored)
+            game.render()
+
+        for branch, expected in (("short", 5000), ("long", 7000)):
+            game.start("stage", 4)
+            game.level = SortingLevel(branch)
+            game.elapsed = expected / 1000
+            game.record_rail_split(game.level, 0)
+            self.assertEqual(game.last_rail_split, (1, expected, None))
+        self.assertEqual(load_rail_splits(game.rail_splits_path),
+                         {"cargo:0": 3000, "sorting-short:0": 5000, "sorting-long:0": 7000})
 
     def test_cart_blocks_sight_and_opens_a_route_after_each_trip(self):
         level = CargoLevel()

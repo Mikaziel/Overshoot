@@ -26,6 +26,7 @@ class RailTrip:
 
 
 class RailLevel(GridLevel):
+    split_route = ""
     step_seconds = .24
     ambush = None
 
@@ -155,6 +156,7 @@ class RailLevel(GridLevel):
 
 
 class CargoLevel(RailLevel):
+    split_route = "cargo"
     name = "ESTACAO DE CARGA"
     spawn = (14.5, 21.0, -math.pi / 2)
     exit = (14.5, 2.6)
@@ -188,6 +190,7 @@ class CargoLevel(RailLevel):
 
 
 class YardLevel(RailLevel):
+    split_route = "yard"
     name = "PATIO DE MANOBRAS"
     spawn = (4.5, 21.0, -math.pi / 2)
     exit = (9.5, 2.6)
@@ -266,6 +269,10 @@ class SortingLevel(RailLevel):
                  (("amplifier", 5.5, 13.5), ("flanker", 8.5, 12.5)),
                  (("brute", 15.5, 5.5), ("spitter", 13.5, 4.5))),
     }
+
+    @property
+    def split_route(self):
+        return f"sorting-{self.branch}" if self.branch else ""
 
     def __init__(self, branch=None):
         self.branch = branch

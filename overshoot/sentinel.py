@@ -56,7 +56,7 @@ class Sentinel(Enemy):
             if self.timer == 0:
                 self.pattern, self.timer = "charge", self.charge_time
                 self.charge_hit = False
-                game.audio.play("dash", .56)
+                game.sound_at("dash", .56, self.x, self.y)
             return
         if self.pattern == "aim_volley":
             if self.timer == 0:
@@ -71,13 +71,13 @@ class Sentinel(Enemy):
                 self.pattern, self.timer = "aim_volley", .68
                 self.bursts_left = self.burst_count
                 self.next_attack = "charge"
-                game.audio.play("sentinel_aim", .46)
+                game.sound_at("sentinel_aim", .46, self.x, self.y)
             else:
                 # A direção fica fixa desde o aviso, então desviar para o lado funciona.
                 self.direction = (dx / distance, dy / distance)
                 self.pattern, self.timer = "aim_charge", .78
                 self.next_attack = "volley"
-                game.audio.play("sentinel_aim", .61)
+                game.sound_at("sentinel_aim", .61, self.x, self.y)
         elif not visible or distance > 3.2:
             tx, ty = game.level.waypoint(self, game.flow, game.px, game.py)
             dx, dy = tx - self.x, ty - self.y
@@ -93,7 +93,7 @@ class Sentinel(Enemy):
             direction = angle + offset
             game.projectiles.append(Projectile(self.x, self.y, math.cos(direction) * 4.5,
                                                 math.sin(direction) * 4.5, self.volley_damage, appearance="plasma"))
-        game.audio.play("sentinel_volley", .43)
+        game.sound_at("sentinel_volley", .43, self.x, self.y)
         self.bursts_left -= 1
         if self.bursts_left:
             self.timer = .28

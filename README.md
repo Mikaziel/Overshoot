@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.11 — Suspender Incursão**
+**Versão 0.9.12 — Parciais, áudio direcional e conforto**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -18,6 +18,10 @@ Um FPS retrô pixelado em Python e Pygame.
   despachá-lo. Ele serve de cobertura, e as comportas deixam uma passagem
   lateral aberta a cada trecho. Entregue a carga e elimine as criaturas do
   último setor para seguir pela plataforma ao Pátio de Manobras.
+  O painel do vagão mede cada trecho da chegada a uma parada até a
+  chegada à seguinte, incluindo o combate. Compare a parcial com o seu
+  melhor tempo local. Na Triagem, o cronômetro começa ao selecionar o
+  ramal e cada rota tem tempos próprios.
   No pátio, o trilho dobra entre quatro setores e a mesma regra libera cada
   parada e a saída final. Segure **Tab** para localizar as criaturas que
   ainda bloqueiam a parada, os trilhos já explorados e o vagão.
@@ -161,7 +165,8 @@ pelo próprio código; não é necessário baixar imagens, modelos ou músicas.
 Clique em **Configurações** ou aperte **O** no menu principal ou na pausa.
 Use **1**, **2** e **3** para abrir **Controles**, **Sons** e **Interface**.
 Em **Sons**, ajuste o volume dos efeitos com as setas ou com o mouse.
-**M** silencia ou reativa os efeitos. Em **Interface**, clique numa opção ou
+**M** silencia ou reativa os efeitos. **D** liga ou desliga o áudio
+direcional de avisos de inimigos e da chegada do vagão. Em **Interface**, clique numa opção ou
 use **↑**, **↓** e **Enter** para ajustá-la. As preferências ficam salvas.
 
 - **Minimapa** — mostra a área próxima que você explorou. Segure **Tab** para
@@ -172,6 +177,9 @@ use **↑**, **↓** e **Enter** para ajustá-la. As preferências ficam salvas.
   seguidos no mesmo alvo, com uma janela de 0,75 s entre acertos.
 - **Barras de vida dos inimigos** — barras verdes acima das criaturas visíveis.
 - **Contador de FPS** — mostra a taxa de quadros no canto inferior direito.
+- **Balanço ao caminhar** — controla o movimento da câmera e da arma ao andar.
+- **Clarões de combate** — controla o clarão dos disparos e da Sobrecarga,
+  a borda ao receber dano e o brilho ao recolher itens.
 
 Os números por acerto e as barras começam ligados. O contador de FPS começa
 desligado. **Esc** volta à tela de onde você abriu as configurações.

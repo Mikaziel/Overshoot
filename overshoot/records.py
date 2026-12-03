@@ -35,6 +35,17 @@ def save_record(path, record):
     return write_json(path, {"waves": record[0], "score": record[1]})
 
 
+def load_rail_splits(path):
+    try:
+        values = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(values, dict):
+        return {}
+    return {key: value for key, value in values.items()
+            if type(value) is int and 0 < value <= 100_000_000}
+
+
 def load_incursion_medals(path):
     try:
         keys = json.loads(path.read_text(encoding="utf-8"))

@@ -17,6 +17,9 @@ class Settings(NamedTuple):
     damage_style: str = "hit"
     enemy_health: bool = True
     show_fps: bool = False
+    weapon_bob: bool = True
+    flashes: bool = True
+    directional_audio: bool = True
 
 
 def load_settings(path):
@@ -28,7 +31,8 @@ def load_settings(path):
     if not isinstance(data, dict):
         return defaults
     volume, style = data.get("volume"), data.get("damage_style")
-    flags = {key: data[key] for key in ("muted", "minimap", "damage_numbers", "enemy_health", "show_fps")
+    flags = {key: data[key] for key in ("muted", "minimap", "damage_numbers", "enemy_health", "show_fps",
+                                        "weapon_bob", "flashes", "directional_audio")
              if type(data.get(key)) is bool}
     return defaults._replace(
         volume=volume if type(volume) is int and 0 <= volume <= 100 else defaults.volume,
