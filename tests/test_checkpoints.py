@@ -1,5 +1,6 @@
 """Exercita o salvamento em disco nos marcos da campanha."""
 
+import json
 import math
 import os
 from pathlib import Path
@@ -58,6 +59,9 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(expected.point, "sublevel")
         self.assertEqual(load_checkpoint(game.campaign_path), expected)
 
+        legacy = json.loads(game.campaign_path.read_text(encoding="utf-8"))
+        del legacy["magnetic_claimed"]
+        game.campaign_path.write_text(json.dumps(legacy), encoding="utf-8")
         game = self.reopen()
         self.assertEqual(game.checkpoint, expected)
         game.render()

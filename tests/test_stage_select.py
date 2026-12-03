@@ -36,6 +36,27 @@ class StageSelectTests(unittest.TestCase):
             pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
             self.game.events()
 
+    def test_return_stage_can_collect_and_fire_the_launcher_without_a_campaign(self):
+        game = self.game
+        self.press(pygame.K_f)
+        self.press(pygame.K_6)
+        level = game.level
+        game.px, game.py = level.clue
+        self.press(pygame.K_e)
+        game.px, game.py = level.magnetic_case
+        self.press(pygame.K_e)
+        self.press(pygame.K_2)
+        self.press(pygame.K_ESCAPE)
+        self.assertEqual(game.active_weapon, MAGNETIC)
+        game.update(.2)
+        game.shoot()
+        self.assertIsNotNone(game.magnetic_charge)
+        game.render()
+        game.cooldown = 0
+        game.shoot()
+        self.assertIsNone(game.magnetic_charge)
+        self.assertFalse(game.campaign_path.exists())
+
     def test_bench_charge_needs_two_clicks_and_cannot_damage_through_a_wall(self):
         game = self.game
         self.press(pygame.K_f)

@@ -292,6 +292,8 @@ class ReturnLevel(Level):
     spawn = (24.5, 2.5, math.pi / 2)
     exit = (5.5, 20.5)
     clue = (21.5, 5.5)
+    workshop_doors = ((20, 2), (18, 3))
+    magnetic_case = (17.5, 1.5)
 
     def __init__(self):
         super().__init__()
@@ -300,6 +302,10 @@ class ReturnLevel(Level):
         for x in range(4, 7):
             self.grid[14][x] = "X"
         self.carve(8, 18, 12, 19)
+        self.carve(16, 1, 20, 3)
+        self.grid[0][16:20] = ["H"] * 4
+        for x, y in self.workshop_doors:
+            self.grid[y][x] = "D"
         self.populate((("digger", 23.5, 7.5), ("spitter", 19.5, 6.5),
                        ("amplifier", 12.5, 10.5), ("runner", 15.5, 11.5),
                        ("digger", 13.5, 17.5), ("shield", 11.5, 20.5),
@@ -307,8 +313,14 @@ class ReturnLevel(Level):
         self.pickups = [Pickup("shells", 22.5, 5.5), Pickup("health", 14.5, 11.5),
                         Pickup("shells", 12.5, 17.5)]
 
+    def read_clue(self):
+        self.clue_read = True
+        for x, y in self.workshop_doors:
+            self.grid[y][x] = "0"
+
     def protected_cells(self):
-        return super().protected_cells() | {tuple(map(int, self.clue)), self.secret}
+        return (super().protected_cells() | {tuple(map(int, self.clue)), self.secret,
+                                             tuple(map(int, self.magnetic_case)), *self.workshop_doors})
 
 
 def ray_circle(x, y, dx, dy, cx, cy, radius):

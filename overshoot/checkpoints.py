@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 import json
 from typing import Optional, Tuple
 
-from .config import CAMPAIGN_MODS, ENEMIES, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
+from .config import CAMPAIGN_MODS, ENEMIES, MAGNETIC, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
 from .contracts import CONTRACTS
 from .records import write_json
 from .world import GridLevel
@@ -18,6 +18,7 @@ CHECKPOINT_LABELS = {
     "yard": "PATIO DE MANOBRAS",
     "sorting": "TERMINAL DE TRIAGEM",
     "machinist": "ARENA DO MAQUINISTA",
+    "return": "VOLTA AO SETOR 07",
 }
 OVERLOAD_VARIANTS = ("fenda", "onda", "rebote", "guarda")
 
@@ -75,6 +76,7 @@ class Checkpoint:
     reward_claimed: bool = False
     rail_branch: Optional[str] = None
     rail_data_delivered: bool = False
+    magnetic_claimed: bool = False
 
     @classmethod
     def from_json(cls, data):
@@ -97,7 +99,12 @@ class Checkpoint:
         slots = tuple(integer(weapon, 0, len(WEAPONS) - 1)
                       for weapon in sequence(data.get("weapon_slots", list(STARTER_WEAPONS)), 2))
         owned = (*STARTER_WEAPONS, reward) if claimed else STARTER_WEAPONS
-        if len(set(slots)) != 2 or any(weapon not in owned for weapon in slots):
+        magnetic_claimed = data.get("magnetic_claimed", False)
+        if type(magnetic_claimed) is not bool or (magnetic_claimed and point != "return"):
+            raise ValueError("Estado do Lançador Magnético inválido")
+        if magnetic_claimed:
+            owned = (*owned, MAGNETIC)
+        if len(slots) != 2 or len(set(slots)) != 2 or any(weapon not in owned for weapon in slots):
             raise ValueError("Equipamento do checkpoint inválido")
         return cls(
             point=point,
@@ -128,6 +135,7 @@ class Checkpoint:
             reward_claimed=claimed,
             rail_branch=rail_branch,
             rail_data_delivered=rail_data_delivered,
+            magnetic_claimed=magnetic_claimed,
         )
 
 

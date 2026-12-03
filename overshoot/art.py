@@ -64,6 +64,7 @@ class Art:
         pygame.draw.rect(self.web_warning, PAPER, (16, 13, 2, 2))
         self.weapons = [self.weapon(index) for index in range(len(WEAPONS))]
         self.reward_chest = self.chest()
+        self.magnetic_case = self.chest(ORANGE)
         self.background = pygame.Surface((WIDTH, HEIGHT))
         for y in range(HEIGHT):
             if y < HEIGHT * .45:
@@ -460,13 +461,13 @@ class Art:
         return image
 
     @staticmethod
-    def chest():
+    def chest(stripe=VIOLET):
         image = surface((40, 28))
         d = pygame.draw
         d.polygon(image, (15, 21, 28), ((0, 9), (7, 2), (34, 2), (39, 9), (39, 26), (0, 26)))
         d.polygon(image, (127, 141, 153), ((3, 9), (8, 4), (33, 4), (36, 9)))
         d.rect(image, (63, 75, 91), (2, 10, 36, 14))
-        d.line(image, VIOLET, (3, 11), (36, 11), 2)
+        d.line(image, stripe, (3, 11), (36, 11), 2)
         for x in (6, 30):
             d.rect(image, (35, 45, 57), (x, 9, 4, 15))
         d.rect(image, (26, 31, 46), (15, 10, 10, 10))

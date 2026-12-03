@@ -15,7 +15,7 @@ import pygame
 
 from overshoot.cargo import CargoLevel, SortingLevel, YardLevel
 from overshoot.checkpoints import load_checkpoint
-from overshoot.config import CYAN
+from overshoot.config import CYAN, MAGNETIC, PISTOL, PULSE_RIFLE
 from overshoot.game import Game, PAUSE_BACK_BUTTON
 from overshoot.records import load_rail_splits
 from overshoot.world import Enemy
@@ -379,13 +379,13 @@ class CargoTests(unittest.TestCase):
         self.assertTrue(any(item.kind == "health" for item in level.pickups))
         game.render()
 
-    def test_bonus_returns_along_open_path_and_secret_needs_the_clue(self):
+    def test_return_can_finish_without_collecting_the_launcher(self):
         game = self.new_game()
         game.start()
         game.start(stage=4)
         game.finish("win")
         game.confirm_menu()
-        self.assertEqual((game.mode, game.stage), ("stage", 5))
+        self.assertEqual((game.mode, game.stage), ("campaign", 5))
         level = game.level
         reachable = level.flow_field(*level.spawn[:2])
         self.assertIn(tuple(map(int, level.exit)), reachable)
@@ -407,7 +407,55 @@ class CargoTests(unittest.TestCase):
         game.px, game.py = level.exit
         game.interact()
         self.assertEqual(game.state, "win")
+        self.assertFalse(game.magnetic_claimed)
+        self.assertIsNone(load_checkpoint(game.campaign_path))
         game.render()
+        game.confirm_menu()
+        self.assertEqual(game.state, "menu")
+
+    def test_magnetic_pickup_and_equipment_survive_campaign_resume(self):
+        game = self.new_game()
+        game.start(stage=4)
+        game.sentinel_reward = PULSE_RIFLE
+        game.reward_claimed = True
+        game.weapon_slots[1] = PULSE_RIFLE
+        game.finish("win")
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "return")
+        game.confirm_menu()
+        self.assertEqual(game.weapon_slots, [PISTOL, PULSE_RIFLE])
+        level = game.level
+        self.assertTrue(all(level.tile(*cell) == "D" for cell in level.workshop_doors))
+        self.assertIsNone(game.magnetic_case_position)
+        game.px, game.py = level.clue
+        game.interact()
+        self.assertTrue(all(level.tile(*cell) == "0" for cell in level.workshop_doors))
+        room = tuple(map(int, level.magnetic_case))
+        self.assertIn(room, level.flow_field(21.5, 2.5))
+        self.assertIn(room, level.flow_field(18.5, 4.5))
+        game.render()
+        game.draw_map()
+
+        game.px, game.py = level.magnetic_case
+        game.interact()
+        self.assertEqual((game.state, game.inventory_selection), ("inventory", MAGNETIC))
+        self.assertEqual(len(game.owned_weapons), 4)
+        game.inventory_key(pygame.K_1)
+        game.close_inventory()
+        game.interact()
+        self.assertEqual((game.state, game.owned_weapons.count(MAGNETIC)), ("play", 1))
+        saved = load_checkpoint(game.campaign_path)
+        self.assertTrue(saved.magnetic_claimed)
+        self.assertEqual(saved.weapon_slots, (MAGNETIC, PULSE_RIFLE))
+
+        game.back_to_menu()
+        game.checkpoint = load_checkpoint(game.campaign_path)
+        game.confirm_menu()
+        self.assertEqual((game.stage, game.active_weapon), (5, MAGNETIC))
+        self.assertIsNone(game.magnetic_case_position)
+        self.assertTrue(all(game.level.tile(*cell) == "0" for cell in level.workshop_doors))
+        game.hurt(1000)
+        game.retry()
+        self.assertEqual((game.stage, game.active_weapon), (5, MAGNETIC))
 
     def test_digger_warns_and_can_be_dodged_before_recovery(self):
         game = self.new_game()

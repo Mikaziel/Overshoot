@@ -104,7 +104,7 @@ FPS_RECT = pygame.Rect(413, 214, 57, 15)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4)
 CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel)
 RETURN_STAGE = 5
-NEXT_CHECKPOINT = ("sublevel", "cargo", "yard", "sorting")
+NEXT_CHECKPOINT = ("sublevel", "cargo", "yard", "sorting", "return")
 ENTRY_STAGES = {point: stage for stage, point in enumerate(NEXT_CHECKPOINT, start=1)}
 STAGE_BRIEFINGS = (
     "Encontre o cartao e libere a saida.",
@@ -215,6 +215,7 @@ class Game:
         self.bench_mods = {}
         self.bench_damage = 0.0
         self.magnetic_charge = None
+        self.magnetic_claimed = False
         self.inventory_selection = PISTOL
         self.inventory_after_wave = False
         self.sentinel_reward = None
@@ -370,9 +371,8 @@ class Game:
             return tuple(range(len(WEAPONS)))
         if self.mode == "arena":
             return (*STARTER_WEAPONS, *self.arena_sentinel_weapons)
-        if self.reward_claimed:
-            return (*STARTER_WEAPONS, self.sentinel_reward)
-        return STARTER_WEAPONS
+        owned = (*STARTER_WEAPONS, self.sentinel_reward) if self.reward_claimed else STARTER_WEAPONS
+        return (*owned, MAGNETIC) if self.magnetic_claimed else owned
 
     def open_inventory(self, selected=None, *, after_wave=False):
         self.inventory_selection = self.active_weapon if selected is None else selected
@@ -534,8 +534,8 @@ class Game:
                 self.open_submenu("stage_menu")
             elif self.mode == "campaign" and self.stage < len(NEXT_CHECKPOINT) and self.checkpoint:
                 self.resume_checkpoint()
-            elif self.mode == "campaign" and self.stage == len(NEXT_CHECKPOINT):
-                self.play_selected_stage(RETURN_STAGE)
+            elif self.mode == "campaign":
+                self.back_to_menu()
             else:
                 self.retry()
         elif self.state == "menu":
@@ -572,6 +572,7 @@ class Game:
             weapon_slots=tuple(self.weapon_slots),
             sentinel_reward=self.sentinel_reward,
             reward_claimed=self.reward_claimed,
+            magnetic_claimed=self.magnetic_claimed,
             charge=self.overload_charge,
             variant=self.overload_variant,
             mod=self.mod,
@@ -599,6 +600,10 @@ class Game:
         self.weapon_slots = list(saved.weapon_slots)
         self.sentinel_reward = saved.sentinel_reward
         self.reward_claimed = saved.reward_claimed
+        self.magnetic_claimed = saved.magnetic_claimed
+        if self.magnetic_claimed and isinstance(self.level, ReturnLevel):
+            self.level.read_clue()
+            self.flow_timer = 0
         self.mod, self.overload_charge = saved.mod, saved.charge
         self.overload_variant = saved.variant
         self.score, self.elapsed, self.kills = saved.score, saved.elapsed, saved.kills
@@ -629,7 +634,8 @@ class Game:
             self.update_checkpoint(replace(self.checkpoint, weapon=self.weapon,
                                            weapon_slots=tuple(self.weapon_slots),
                                            sentinel_reward=self.sentinel_reward,
-                                           reward_claimed=self.reward_claimed))
+                                           reward_claimed=self.reward_claimed,
+                                           magnetic_claimed=self.magnetic_claimed))
 
     def restore_reactor_checkpoint(self, saved):
         level = self.level
@@ -1236,6 +1242,12 @@ class Game:
             return self.level.reward_chest
         return None
 
+    @property
+    def magnetic_case_position(self):
+        if isinstance(self.level, ReturnLevel) and self.level.clue_read and not self.magnetic_claimed:
+            return self.level.magnetic_case
+        return None
+
     def interaction(self):
         dx, dy = math.cos(self.angle), math.sin(self.angle)
         hit = self.level.raycast(self.px, self.py, dx, dy)
@@ -1244,6 +1256,12 @@ class Game:
         chest = self.reward_chest_position
         if self.is_near(chest, 1.18) and self.level.line_of_sight(self.px, self.py, *chest):
             return "reward_chest", "[E] ABRIR BAU DA SENTINELA"
+        case = self.magnetic_case_position
+        if self.is_near(case, 1.18) and self.level.line_of_sight(self.px, self.py, *case):
+            return "magnetic_case", "[E] RECOLHER LANÇADOR MAGNÉTICO"
+        if (isinstance(self.level, ReturnLevel) and not self.level.clue_read
+                and hit.cell in self.level.workshop_doors and hit.distance < 1.45):
+            return None, "OFICINA TRANCADA. LEIA O REGISTRO NO REATOR."
         if hit.tile == "X" and hit.distance < 1.45:
             return "sealed", "PASSAGEM SELADA. USE A ROTA PRINCIPAL."
         if isinstance(self.level, ReturnLevel) and self.is_near(self.level.clue, 1.15):
@@ -1343,9 +1361,15 @@ class Game:
             self.notify("PASSAGEM SECRETA! Suprimentos e um mod. +500", 4)
             self.flow_timer = 0
         elif action == "return_clue":
-            self.level.clue_read = True
+            self.level.read_clue()
+            self.flow_timer = 0
             self.audio.play("ready")
-            self.notify("REGISTRO: parede falsa no depósito, junto à antiga entrada.", 6)
+            self.notify("OFICINA LIBERADA. Há uma parede falsa no depósito.", 6)
+        elif action == "magnetic_case":
+            self.magnetic_claimed = True
+            self.save_equipment()
+            self.audio.play("key")
+            self.open_inventory(MAGNETIC)
         elif action == "gate":
             self.level.open_gate()
             self.audio.play("door")
@@ -2604,6 +2628,9 @@ class Game:
                 sprites.append((*position, self.art.receiver, .64, 0, False))
         if isinstance(self.level, ReturnLevel):
             sprites.append((*self.level.clue, self.art.return_clue, .61, 0, False))
+            case = self.magnetic_case_position
+            if case is not None:
+                sprites.append((*case, self.art.magnetic_case, .43, 0, False))
         if self.level.power_station and self.escape_time is None:
             sprites.append((*self.level.power_station, self.art.terminal, .63, 0, False))
         if self.stage == 1:
@@ -2928,6 +2955,9 @@ class Game:
         _, hint = self.interaction()
         if self.carrying_data and not hint:
             hint = "UNIDADE DE DADOS  |  [G] LARGAR"
+        if not hint and self.active_weapon == MAGNETIC:
+            hint = ("CLIQUE PARA DETONAR" if self.magnetic_charge is not None
+                    else "MIRE NA SUPERFÍCIE E CLIQUE PARA FIXAR")
         if hint:
             text(self.screen, hint, (WIDTH // 2, 204), 10, CYAN, "center", True)
         if self.health <= 25 and (not self.settings.flashes or int(self.elapsed * 3) % 2):
@@ -3028,6 +3058,10 @@ class Game:
             self.art.text(self.screen, "PLATAFORMA", (24, 186), 9, CYAN)
             if self.level.blocking_enemies:
                 self.art.text(self.screen, "ALVOS DO SETOR", (24, 205), 9, ORANGE)
+        elif isinstance(self.level, ReturnLevel):
+            self.art.text(self.screen, "DESEMBARQUE", (24, 148), 9, CYAN)
+            if self.magnetic_case_position is not None:
+                self.art.text(self.screen, "OFICINA", (24, 167), 9, ORANGE)
         else:
             self.art.text(self.screen, "CARTAO", (24, 148), 9, ORANGE)
             if self.stage == 1:
@@ -3089,6 +3123,9 @@ class Game:
             elif (int(enemy.x), int(enemy.y)) in self.discovered or remaining <= 3:
                 pygame.draw.circle(target, RED, center, 2)
         markers = [(self.level.exit, CYAN)]
+        case = self.magnetic_case_position
+        if case is not None:
+            markers.append((case, ORANGE))
         if self.terminal_defense is not None:
             markers.append((self.level.defense_terminal, PULSE))
         chest = self.reward_chest_position
@@ -3395,12 +3432,12 @@ class Game:
             title, color, button = "PAUSA", PAPER, "CONTINUAR  >"
         elif self.state == "win":
             title = ("SETOR SOB CONTROLE", "EXTRACAO CONCLUIDA", "CARGA ENTREGUE",
-                     "PATIO LIBERADO", "CAMPANHA CONCLUIDA", "RETORNO CONCLUIDO")[self.stage]
+                     "PATIO LIBERADO", "TRIAGEM CONCLUIDA", "CAMPANHA CONCLUIDA")[self.stage]
             color = CYAN
             if next_stage:
-                button = f"SEGUIR PARA {CAMPAIGN_LEVELS[self.stage + 1].name}  >"
+                button = f"{CAMPAIGN_LEVELS[self.stage + 1].name}  >"
             elif self.mode == "campaign":
-                button = "JOGAR A FASE EXTRA  >"
+                button = "VOLTAR AO MENU  >"
             elif self.mode == "stage":
                 title, button = "FASE CONCLUIDA", "VOLTAR AS FASES  >"
             elif self.mode == "arena":

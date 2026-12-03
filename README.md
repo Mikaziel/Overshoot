@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.12 — Parciais, áudio direcional e conforto**
+**Versão 0.9.13 — Lançador Magnético na campanha**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -112,7 +112,7 @@ Um FPS retrô pixelado em Python e Pygame.
 O menu **Fases**, aberto com **F**, lista os mapas na ordem da campanha.
 Use **B** nessa tela para abrir a **Bancada de Testes**. Selecione armas
 no inventário (**I**), alterne o mod da arma ativa com **E** e reinicie
-os alvos e o contador de dano com **R**. O protótipo **Lançador Magnético**
+os alvos e o contador de dano com **R**. O **Lançador Magnético** também
 está disponível na Bancada. Mire em uma superfície e clique para fixar
 uma carga. Solte o botão e clique de novo para detoná-la. Paredes bloqueiam
 a explosão. O teste usa equipamento próprio e pode ser repetido livremente.
@@ -120,11 +120,14 @@ Clique em uma fase, aperte **1–6** ou use as setas e **Enter**. Cada mapa
 abre desde o início com equipamento básico e funciona como partida avulsa,
 com progresso separado da campanha. Ao concluir, escolha **Voltar às fases**.
 Durante a pausa, o mesmo botão volta à lista. A **Volta ao Setor 07** é a
-sexta opção. Também pode ser iniciada na tela de vitória do Maquinista.
-O percurso começa na antiga saída e retorna ao ponto de desembarque por
-acessos alterados. Leia o registro na área do reator para descobrir o
-segredo do depósito. O **Escavador** marca o chão antes de emergir. Saia
-da marca e ataque enquanto ele recupera o fôlego.
+sexta opção e a última fase da campanha. O percurso começa na antiga
+saída e retorna ao desembarque por acessos alterados. Leia o registro na
+área do reator com **E** para abrir as duas portas da oficina e descobrir
+o segredo do depósito. Na oficina, pressione **E** para recolher o
+**Lançador Magnético** e **1** ou **2** no inventário para equipá-lo.
+Na campanha, a coleta e o slot ficam no checkpoint mesmo após uma derrota.
+O **Escavador** marca o chão antes de emergir. Saia da marca e ataque
+enquanto ele recupera o fôlego.
 
 Depois de derrotar a **Sentinela** na campanha ou no Subnível 03 avulso,
 abra seu baú com **E**. Ele contém uma única arma, com **50% de chance**
@@ -153,7 +156,9 @@ Subnível 03, **R** retoma o checkpoint. Se a derrota ocorrer durante a fuga, vo
 o terminal, com o equipamento e o tempo total de 30 segundos disponíveis
 para a nova tentativa. Na Estação de Carga ou no Pátio de Manobras, **R**
 volta à primeira parada do mapa atual com o equipamento da chegada.
-O Pátio salva a entrada do Terminal de Triagem. Derrote o Maquinista e alcance a saída da Triagem para concluir a campanha.
+O Pátio salva a entrada do Terminal de Triagem. Derrote o Maquinista e
+alcance a saída da Triagem para salvar o início da Volta ao Setor 07 com
+o equipamento que já obteve. O retorno ao desembarque encerra a campanha.
 Escolher **Nova campanha** quando há progresso salvo pede confirmação.
 
 O cenário nasce de um mapa 2D e é desenhado por raycasting. A resolução interna
