@@ -1,6 +1,6 @@
 # OVERSHOOT
 
-**Versão 0.9.13 — Lançador Magnético na campanha**
+**Versão 0.9.14 — Confirmação de saída**
 
 Um FPS retrô pixelado em Python e Pygame.
 
@@ -119,7 +119,9 @@ a explosão. O teste usa equipamento próprio e pode ser repetido livremente.
 Clique em uma fase, aperte **1–6** ou use as setas e **Enter**. Cada mapa
 abre desde o início com equipamento básico e funciona como partida avulsa,
 com progresso separado da campanha. Ao concluir, escolha **Voltar às fases**.
-Durante a pausa, o mesmo botão volta à lista. A **Volta ao Setor 07** é a
+Durante a pausa, sair da partida abre uma confirmação.
+**Esc** ou **Enter** cancela e **S** confirma. Fechar a janela durante
+uma partida também pede confirmação. A **Volta ao Setor 07** é a
 sexta opção e a última fase da campanha. O percurso começa na antiga
 saída e retorna ao desembarque por acessos alterados. Leia o registro na
 área do reator com **E** para abrir as duas portas da oficina e descobrir
@@ -140,13 +142,6 @@ o sorteio, a coleta e os slots escolhidos ficam registrados no checkpoint.
 No menu de **Sobrecarga** (**V**), escolha **Guarda** com **4**. Quando
 a carga estiver cheia, **Q** dissipa por **0,9 s** os projéteis que vêm pela
 frente. Continue se movendo para evitar ataques laterais, traseiros e corpo a corpo.
-
-O **Treino de Encontros** abre direto pelo menu com **T**. Escolha **Sentinela**
-para lutar na arena ou **Evacuação** para começar com os 30 segundos da fuga.
-No painel, escolha um kit de vida, cartuchos e carga inicial, e use **V** para
-alternar a Sobrecarga. Durante a tentativa, **R** reinicia com o mesmo kit e
-a mesma variante. O melhor tempo é salvo por combinação de encontro, kit e
-variante, com a precisão como desempate. Os treinos usam recordes próprios.
 
 A campanha salva automaticamente ao concluir o Setor 07, ao entrar na arena
 da Sentinela, ao derrotá-la, ao concluir a Evacuação e ao chegar ao Pátio de Manobras.
@@ -223,9 +218,6 @@ instalação. A janela pode ser redimensionada; as bordas preservam o formato 16
 | 1 / 2 ou clique na seleção de arena | Jogar na Arena 07 ou no Armazém |
 | F ou botão Fases | Abrir a seleção de fases da campanha |
 | 1–5, setas e Enter ou clique em Fases | Entrar direto em uma fase |
-| T ou botão Treino | Abrir Sentinela ou Evacuação para praticar |
-| 1 / 2, K e V no treino | Escolher encontro, kit e variante da Sobrecarga |
-| R durante o treino | Recomeçar a tentativa com a mesma configuração |
 | V no menu | Escolher a variante da Sobrecarga |
 | C no menu | Consultar contratos da campanha |
 | R no painel de contratos | Liberar a próxima lista após concluir os três contratos |
@@ -301,7 +293,6 @@ overshoot/cargo.py     Estação de Carga, Pátio de Manobras, trilhos e comport
 overshoot/sentinel.py  Ataques e comportamento da Sentinela
 overshoot/contracts.py Desafios e bônus da campanha
 overshoot/records.py   Recordes e contratos salvos no Mac
-overshoot/training.py  Kits e recordes do Treino de Encontros
 overshoot/checkpoints.py  Formato e leitura do progresso da campanha
 overshoot/art.py       Texturas, sprites, armas e fontes
 overshoot/audio.py     Efeitos sonoros sintetizados
@@ -328,6 +319,5 @@ Para iniciar sem som ou gerar um quadro de diagnóstico:
 
 No macOS, os arquivos em `~/Library/Application Support/Overshoot/` guardam
 os recordes da Arena 07 (`incursion.json`) e do Armazém (`incursion-warehouse.json`),
-os contratos (`contracts.json`), o checkpoint da campanha (`campaign.json`)
-e os recordes de treino (`training.json`).
+os contratos (`contracts.json`) e o checkpoint da campanha (`campaign.json`).
 A campanha mantém o inventário ao avançar de fase durante a partida.

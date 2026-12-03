@@ -18,7 +18,7 @@ from overshoot.config import (DASH_RECHARGE, EXTRACTION_INTERVAL, FAST_DASH_RECH
                               OVERLOAD_MAX, OVERLOAD_PER_HIT, PISTOL, PULSE_RIFLE, RAM_GAUNTLET,
                               SENTINEL_REWARDS, SHOTGUN, STARTER_WEAPONS, UPGRADED_OVERLOAD_PER_HIT, WEAPONS)
 from overshoot.game import (ARENA_REPORT_BUTTON, ARENA_SUPPLIES, Game, INVENTORY_NEXT_WAVE, INVENTORY_ROWS,
-                            INVENTORY_SLOTS, MENU_ARENA)
+                            EXIT_CONFIRM_BUTTON, INVENTORY_SLOTS, MENU_ARENA, PAUSE_BACK_BUTTON)
 from overshoot.incursion import (BET_POINTS, BET_TIME_LIMIT, DASH_PULSE_CHARGE,
                                 DEFENSE_SECONDS, TERMINAL_HIT_DAMAGE)
 from overshoot.records import load_incursion_medals, load_record, save_record
@@ -67,12 +67,57 @@ class WarehouseTests(unittest.TestCase):
         self.assertIsInstance(game.level, WarehouseArena)
         self.press(pygame.K_ESCAPE)
         self.press(pygame.K_BACKSPACE)
+        self.assertEqual(game.state, "exit_confirm")
+        self.press(pygame.K_s)
         self.assertEqual((game.state, game.choice), ("choice", "arena_map"))
         self.press(pygame.K_ESCAPE)
         self.assertEqual(game.state, "menu")
         self.click(MENU_ARENA.center)
         self.click(game.choice_rect(0).center)
         self.assertIs(type(game.level), ArenaLevel)
+
+    def test_clicking_arenas_twice_needs_confirmation_and_cancel_keeps_the_run(self):
+        game = self.game
+        game.start("arena", arena=1)
+        self.reach_extraction(5)
+        game.choose(1)
+        game.choose(next(i for i, key in enumerate(game.reward_offers) if key in ARENA_SUPPLIES))
+        game.health, game.score = 67, 430
+        run, level, state = game.arena_run, game.level, game.rng.getstate()
+        self.press(pygame.K_ESCAPE)
+        self.click(PAUSE_BACK_BUTTON.center)
+        self.click(PAUSE_BACK_BUTTON.center)
+        self.assertEqual(game.state, "exit_confirm")
+        game.render()
+        before = game.elapsed
+        game.update(2)
+        self.press(pygame.K_RETURN)
+        self.assertEqual(game.state, "pause")
+        self.press(pygame.K_ESCAPE)
+        self.assertEqual((game.state, game.wave, game.health, game.score, game.elapsed),
+                         ("play", 6, 67, 430, before))
+        self.assertIs(game.arena_run, run)
+        self.assertIs(game.level, level)
+        self.assertEqual(game.rng.getstate(), state)
+        self.press(pygame.K_ESCAPE)
+        self.click(PAUSE_BACK_BUTTON.center)
+        self.click(EXIT_CONFIRM_BUTTON.center)
+        self.assertEqual((game.state, game.choice), ("choice", "arena_map"))
+
+    def test_window_close_confirmation_preserves_extraction_screen(self):
+        game = self.game
+        game.start("arena")
+        self.reach_extraction(5)
+        pygame.event.post(pygame.event.Event(pygame.QUIT))
+        game.events()
+        self.assertTrue(game.running)
+        self.assertEqual(game.state, "exit_confirm")
+        self.press(pygame.K_ESCAPE)
+        self.assertEqual((game.state, game.choice, game.wave), ("choice", "endless", 5))
+        pygame.event.post(pygame.event.Event(pygame.QUIT))
+        game.events()
+        self.press(pygame.K_s)
+        self.assertFalse(game.running)
 
     def test_warehouse_record_is_saved_without_changing_arena_07(self):
         game = self.game

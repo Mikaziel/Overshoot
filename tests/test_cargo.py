@@ -267,6 +267,9 @@ class CargoTests(unittest.TestCase):
                 game.render()
                 pygame.event.post(event)
                 game.events()
+            self.assertEqual(game.state, "exit_confirm")
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_s))
+            game.events()
             self.assertEqual(game.state, "menu")
 
     def test_sorting_branches_open_through_switch_and_complete(self):

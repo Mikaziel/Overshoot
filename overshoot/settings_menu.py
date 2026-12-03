@@ -29,7 +29,7 @@ CONTROL_COLUMNS = (
      ("Correr", "Shift"), ("Dash", "Espaço"), ("Sobrecarga", "Q"), ("Interagir", "E"),
      ("Mapa tático", "Segurar Tab")),
     (("Trocar arma", "1 / 2 / Roda"), ("Inventário", "I"), ("Equipar no slot", "1 / 2 no inventário"),
-     ("Pausar", "Esc"), ("Sair da partida", "Backspace / Delete"), ("Tela cheia", "F11"),
+     ("Pausar", "Esc"), ("Confirmar saída", "Backspace / Delete na pausa"), ("Tela cheia", "F11"),
      ("Configurações", "O no menu ou pausa"), ("Silenciar", "M")),
 )
 

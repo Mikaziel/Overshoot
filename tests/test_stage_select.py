@@ -91,6 +91,7 @@ class StageSelectTests(unittest.TestCase):
         self.press(pygame.K_ESCAPE)
         self.press(pygame.K_ESCAPE)
         self.press(pygame.K_BACKSPACE)
+        self.press(pygame.K_s)
         self.assertEqual(game.state, "stage_menu")
         self.assertFalse(game.campaign_path.exists())
 
@@ -107,6 +108,7 @@ class StageSelectTests(unittest.TestCase):
                 self.assertEqual((game.px, game.py, game.angle), level.spawn)
                 self.press(pygame.K_ESCAPE)
                 self.press(pygame.K_BACKSPACE)
+                self.press(pygame.K_s)
                 self.assertEqual(game.state, "stage_menu")
         self.press(pygame.K_ESCAPE)
         self.assertEqual(game.state, "menu")
@@ -120,6 +122,8 @@ class StageSelectTests(unittest.TestCase):
         self.assertEqual((game.state, game.stage), ("play", 5))
         self.press(pygame.K_ESCAPE)
         self.click(PAUSE_BACK_BUTTON)
+        self.assertEqual(game.state, "exit_confirm")
+        self.press(pygame.K_s)
         self.assertEqual((game.state, game.selected_stage), ("stage_menu", 5))
 
         self.click(STAGE_ROWS[2])
