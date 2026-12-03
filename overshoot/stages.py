@@ -340,7 +340,7 @@ class SwitchingArena(ArenaLevel):
 
 
 class BenchLevel(GridLevel):
-    name = "BANCADA DE TESTES"
+    name = "TREINO DE ARMAS"
     spawn = (14.5, 18.5, -math.pi / 2)
 
     def __init__(self):

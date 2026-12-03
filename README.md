@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 0.9.17** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 0.9.18** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Jogar no Mac
 
@@ -12,9 +12,13 @@ o iniciador prepara o ambiente e instala o Pygame na primeira execução.
 | Menu | O que jogar |
 |---|---|
 | **Campanha** | Sete fases com checkpoints. **Continuar** retoma o último ponto salvo. |
-| **Fases (F)** | Abra uma fase avulsa com **1–7**. Use **B** para testar armas e mods na Bancada. |
+| **Fases (F)** | Abra uma fase avulsa com **1–7**. |
+| **Treino (T)** | Teste armas e mods com alvos fixos ou escolha uma criatura, incluindo chefes. |
 | **Incursão (I)** | Escolha Arena 07, Armazém ou Câmara de Comutação e enfrente ondas com recompensas entre elas. |
 | **Contratos (C)** | Consulte os objetivos da campanha. Os contratos da Incursão ficam no seletor de arenas. |
+
+No **Treino**, use **F** para escolher outro encontro, **V** para alternar
+o mod e **R** para repetir com o mesmo equipamento.
 
 Na **Incursão**, a extração aparece a cada cinco ondas. Nessa tela,
 **S** suspende a partida. **R** no seletor de arenas retoma a suspensão.

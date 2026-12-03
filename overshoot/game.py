@@ -33,8 +33,9 @@ from .records import (load_contract_progress, load_cooling_reward, load_incursio
                       load_record, record_path, save_contracts, save_incursion_board, save_record, write_json)
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
-from .stages import ArenaLevel, BenchLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
+from .stages import ArenaLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
 from .suspension import IncursionSuspension, load_suspension, save_suspension
+from .training import TRAINING_HINTS, TRAINING_TARGETS, create_training_level
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ReturnLevel, ray_circle
 
 
@@ -68,13 +69,14 @@ ARENA_REWARDS = {
     "sentinel_crate": ("CAIXA DA SENTINELA", "Carabina ou Manopla por esta incursão (50% cada)."),
 }
 ARENA_SUPPLIES = ("health", "shells", "supplies")
-MENU_CAMPAIGN = pygame.Rect(23, 151, 210, 38)
-MENU_ARENA = pygame.Rect(247, 151, 210, 38)
+MENU_CAMPAIGN = pygame.Rect(23, 151, 138, 38)
+MENU_ARENA = pygame.Rect(171, 151, 138, 38)
+MENU_TRAINING = pygame.Rect(319, 151, 138, 38)
 MENU_CHOICES = ("loadout", "new_campaign", "arena_map")
 MENU_STAGES = pygame.Rect(23, 209, 138, 24)
 MENU_LOADOUT = pygame.Rect(171, 209, 138, 24)
 MENU_CONTRACTS = pygame.Rect(319, 209, 138, 24)
-MENU_NEW_CAMPAIGN = pygame.Rect(23, 191, 210, 17)
+MENU_NEW_CAMPAIGN = pygame.Rect(23, 191, 138, 17)
 MENU_SETTINGS = pygame.Rect(151, 237, 178, 23)
 CONTRACT_BACK = pygame.Rect(63, 219, 166, 28)
 CONTRACT_REFRESH = pygame.Rect(251, 219, 166, 28)
@@ -116,6 +118,11 @@ STAGE_KEYS = tuple(pygame.K_1 + stage for stage in range(len(CAMPAIGN_LEVELS)))
 STAGE_BACK_BUTTON = pygame.Rect(44, 219, 152, 28)
 STAGE_START_BUTTON = pygame.Rect(244, 219, 192, 28)
 BENCH_START_BUTTON = pygame.Rect(290, 19, 146, 23)
+TRAINING_ROWS = tuple(pygame.Rect(42 + index % 2 * 201, 50 + index // 2 * 20, 195, 18)
+                      for index in range(len(TRAINING_TARGETS)))
+TRAINING_BACK = pygame.Rect(42, 234, 166, 25)
+TRAINING_START = pygame.Rect(272, 234, 166, 25)
+TRAINING_GAME_STATES = ("play", "win", "dead")
 INVENTORY_ROWS = tuple(pygame.Rect(44, 52 + row * 34, 392, 31) for row in range(MAGNETIC))
 BENCH_INVENTORY_ROWS = tuple(pygame.Rect(44, 52 + row * 27, 392, 25) for row in range(len(WEAPONS)))
 INVENTORY_SLOTS = (pygame.Rect(44, 193, 190, 32), pygame.Rect(246, 193, 190, 32))
@@ -190,19 +197,24 @@ class Game:
         self.checkpoint = load_checkpoint(self.campaign_path) if self.campaign_path else None
         self.checkpoint_write_failed = False
         self.selected_stage = 0
+        self.training_parent = self.bench_origin = "menu"
+        self.training_selection = 0
         self.loadout = "fenda"
         self.reset()
         self.menu_time = 0.0
 
-    def reset(self, mode="campaign", stage=0, *, arena=0, arena_seed=None):
+    def reset(self, mode="campaign", stage=0, *, arena=0, arena_seed=None, bench_target=None):
         self.mode = mode
         self.stage = stage
+        self.bench_target = bench_target
         if mode == "arena":
             self.selected_arena = arena
             self.arena_seed = self.rng.getrandbits(64) if arena_seed is None else arena_seed
             self.level = ARENA_LEVELS[arena](random.Random(self.arena_seed))
         elif mode == "bench":
-            self.level = BenchLevel()
+            self.level = create_training_level(bench_target)
+            if type(self.level) in CAMPAIGN_LEVELS:
+                self.stage = stage = CAMPAIGN_LEVELS.index(type(self.level))
         else:
             self.level = CAMPAIGN_LEVELS[stage]()
         self.px, self.py, self.angle = self.level.spawn
@@ -239,7 +251,7 @@ class Game:
         self.rail_split_start = 0.0
         self.last_rail_split = None
         self.cooldown = 0.0
-        self.overload_charge = 0
+        self.overload_charge = OVERLOAD_MAX if mode == "bench" and bench_target is not None else 0
         self.overload_per_hit = OVERLOAD_PER_HIT
         self.overload_variant = self.loadout
         self.overheat = 0.0
@@ -273,7 +285,7 @@ class Game:
             "CENTRAL. Abra as válvulas para drenar os corredores.",
         )[stage]
         if mode == "bench":
-            self.message = "BANCADA | [I] ARMAS · [E] MOD · [R] REPETIR TESTE"
+            self.message = TRAINING_HINTS[bench_target]
         self.message_time = 4.5
         self.projectiles = []
         self.particles = []
@@ -310,8 +322,8 @@ class Game:
     def best_run(self):
         return self.arena_records[self.selected_arena]
 
-    def start(self, mode="campaign", stage=0, *, arena=0):
-        self.reset(mode, stage, arena=arena)
+    def start(self, mode="campaign", stage=0, *, arena=0, bench_target=None):
+        self.reset(mode, stage, arena=arena, bench_target=bench_target)
         self.state = "play"
         self.capture_mouse(True)
         if mode == "arena":
@@ -431,8 +443,47 @@ class Game:
         self.selected_stage = stage
         self.start("stage", stage)
 
+    def open_training_menu(self):
+        self.training_parent = self.state
+        current = self.bench_target if self.state in TRAINING_GAME_STATES else None
+        self.training_selection = TRAINING_TARGETS.index(current)
+        self.open_submenu("training_menu")
+
+    def close_training_menu(self):
+        if self.training_parent == "play":
+            self.resume_play()
+        else:
+            self.open_submenu(self.training_parent)
+
+    def start_training_selection(self):
+        target = TRAINING_TARGETS[self.training_selection]
+        if self.training_parent in TRAINING_GAME_STATES:
+            self.change_bench_trial(target)
+        else:
+            self.bench_origin = self.training_parent
+            self.start("bench", bench_target=target)
+
+    def training_menu_key(self, key):
+        steps = {pygame.K_LEFT: -1, pygame.K_RIGHT: 1, pygame.K_UP: -2, pygame.K_DOWN: 2}
+        if key in steps:
+            self.training_selection = (self.training_selection + steps[key]) % len(TRAINING_TARGETS)
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.start_training_selection()
+
+    def training_menu_click(self, cursor):
+        if TRAINING_BACK.collidepoint(cursor):
+            self.close_training_menu()
+        elif TRAINING_START.collidepoint(cursor):
+            self.start_training_selection()
+        else:
+            for index, rect in enumerate(TRAINING_ROWS):
+                if rect.collidepoint(cursor):
+                    self.training_selection = index
+                    break
+
     def stage_menu_key(self, key):
         if key == pygame.K_b:
+            self.bench_origin = "stage_menu"
             self.start("bench")
         elif key in STAGE_KEYS:
             self.play_selected_stage(STAGE_KEYS.index(key))
@@ -444,6 +495,7 @@ class Game:
 
     def stage_menu_click(self, cursor):
         if BENCH_START_BUTTON.collidepoint(cursor):
+            self.bench_origin = "stage_menu"
             self.start("bench")
             return
         for stage, rect in enumerate(STAGE_ROWS):
@@ -461,7 +513,9 @@ class Game:
         elif self.state == "dead":
             self.retry()
         elif self.state == "win":
-            if self.mode == "stage":
+            if self.mode == "bench":
+                self.change_bench_trial(self.bench_target)
+            elif self.mode == "stage":
                 self.open_submenu("stage_menu")
             elif self.mode == "campaign" and self.stage < len(NEXT_CHECKPOINT) and self.checkpoint:
                 self.resume_checkpoint()
@@ -476,7 +530,9 @@ class Game:
                 self.start()
 
     def retry(self):
-        if self.mode == "campaign" and self.stage > 0 and self.checkpoint:
+        if self.mode == "bench":
+            self.change_bench_trial(self.bench_target)
+        elif self.mode == "campaign" and self.stage > 0 and self.checkpoint:
             self.resume_checkpoint()
         else:
             self.start(self.mode, self.stage, arena=self.selected_arena)
@@ -944,7 +1000,8 @@ class Game:
     def attempt_in_progress(self):
         return (self.state in ("play", "pause", "inventory")
                 or self.state == "choice" and self.choice not in MENU_CHOICES
-                or self.state == "settings" and self.settings_parent == "pause")
+                or self.state == "settings" and self.settings_parent == "pause"
+                or self.state == "training_menu" and self.training_parent == "play")
 
     def request_exit(self, *, close_window=False):
         self.exit_parent = "pause" if self.state == "play" else self.state
@@ -960,7 +1017,9 @@ class Game:
             self.return_from_attempt()
 
     def return_from_attempt(self):
-        if self.mode in ("stage", "bench"):
+        if self.mode == "bench":
+            self.open_submenu(self.bench_origin)
+        elif self.mode == "stage":
             self.open_submenu("stage_menu")
         elif self.mode == "arena":
             self.reset()
@@ -1007,6 +1066,8 @@ class Game:
                         self.pause()
                     elif self.state == "settings":
                         self.close_settings()
+                    elif self.state == "training_menu":
+                        self.close_training_menu()
                     elif self.state == "inventory":
                         self.close_inventory()
                     elif self.state == "menu":
@@ -1031,6 +1092,8 @@ class Game:
                     self.request_exit()
                 elif self.state == "stage_menu":
                     self.stage_menu_key(event.key)
+                elif self.state == "training_menu":
+                    self.training_menu_key(event.key)
                 elif self.state == "inventory":
                     self.inventory_key(event.key)
                 elif self.state == "settings":
@@ -1053,10 +1116,14 @@ class Game:
                         self.suspend_incursion()
                     elif event.key in CHOICE_KEYS:
                         self.choose(CHOICE_KEYS.index(event.key))
+                elif event.key == pygame.K_f and self.mode == "bench" and self.state in TRAINING_GAME_STATES:
+                    self.open_training_menu()
                 elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     self.confirm_menu()
                 elif event.key == pygame.K_i and self.state == "menu":
                     self.open_choice("arena_map")
+                elif event.key == pygame.K_t and self.state == "menu":
+                    self.open_training_menu()
                 elif event.key == pygame.K_f and self.state == "menu":
                     self.open_submenu("stage_menu")
                 elif event.key == pygame.K_n and self.state == "menu":
@@ -1068,7 +1135,7 @@ class Game:
                 elif event.key == pygame.K_r and self.state == "contracts":
                     self.refresh_contracts()
                 elif event.key == pygame.K_r and self.state in ("win", "dead"):
-                    if self.state == "dead":
+                    if self.state == "dead" or self.mode == "bench":
                         self.retry()
                     else:
                         self.start(self.mode, self.stage, arena=self.selected_arena)
@@ -1078,7 +1145,9 @@ class Game:
                     elif event.key == pygame.K_e:
                         self.interact()
                     elif event.key == pygame.K_r and self.mode == "bench":
-                        self.reset_bench_trial()
+                        self.change_bench_trial(self.bench_target)
+                    elif event.key == pygame.K_v and self.mode == "bench":
+                        self.cycle_bench_mod()
                     elif event.key == pygame.K_i:
                         self.open_inventory()
                     elif event.key == pygame.K_SPACE:
@@ -1108,6 +1177,8 @@ class Game:
                             self.select_new_campaign()
                         elif MENU_ARENA.collidepoint(cursor):
                             self.open_choice("arena_map")
+                        elif MENU_TRAINING.collidepoint(cursor):
+                            self.open_training_menu()
                         elif MENU_STAGES.collidepoint(cursor):
                             self.open_submenu("stage_menu")
                         elif MENU_LOADOUT.collidepoint(cursor):
@@ -1124,6 +1195,8 @@ class Game:
                             self.resolve_exit(True)
                     elif self.state == "stage_menu":
                         self.stage_menu_click(self.virtual_mouse())
+                    elif self.state == "training_menu":
+                        self.training_menu_click(self.virtual_mouse())
                     elif self.state == "inventory":
                         self.inventory_click(self.virtual_mouse())
                     elif self.state == "settings":
@@ -1344,18 +1417,21 @@ class Game:
             return "sealed", "PASSAGEM SELADA. USE OUTRA ROTA."
         return None, ""
 
-    def interact(self):
-        if self.mode == "bench":
-            modes = [None, *(key for key, mod in MODS.items() if mod.weapon == self.active_weapon)]
-            if len(modes) == 1:
-                self.notify("ESTA ARMA AINDA NÃO TEM MODS")
-            else:
-                index = (modes.index(self.weapon_mod(self.active_weapon)) + 1) % len(modes)
-                self.bench_mods[self.active_weapon] = modes[index]
-                label = MODS[modes[index]].name if modes[index] is not None else "SEM MOD"
-                self.notify("BANCADA | " + label)
+    def cycle_bench_mod(self):
+        modes = [None, *(key for key, mod in MODS.items() if mod.weapon == self.active_weapon)]
+        if len(modes) == 1:
+            self.notify("ESTA ARMA AINDA NÃO TEM MODS")
             return
+        index = (modes.index(self.weapon_mod(self.active_weapon)) + 1) % len(modes)
+        self.bench_mods[self.active_weapon] = modes[index]
+        label = MODS[modes[index]].name if modes[index] is not None else "SEM MOD"
+        self.notify("TREINO | " + label)
+
+    def interact(self):
         action, hint = self.interaction()
+        if self.mode == "bench" and action is None and not hint:
+            self.cycle_bench_mod()
+            return
         if action == "secret":
             self.level.open_secret()
             self.score += 500
@@ -1585,6 +1661,8 @@ class Game:
         if self.evacuation_checkpoint_pending:
             self.save_checkpoint("evacuation")
             self.evacuation_checkpoint_pending = False
+        if self.mode == "bench" and self.bench_target is not None and not self.level.enemies:
+            self.finish("win")
 
     def shoot(self):
         if self.carrying_data:
@@ -1647,9 +1725,9 @@ class Game:
         self.recoil = 1.4
         self.notify("CARGA DETONADA", 1.5)
 
-    def reset_bench_trial(self):
+    def change_bench_trial(self, target):
         weapons, slot, mods = self.weapon_slots[:], self.weapon, self.bench_mods.copy()
-        self.start("bench")
+        self.start("bench", bench_target=target)
         self.weapon_slots, self.weapon, self.bench_mods = weapons, slot, mods
 
     def update_burst(self, dt):
@@ -1873,10 +1951,11 @@ class Game:
         self.audio.play("kill", .22)
         self.corpses.append((enemy.x, enemy.y, enemy.kind))
         if enemy.kind == "guardian":
-            first_win = not self.cooling_reward
-            self.cooling_reward = True
-            if first_win and self.cooling_reward_path:
-                write_json(self.cooling_reward_path, True)
+            first_win = self.mode != "bench" and not self.cooling_reward
+            if first_win:
+                self.cooling_reward = True
+                if self.cooling_reward_path:
+                    write_json(self.cooling_reward_path, True)
             self.spark(enemy.x, enemy.y, CYAN, 26)
             self.audio.play("sentinel_crash", .6)
             label = "ÍMÃ REFORÇADO LIBERADO" if first_win else "GUARDIÃO DERRUBADO"
@@ -1886,7 +1965,8 @@ class Game:
             self.projectiles[:] = [p for p in self.projectiles if p.appearance != "machinist"]
             self.notify("MAQUINISTA DERRUBADO. Siga para a saída.", 4)
         if enemy.kind == "mini_sentinel":
-            self.arena_run.killed_exposed_mini = enemy.exposed
+            if self.arena_run is not None:
+                self.arena_run.killed_exposed_mini = enemy.exposed
             self.spark(enemy.x, enemy.y, PULSE, 24)
             self.audio.play("sentinel_crash", .58)
             self.notify("MINISSENTINELA DERRUBADA.", 3)
@@ -2140,7 +2220,7 @@ class Game:
         if isinstance(self.level, SwitchingArena) and self.level.pending_gates:
             if self.level.close_gates(self.actors()):
                 self.flow_timer = 0
-        if isinstance(self.level, RailLevel):
+        if isinstance(self.level, RailLevel) and self.mode != "bench":
             self.update_cargo(dt)
         elif isinstance(self.level, CoolingLevel) and self.level.enter_guardian_room(ny):
             self.save_checkpoint("guardian")
@@ -2347,7 +2427,7 @@ class Game:
         return amplified
 
     def update_enemies(self, dt):
-        if self.mode == "bench":
+        if self.mode == "bench" and self.bench_target is None:
             for enemy in self.level.enemies:
                 enemy.flash = max(0, enemy.flash - dt)
                 enemy.cooldown = max(0, enemy.cooldown - dt)
@@ -2939,9 +3019,10 @@ class Game:
             text(self.screen, "PONTOS", (466, 239), 8, MUTED, "right")
         subtitle = self.level.name
         defense, escort = self.terminal_defense, self.cell_escort
-        mini_sentinel = self.level.mini_sentinel if self.mode == "arena" else None
+        mini_sentinel = next((enemy for enemy in self.level.enemies if enemy.kind == "mini_sentinel"), None)
         if self.mode == "bench":
-            objective = f"{self.shots_fired} TIROS | [R] REPETIR TESTE"
+            subtitle = "TREINO" if self.bench_target is None else ENEMIES[self.bench_target]["name"]
+            objective = f"{self.shots_fired} TIROS  |  [F] ENCONTROS"
         elif defense is not None and not defense.secured:
             objective = f"{self.wave_label()}  |  DEFENDA O TERMINAL"
         elif escort is not None:
@@ -3060,6 +3141,8 @@ class Game:
         if not hint and self.active_weapon == MAGNETIC:
             hint = ("CLIQUE PARA DETONAR" if self.magnetic_charge is not None
                     else "MIRE NA SUPERFÍCIE E CLIQUE PARA FIXAR")
+        if not hint and self.mode == "bench":
+            hint = "[V] MOD   [R] REPETIR"
         if hint:
             text(self.screen, hint, (WIDTH // 2, 204), 10, CYAN, "center", True)
         if self.health <= 25 and (not self.settings.flashes or int(self.elapsed * 3) % 2):
@@ -3299,6 +3382,8 @@ class Game:
             text(self.screen, "FALHA AO GRAVAR O CHECKPOINT", (WIDTH // 2, 119), 9, ORANGE, "center")
         self.menu_button("[I] INCURSAO", MENU_ARENA, CYAN)
         text(self.screen, "3 ARENAS | ONDAS EXTRAS", (MENU_ARENA.centerx, 196), 8, MUTED, "center")
+        self.menu_button("[T] TREINO", MENU_TRAINING, VIOLET)
+        text(self.screen, "ARMAS E ENCONTROS", (MENU_TRAINING.centerx, 196), 8, MUTED, "center")
         self.menu_button("[F] FASES", MENU_STAGES, CYAN)
         self.menu_button("[V] SOBRECARGA", MENU_LOADOUT, (140, 185, 181))
         self.menu_button("[C] CONTRATOS", MENU_CONTRACTS, (177, 142, 204))
@@ -3307,12 +3392,31 @@ class Game:
              (25, 256), 8, MUTED)
         text(self.screen, f"V{__version__}", (455, 256), 8, MUTED, "right")
 
+    def draw_training_menu(self):
+        self.screen.fill(INK)
+        text = self.art.text
+        cursor = self.virtual_mouse()
+        text(self.screen, "TREINO", (42, 16), 23, PAPER)
+        text(self.screen, f"{len(TRAINING_TARGETS) - 1} CRIATURAS", (438, 27), 9, MUTED, "right")
+        for index, (target, rect) in enumerate(zip(TRAINING_TARGETS, TRAINING_ROWS)):
+            selected = index == self.training_selection
+            self.screen.fill((43, 59, 65) if rect.collidepoint(cursor) or selected else (24, 36, 45), rect)
+            label = "ALVOS FIXOS" if target is None else ENEMIES[target]["name"]
+            color = CYAN if selected else VIOLET if target in BOSS_KINDS else PAPER
+            if selected:
+                pygame.draw.rect(self.screen, CYAN, rect, 1)
+            text(self.screen, label, (rect.x + 8, rect.y + 3), 9, color)
+        text(self.screen, TRAINING_HINTS[TRAINING_TARGETS[self.training_selection]],
+             (WIDTH // 2, 215), 9, PAPER, "center")
+        self.menu_button("[ESC] VOLTAR", TRAINING_BACK, CYAN)
+        self.menu_button("[ENTER] INICIAR", TRAINING_START, VIOLET)
+
     def draw_stage_menu(self):
         self.screen.fill(INK)
         draw, text = pygame.draw, self.art.text
         cursor = self.virtual_mouse()
         text(self.screen, "FASES", (44, 16), 24, PAPER)
-        self.menu_button("[B] BANCADA", BENCH_START_BUTTON, VIOLET)
+        self.menu_button("[B] TREINO DE ARMAS", BENCH_START_BUTTON, VIOLET)
         draw.line(self.screen, (60, 82, 89), (44, 46), (436, 46))
         for index, (level, briefing, rect) in enumerate(zip(CAMPAIGN_LEVELS, STAGE_BRIEFINGS, STAGE_ROWS)):
             selected = index == self.selected_stage
@@ -3510,6 +3614,8 @@ class Game:
                 button = f"{CAMPAIGN_LEVELS[self.stage + 1].name}  >"
             elif self.mode == "campaign":
                 button = "VOLTAR AO MENU  >"
+            elif self.mode == "bench":
+                title, button = "TREINO CONCLUÍDO", "REPETIR  >"
             elif self.mode == "stage":
                 title, button = "FASE CONCLUIDA", "VOLTAR AS FASES  >"
             elif self.mode == "arena":
@@ -3542,8 +3648,9 @@ class Game:
              (WIDTH // 2, 125), 10, PAPER, "center")
         self.menu_button(button)
         if self.state == "pause":
-            label = {"stage": "VOLTAR AS FASES", "bench": "VOLTAR AS FASES",
-                     "arena": "VOLTAR AS ARENAS"}.get(self.mode, "VOLTAR AO MENU")
+            label = {"stage": "VOLTAR AS FASES", "arena": "VOLTAR AS ARENAS"}.get(self.mode, "VOLTAR AO MENU")
+            if self.mode == "bench" and self.bench_origin == "stage_menu":
+                label = "VOLTAR AS FASES"
             self.menu_button("[O] CONFIGURAÇÕES", PAUSE_SETTINGS, CYAN)
             self.menu_button(label, PAUSE_BACK_BUTTON, (140, 185, 181))
             text(self.screen, "ESC / ENTER CONTINUAR     BACKSPACE / DELETE VOLTAR",
@@ -3564,6 +3671,8 @@ class Game:
                     text(self.screen, f"+{medals} MEDALHA" + ("S" if medals > 1 else ""),
                          (WIDTH // 2, 143), 9, PULSE, "center")
             shortcut = "R RETOMAR CHECKPOINT" if can_retry else "R REINICIAR"
+            if self.mode == "bench":
+                shortcut += "   F ENCONTROS"
             back = {"stage": "FASES", "arena": "ARENAS"}.get(self.mode, "MENU")
             text(self.screen, f"{shortcut}   ESC {back}", (WIDTH // 2, 241 if arena else 228), 9, MUTED, "center")
 
@@ -3661,6 +3770,9 @@ class Game:
             return
         if self.state == "stage_menu":
             self.draw_stage_menu()
+            return
+        if self.state == "training_menu":
+            self.draw_training_menu()
             return
         if self.state == "contracts":
             self.draw_contracts()

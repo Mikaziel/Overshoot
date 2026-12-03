@@ -1,0 +1,106 @@
+"""Verifica os encontros do Treino e seu isolamento da campanha."""
+
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+os.environ["SDL_AUDIODRIVER"] = "dummy"
+os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
+
+import pygame
+
+from overshoot.config import CYAN, ENEMIES, MAGNETIC, PISTOL
+from overshoot.game import Game, MENU_TRAINING, TRAINING_ROWS, TRAINING_START
+from overshoot.training import TRAINING_TARGETS
+
+
+class TrainingTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.game = Game(headless=True, mute=True, seed=12, score_path=Path(folder.name) / "incursion.json")
+        self.addCleanup(self.game.close)
+
+    def press(self, key):
+        pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
+        self.game.events()
+
+    def click(self, rect):
+        with patch.object(self.game, "virtual_mouse", return_value=rect.center):
+            pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
+            self.game.events()
+
+    def test_main_menu_can_select_and_run_every_creature(self):
+        game = self.game
+        self.assertEqual(set(TRAINING_TARGETS[1:]), set(ENEMIES))
+        self.click(MENU_TRAINING)
+        self.assertEqual(game.state, "training_menu")
+        game.render()
+        for index, target in enumerate(TRAINING_TARGETS):
+            with self.subTest(target=target):
+                self.click(TRAINING_ROWS[index])
+                self.click(TRAINING_START)
+                self.assertEqual((game.mode, game.state, game.bench_target), ("bench", "play", target))
+                if target is not None:
+                    self.assertIn(target, {enemy.kind for enemy in game.level.enemies})
+                self.assertTrue(game.level.can_stand(game.px, game.py, .2))
+                for _ in range(90):
+                    game.update(1 / 60)
+                game.render()
+                self.press(pygame.K_f)
+                self.assertEqual(game.state, "training_menu")
+
+    def test_cancel_and_retry_keep_the_pick_and_equipment(self):
+        game = self.game
+        self.press(pygame.K_t)
+        self.press(pygame.K_RETURN)
+        self.press(pygame.K_2)
+        self.press(pygame.K_v)
+        self.assertEqual(game.weapon_mod(PISTOL), "ricochet")
+        level = game.level
+        self.press(pygame.K_f)
+        self.press(pygame.K_RIGHT)
+        self.press(pygame.K_ESCAPE)
+        self.assertIs(game.level, level)
+        self.press(pygame.K_f)
+        self.press(pygame.K_RIGHT)
+        self.press(pygame.K_RETURN)
+        self.assertEqual(game.bench_target, "runner")
+        self.assertEqual(game.weapon_slots, [MAGNETIC, PISTOL])
+        self.assertEqual(game.weapon_mod(PISTOL), "ricochet")
+        game.hurt(1000)
+        self.press(pygame.K_r)
+        self.assertEqual((game.state, game.bench_target, game.health), ("play", "runner", 100))
+        self.assertEqual(game.weapon_mod(PISTOL), "ricochet")
+
+    def test_guardian_uses_its_vent_without_unlocking_the_campaign_reward(self):
+        game = self.game
+        game.start("bench", bench_target="guardian")
+        boss = game.level.guardian
+        game.px, game.py = game.level.active_vent
+        game.update_enemies(1.01)
+        self.assertTrue(boss.pressurized)
+        self.press(pygame.K_e)
+        self.assertTrue(boss.exposed)
+        game.damage_enemy(boss, boss.hp, CYAN, 0)
+        game.finish_shot(False)
+        self.assertEqual(game.state, "win")
+        game.render()
+        self.assertFalse(game.cooling_reward)
+        self.assertFalse(game.cooling_reward_path.exists())
+        self.assertFalse(game.campaign_path.exists())
+        self.press(pygame.K_f)
+        self.assertEqual(game.state, "training_menu")
+
+    def test_saboteur_can_interrupt_and_terminal_can_be_reactivated(self):
+        game = self.game
+        game.start("bench", bench_target="saboteur")
+        self.assertEqual(game.level.data_status, "upload")
+        for _ in range(300):
+            game.update(1 / 60)
+        self.assertEqual(game.level.data_status, "interrupted")
+        self.press(pygame.K_e)
+        self.assertEqual(game.level.data_status, "upload")
