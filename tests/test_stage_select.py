@@ -13,7 +13,9 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 import pygame
 
 from overshoot.cargo import CargoLevel, SortingLevel, YardLevel
-from overshoot.config import MAGNETIC, PISTOL
+from overshoot.checkpoints import load_checkpoint
+from overshoot.command import CommandLevel
+from overshoot.config import CYAN, MAGNETIC, PISTOL
 from overshoot.cooling import CoolingLevel
 from overshoot.game import Game, MENU_STAGES, PAUSE_BACK_BUTTON, STAGE_ROWS
 from overshoot.stages import ReactorLevel
@@ -135,7 +137,8 @@ class StageSelectTests(unittest.TestCase):
         self.press(pygame.K_f)
         self.assertEqual(game.state, "stage_menu")
         game.render()
-        for index, level in enumerate((Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel, CoolingLevel)):
+        stages = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel, CoolingLevel, CommandLevel)
+        for index, level in enumerate(stages):
             with self.subTest(level=level.name):
                 self.press(pygame.K_1 + index)
                 self.assertEqual((game.state, game.mode, game.stage), ("play", "stage", index))
@@ -154,12 +157,12 @@ class StageSelectTests(unittest.TestCase):
         self.click(MENU_STAGES)
         self.press(pygame.K_UP)
         self.press(pygame.K_RETURN)
-        self.assertEqual((game.state, game.stage), ("play", 6))
+        self.assertEqual((game.state, game.stage), ("play", 7))
         self.press(pygame.K_ESCAPE)
         self.click(PAUSE_BACK_BUTTON)
         self.assertEqual(game.state, "exit_confirm")
         self.press(pygame.K_s)
-        self.assertEqual((game.state, game.selected_stage), ("stage_menu", 6))
+        self.assertEqual((game.state, game.selected_stage), ("stage_menu", 7))
 
         self.click(STAGE_ROWS[2])
         game.hurt(1000)
@@ -169,6 +172,98 @@ class StageSelectTests(unittest.TestCase):
         game.hurt(1000)
         self.press(pygame.K_ESCAPE)
         self.assertEqual(game.state, "stage_menu")
+
+    def test_final_phase_requires_the_selected_route_and_objective(self):
+        game = self.game
+        for key, route, other in ((pygame.K_1, "data", "power"), (pygame.K_2, "power", "data")):
+            with self.subTest(route=route):
+                game.play_selected_stage(7)
+                level = game.level
+                game.px, game.py = level.console
+                self.press(pygame.K_e)
+                self.assertEqual(game.state, "play")
+                self.assertIsNone(level.route)
+                self.clear_command_room()
+
+                self.press(pygame.K_e)
+                self.assertEqual(game.choice, "command_route")
+                game.render()
+                self.press(pygame.K_ESCAPE)
+                self.assertIsNone(level.route)
+                self.press(pygame.K_e)
+                self.press(key)
+                self.assertEqual(level.route, route)
+                self.assertEqual(game.emergency_lighting, route == "power")
+                reach = level.flow_field(game.px, game.py)
+                self.assertIn(tuple(map(int, level.exit)), reach)
+                self.assertNotIn(tuple(map(int, level.exits[other])), reach)
+                self.assertTrue(all((int(enemy.x), int(enemy.y)) in reach for enemy in level.enemies))
+                game.render()
+                game.draw_map()
+
+                game.px, game.py = level.exit
+                self.press(pygame.K_e)
+                self.assertEqual(game.state, "play")
+                self.clear_command_room()
+                if route == "data":
+                    self.press(pygame.K_e)
+                    self.assertEqual(game.state, "play")
+                    game.px, game.py = level.archive
+                    self.press(pygame.K_e)
+                    self.assertTrue(level.data_recovered)
+
+                game.px, game.py = level.exit
+                self.press(pygame.K_e)
+                self.assertEqual(game.state, "win")
+                self.assertEqual(game.kills, level.total_enemies)
+                game.render()
+                self.assertFalse(game.campaign_path.exists())
+
+    def clear_command_room(self):
+        game = self.game
+        position = game.px, game.py
+        for enemy in game.level.enemies[:]:
+            game.px, game.py = enemy.x - 1, enemy.y
+            game.damage_enemy(enemy, enemy.hp, CYAN, 0)
+        game.px, game.py = position
+        game.finish_shot(False)
+
+    def test_final_campaign_checkpoint_preserves_equipment_and_closes_campaign(self):
+        game = self.game
+        game.start(stage=6)
+        game.magnetic_claimed = game.cooling_reward = True
+        game.weapon_slots[0] = MAGNETIC
+        game.magnetic_mod = "double_charge"
+        game.finish("win")
+        self.assertEqual(load_checkpoint(game.campaign_path).point, "command")
+        game.render()
+        game.back_to_menu()
+        game.checkpoint = load_checkpoint(game.campaign_path)
+        game.confirm_menu()
+        self.assertEqual((game.mode, game.stage, game.active_weapon), ("campaign", 7, MAGNETIC))
+        self.assertEqual(game.weapon_mod(MAGNETIC), "double_charge")
+
+        game.px, game.py = game.level.console
+        self.clear_command_room()
+        self.press(pygame.K_e)
+        self.press(pygame.K_2)
+        game.hurt(1000)
+        game.retry()
+        self.assertIsNone(game.level.route)
+        self.assertEqual(game.stage, 7)
+
+        game.px, game.py = game.level.console
+        self.clear_command_room()
+        self.press(pygame.K_e)
+        self.press(pygame.K_2)
+        self.clear_command_room()
+        game.px, game.py = game.level.exit
+        self.press(pygame.K_e)
+        self.assertEqual(game.state, "win")
+        self.assertIsNone(load_checkpoint(game.campaign_path))
+        game.render()
+        game.confirm_menu()
+        self.assertEqual(game.state, "menu")
 
     def test_single_stages_neither_advance_nor_replace_campaign_checkpoint(self):
         game = self.game

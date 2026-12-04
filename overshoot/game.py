@@ -20,6 +20,7 @@ from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ES
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
                      RAM_GAUNTLET, RED, RETURN_RECHARGE, SENTINEL_CRATE_WAVES, SENTINEL_KINDS, SENTINEL_REWARDS, SHOTGUN,
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
+from .command import COMMAND_ENDINGS, COMMAND_OPTIONS, CommandLevel
 from .cooling import CoolingLevel, DRAIN_AMOUNT, DRAIN_RANGE, DRAIN_TICK
 from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         ESCAPE_TARGET_HEALTH, ESCAPE_TARGET_KILLS, PRECISION_MIN_SHOTS,
@@ -47,6 +48,7 @@ ARENA_LEVELS = (ArenaLevel, WarehouseArena, SwitchingArena)
 
 CHOICES = {
     "arena_map": tuple((level.name, level.description) for level in ARENA_LEVELS),
+    "command_route": COMMAND_OPTIONS,
     "rail_route": (("RAMAL CURTO", "Corredor estreito e percurso direto."),
                    ("RAMAL LONGO", "Percurso maior com cobertura e suprimentos.")),
     "power": (("ILUMINACAO", "Enxergue mais longe e siga pela rota externa."),
@@ -107,9 +109,9 @@ ENEMY_HEIGHTS = {"sentinel": 1.38, "machinist": 1.38, "mini_sentinel": 1.08, "gu
 ENEMY_HEALTH_COLOR = (96, 224, 115)
 FPS_RECT = pygame.Rect(413, 214, 57, 15)
 CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4)
-CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel, CoolingLevel)
+CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel, CoolingLevel, CommandLevel)
 RETURN_STAGE = 5
-NEXT_CHECKPOINT = ("sublevel", "cargo", "yard", "sorting", "return", "cooling")
+NEXT_CHECKPOINT = ("sublevel", "cargo", "yard", "sorting", "return", "cooling", "command")
 ENTRY_STAGES = {point: stage for stage, point in enumerate(NEXT_CHECKPOINT, start=1)}
 STAGE_BRIEFINGS = (
     "Encontre o cartao e libere a saida.",
@@ -119,8 +121,9 @@ STAGE_BRIEFINGS = (
     "Escolha um ramal e entregue a carga.",
     "Retorne ao ponto de desembarque por novos acessos.",
     "Drene os corredores e interrompa o vínculo do Drenador.",
+    "Decida o destino do Setor 07 e alcance a extração.",
 )
-STAGE_ROWS = tuple(pygame.Rect(44, 50 + stage * 23, 392, 22) for stage in range(len(CAMPAIGN_LEVELS)))
+STAGE_ROWS = tuple(pygame.Rect(44, 50 + stage * 20, 392, 19) for stage in range(len(CAMPAIGN_LEVELS)))
 STAGE_KEYS = tuple(pygame.K_1 + stage for stage in range(len(CAMPAIGN_LEVELS)))
 STAGE_BACK_BUTTON = pygame.Rect(44, 219, 152, 28)
 STAGE_START_BUTTON = pygame.Rect(244, 219, 192, 28)
@@ -293,6 +296,7 @@ class Game:
             "TRIAGEM. Use a alavanca para escolher o ramal.",
             "VOLTA AO SETOR 07. Retorne ao ponto de desembarque.",
             "CENTRAL. Abra as válvulas para drenar os corredores.",
+            "CENTRO DE COMANDO. Limpe o setor e alcance o terminal.",
         )[stage]
         if mode == "bench":
             self.message = TRAINING_GROUP_HINT if isinstance(bench_target, tuple) else TRAINING_HINTS[bench_target]
@@ -1020,6 +1024,13 @@ class Game:
                 elif index >= 2:
                     self.arena_run.risk_end = self.wave + EXTRACTION_INTERVAL
                 self.open_wave_rewards()
+        elif self.choice == "command_route":
+            self.level.choose_route(self.level.routes[index])
+            self.flow_timer = 0
+            self.resume_play()
+            self.audio.play("door")
+            self.notify("ARQUIVO OESTE ABERTO. Recupere os registros." if self.level.route == "data"
+                        else "ENERGIA CORTADA. Saia pela manutenção a leste.", 4)
         elif self.choice == "rail_route":
             branch = SortingLevel.routes[index]
             self.level = SortingLevel(branch)
@@ -1390,6 +1401,8 @@ class Game:
         return None
 
     def interaction(self):
+        if isinstance(self.level, CommandLevel):
+            return self.command_interaction()
         dx, dy = math.cos(self.angle), math.sin(self.angle)
         hit = self.level.raycast(self.px, self.py, dx, dy)
         if isinstance(self.level, RailLevel):
@@ -1454,6 +1467,22 @@ class Game:
                 if self.kills < self.level.total_enemies:
                     return "locked_exit", "ELIMINE AS CRIATURAS RESTANTES"
                 return "exit", "[E] EXTRAIR"
+        return None, ""
+
+    def command_interaction(self):
+        level = self.level
+        terminal = level.objective_terminal
+        if self.is_near(terminal, 1.2) and level.line_of_sight(self.px, self.py, *terminal):
+            if level.enemies:
+                return "locked_exit", "LIMPE O SETOR PARA USAR O TERMINAL"
+            if level.route is None:
+                return "command_route", "[E] ACESSAR TERMINAL DE COMANDO"
+            return "command_data", "[E] COPIAR REGISTROS"
+        if self.is_near(level.exit, 1.3) and level.line_of_sight(self.px, self.py, *level.exit):
+            if level.can_extract:
+                return "exit", "[E] EXTRAIR PELA DOCA" if level.route == "data" else "[E] SAIR PELA MANUTENÇÃO"
+            return "locked_exit", ("ELIMINE AS CRIATURAS RESTANTES" if level.enemies
+                                   else "COPIE OS REGISTROS NO ARQUIVO")
         return None, ""
 
     @property
@@ -1562,8 +1591,12 @@ class Game:
             self.notify("SEM ENERGIA. Ative o terminal perto do ponto inicial.")
         elif action == "guarded":
             self.notify("ARENA BLOQUEADA. Elimine as criaturas do Subnivel.")
-        elif action in ("power", "mod", "rail_route"):
+        elif action in ("power", "mod", "rail_route", "command_route"):
             self.open_choice(action)
+        elif action == "command_data":
+            self.level.data_recovered = True
+            self.audio.play("key")
+            self.notify("REGISTROS COPIADOS. EXTRAIA PELA DOCA [TAB].", 4)
         elif action in ("locked_cart", "locked_exit", "sealed"):
             self.notify(hint)
         elif action == "shutdown":
@@ -2824,6 +2857,8 @@ class Game:
     def emergency_lighting(self):
         if self.mode == "arena":
             return self.wave > 0 and self.level.wave_plan(self.wave).condition == "emergency"
+        if isinstance(self.level, CommandLevel):
+            return self.level.route == "power"
         return self.stage == 1 and (self.level.power != "lights" or self.escape_time is not None)
 
     def render_world(self):
@@ -2921,6 +2956,9 @@ class Game:
             case = self.magnetic_case_position
             if case is not None:
                 sprites.append((*case, self.art.magnetic_case, .43, 0, False))
+        if isinstance(self.level, CommandLevel) and self.level.objective_terminal is not None:
+            terminal_sprite = self.art.terminal if self.level.route is None else self.art.data_terminal
+            sprites.append((*self.level.objective_terminal, terminal_sprite, .66, 0, False))
         if self.level.power_station and self.escape_time is None:
             sprites.append((*self.level.power_station, self.art.terminal, .63, 0, False))
         if self.stage == 1:
@@ -3172,6 +3210,15 @@ class Game:
                 objective = "LIBERE A PRESSÃO PELA VÁLVULA"
             else:
                 objective = "ALCANCE A SAÍDA" if self.level.can_extract else "LIMPE A CÂMARA SUPERIOR"
+        elif isinstance(self.level, CommandLevel):
+            if self.level.route is None:
+                objective = "LIMPE O CENTRO DE COMANDO" if self.level.enemies else "ACESSE O TERMINAL [E]"
+            elif self.level.can_extract:
+                objective = "EXTRAIA PELA DOCA" if self.level.route == "data" else "SAIA PELA MANUTENÇÃO"
+            elif self.level.enemies:
+                objective = "LIMPE O ARQUIVO" if self.level.route == "data" else "LIMPE A MANUTENÇÃO"
+            else:
+                objective = "COPIE OS REGISTROS [E]"
         elif self.stage == RETURN_STAGE:
             objective = "LIMPE A ROTA DE VOLTA" if self.level.enemies else "RETORNE AO DESEMBARQUE"
         elif not self.has_key:
@@ -3384,6 +3431,11 @@ class Game:
         elif isinstance(self.level, CoolingLevel):
             self.art.text(self.screen, "VÁLVULA", (24, 148), 9, CYAN)
             self.art.text(self.screen, "INUNDADO", (24, 167), 9, (88, 157, 192))
+        elif isinstance(self.level, CommandLevel):
+            if self.level.objective_terminal is not None:
+                self.art.text(self.screen, "TERMINAL", (24, 148), 9, VIOLET)
+            if self.level.exit is not None:
+                self.art.text(self.screen, "EXTRAÇÃO", (24, 167), 9, CYAN)
         elif isinstance(self.level, ReturnLevel):
             self.art.text(self.screen, "DESEMBARQUE", (24, 148), 9, CYAN)
             if self.magnetic_case_position is not None:
@@ -3451,6 +3503,8 @@ class Game:
             elif (int(enemy.x), int(enemy.y)) in self.discovered or remaining <= 3:
                 pygame.draw.circle(target, RED, center, 2)
         markers = [(self.level.exit, CYAN)]
+        if isinstance(self.level, CommandLevel):
+            markers.append((self.level.objective_terminal, VIOLET))
         if isinstance(self.level, CoolingLevel):
             markers.append((self.level.active_valve, CYAN))
             markers.append((self.level.active_vent, ORANGE))
@@ -3560,9 +3614,9 @@ class Game:
             draw.rect(self.screen, (46, 56, 62) if hover else (26, 37, 46), rect)
             if selected or hover:
                 draw.rect(self.screen, accent, rect, 1)
-            text(self.screen, str(index + 1), (60, rect.y + 4), 12, accent, "center")
-            text(self.screen, level.name, (80, rect.y + 2), 11, PAPER)
-            text(self.screen, briefing, (80, rect.y + 13), 8, MUTED)
+            text(self.screen, str(index + 1), (60, rect.y + 3), 12, accent, "center")
+            text(self.screen, level.name, (80, rect.y + 1), 10, PAPER)
+            text(self.screen, briefing, (80, rect.y + 10), 8, MUTED)
         self.menu_button("[ESC] VOLTAR", STAGE_BACK_BUTTON, (140, 185, 181))
         self.menu_button("[ENTER] JOGAR", STAGE_START_BUTTON)
         text(self.screen, f"SETAS ESCOLHER  |  1-{len(CAMPAIGN_LEVELS)} ABRIR FASE", (WIDTH // 2, 253), 8, MUTED, "center")
@@ -3598,6 +3652,7 @@ class Game:
             "mod": "ESCOLHA UM MOD",
             "power": "REDIRECIONE A ENERGIA",
             "rail_route": "ESCOLHA O RAMAL",
+            "command_route": "DECIDA O DESTINO DO SETOR 07",
             "reward": f"ONDA {self.waves_cleared} CONCLUIDA",
             "endless": f"ONDA {self.waves_cleared} CONCLUIDA",
             "loadout": "SELECIONE A SOBRECARGA",
@@ -3751,7 +3806,7 @@ class Game:
         elif self.state == "win":
             title = ("SETOR SOB CONTROLE", "EXTRACAO CONCLUIDA", "CARGA ENTREGUE",
                      "PATIO LIBERADO", "TRIAGEM CONCLUIDA", "RETORNO CONCLUIDO",
-                     "CAMPANHA CONCLUIDA")[self.stage]
+                     "CENTRAL LIBERADA", "CAMPANHA CONCLUÍDA")[self.stage]
             color = CYAN
             if next_stage:
                 button = f"{CAMPAIGN_LEVELS[self.stage + 1].name}  >"
@@ -3780,6 +3835,8 @@ class Game:
             status = f"{self.waves_cleared} ONDAS  |  {self.kills} BAIXAS"
         else:
             status = f"{self.kills:02d}/{self.level.total_enemies} BAIXAS"
+        if self.state == "win" and isinstance(self.level, CommandLevel) and self.level.route is not None:
+            text(self.screen, COMMAND_ENDINGS[self.level.route], (WIDTH // 2, 100), 10, PULSE, "center")
         if can_retry:
             text(self.screen, CHECKPOINT_LABELS[self.checkpoint.point],
                  (WIDTH // 2, 100), 9, PULSE, "center")

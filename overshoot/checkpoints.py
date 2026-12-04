@@ -21,6 +21,7 @@ CHECKPOINT_LABELS = {
     "return": "VOLTA AO SETOR 07",
     "cooling": "CENTRAL DE REFRIGERAÇÃO",
     "guardian": "ARENA DO GUARDIÃO",
+    "command": "CENTRO DE COMANDO",
 }
 OVERLOAD_VARIANTS = ("fenda", "onda", "rebote", "guarda")
 
@@ -103,7 +104,7 @@ class Checkpoint:
                       for weapon in sequence(data.get("weapon_slots", list(STARTER_WEAPONS)), 2))
         owned = (*STARTER_WEAPONS, reward) if claimed else STARTER_WEAPONS
         magnetic_claimed = data.get("magnetic_claimed", False)
-        if type(magnetic_claimed) is not bool or (magnetic_claimed and point not in ("return", "cooling", "guardian")):
+        if type(magnetic_claimed) is not bool or (magnetic_claimed and point not in ("return", "cooling", "guardian", "command")):
             raise ValueError("Estado do Lançador Magnético inválido")
         if magnetic_claimed:
             owned = (*owned, MAGNETIC)

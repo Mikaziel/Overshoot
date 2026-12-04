@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 0.9.22** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Jogar no Mac
 
@@ -11,9 +11,9 @@ o iniciador prepara o ambiente e instala o Pygame na primeira execução.
 
 | Menu | O que jogar |
 |---|---|
-| **Campanha** | Sete fases com checkpoints. **Continuar** retoma o último ponto salvo. |
-| **Fases (F)** | Abra uma fase avulsa com **1–7**. |
-| **Treino (T)** | Teste armas e mods com alvos fixos ou escolha uma criatura, incluindo chefes. |
+| **Campanha** | Oito fases com checkpoints. **Continuar** retoma o último ponto salvo. |
+| **Fases (F)** | Abra uma fase avulsa com **1–8**. |
+| **Treino (T)** | Teste armas e mods com alvos fixos, uma criatura ou encontros em grupo. |
 | **Incursão (I)** | Escolha Arena 07, Armazém ou Câmara de Comutação e enfrente ondas com recompensas entre elas. |
 | **Contratos (C)** | Consulte os objetivos da campanha. Os contratos da Incursão ficam no seletor de arenas. |
 
@@ -38,6 +38,10 @@ Derrotá-lo libera **Ímã Reforçado** e **Carga Dupla**. Use **V** com o
 Lançador equipado para alternar. Com Carga Dupla, o terceiro clique
 detona as duas cargas. O clique direito detona as cargas já fixadas.
 
+O **Centro de Comando** encerra a campanha. No terminal, escolha entre
+recuperar os registros e extrair pela doca ou cortar a energia e escapar
+pela manutenção sob luz de emergência.
+
 ## Controles
 
 | Tecla | Ação |
@@ -60,7 +64,7 @@ Com o ambiente criado pelo iniciador, rode os testes pelo Terminal.
 
 ```sh
 .venv/bin/python -m unittest discover -s tests
-.venv/bin/python main.py --headless --scene cooling --frames 90
+.venv/bin/python main.py --headless --scene command --frames 90
 ```
 
 Os checkpoints, recordes e preferências ficam em
