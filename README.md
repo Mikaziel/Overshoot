@@ -2,10 +2,16 @@
 
 **Versão 1.0** · FPS retrô pixelado feito em Python com Pygame.
 
-## Jogar no Mac
+## Como jogar
 
-Abra **Jogar_Overshoot.command**. Com Python 3.9 ou superior instalado,
-o iniciador prepara o ambiente e instala o Pygame na primeira execução.
+Instale o Python 3.9 ou superior. Se baixou o jogo em ZIP, extraia a pasta antes de abrir o iniciador.
+
+| Sistema | Arquivo para abrir |
+|---|---|
+| Windows | `Jogar_Overshoot.bat` |
+| macOS | `Jogar_Overshoot.command` |
+
+Na primeira execução, o iniciador usa a internet para instalar o Pygame. No Windows, o comando `py` precisa estar disponível.
 
 ## Modos de jogo
 
