@@ -544,10 +544,14 @@ class CargoTests(unittest.TestCase):
         self.assertTrue(saved.magnetic_claimed)
         self.assertEqual(saved.weapon_slots, (MAGNETIC, PULSE_RIFLE))
 
+        game.cooling_reward = True
+        game.cycle_magnetic_mod()
+        self.assertEqual(load_checkpoint(game.campaign_path).magnetic_mod, "double_charge")
         game.back_to_menu()
         game.checkpoint = load_checkpoint(game.campaign_path)
         game.confirm_menu()
         self.assertEqual((game.stage, game.active_weapon), (5, MAGNETIC))
+        self.assertEqual(game.weapon_mod(MAGNETIC), "double_charge")
         self.assertIsNone(game.magnetic_case_position)
         self.assertTrue(all(game.level.tile(*cell) == "0" for cell in level.workshop_doors))
         game.hurt(1000)

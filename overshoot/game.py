@@ -14,7 +14,7 @@ from .cargo import CargoLevel, RailLevel, SortingLevel, YardLevel
 from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
                           load_checkpoint, write_checkpoint)
 from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
-                     FAST_DASH_RECHARGE, FOV, FPS, GUARD_CONE, GUARD_RANGE, GUARD_SECONDS, HEIGHT, INK, MAGNETIC, MAX_DISTANCE,
+                     FAST_DASH_RECHARGE, FOV, FPS, GUARD_CONE, GUARD_RANGE, GUARD_SECONDS, HEIGHT, INK, MAGNETIC, MAGNETIC_MODS, MAX_DISTANCE,
                      MODS, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS, UPGRADED_OVERLOAD_PER_HIT,
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
@@ -228,7 +228,8 @@ class Game:
         self.weapon_slots = [MAGNETIC, PISTOL] if mode == "bench" else list(STARTER_WEAPONS)
         self.bench_mods = {}
         self.bench_damage = 0.0
-        self.magnetic_charge = None
+        self.magnetic_charges = []
+        self.magnetic_mod = MAGNETIC_MODS[0]
         self.magnetic_claimed = False
         self.inventory_selection = PISTOL
         self.inventory_after_wave = False
@@ -373,7 +374,7 @@ class Game:
         if self.arena_run is not None:
             return self.arena_run.mods.get(weapon)
         if weapon == MAGNETIC and self.cooling_reward:
-            return "reinforced_magnet"
+            return self.magnetic_mod
         return self.mod if self.mod is not None and MODS[self.mod].weapon == weapon else None
 
     @property
@@ -562,6 +563,7 @@ class Game:
             sentinel_reward=self.sentinel_reward,
             reward_claimed=self.reward_claimed,
             magnetic_claimed=self.magnetic_claimed,
+            magnetic_mod=self.magnetic_mod,
             charge=self.overload_charge,
             variant=self.overload_variant,
             mod=self.mod,
@@ -591,6 +593,7 @@ class Game:
         self.sentinel_reward = saved.sentinel_reward
         self.reward_claimed = saved.reward_claimed
         self.magnetic_claimed = saved.magnetic_claimed
+        self.magnetic_mod = saved.magnetic_mod
         if self.magnetic_claimed and isinstance(self.level, ReturnLevel):
             self.level.read_clue()
             self.flow_timer = 0
@@ -633,7 +636,8 @@ class Game:
                                            weapon_slots=tuple(self.weapon_slots),
                                            sentinel_reward=self.sentinel_reward,
                                            reward_claimed=self.reward_claimed,
-                                           magnetic_claimed=self.magnetic_claimed))
+                                           magnetic_claimed=self.magnetic_claimed,
+                                           magnetic_mod=self.magnetic_mod))
 
     def restore_reactor_checkpoint(self, saved):
         level = self.level
@@ -1162,6 +1166,8 @@ class Game:
                         self.change_bench_trial(self.bench_target)
                     elif event.key == pygame.K_v and self.mode == "bench":
                         self.cycle_bench_mod()
+                    elif event.key == pygame.K_v and self.active_weapon == MAGNETIC and self.cooling_reward:
+                        self.cycle_magnetic_mod()
                     elif event.key == pygame.K_i:
                         self.open_inventory()
                     elif event.key == pygame.K_SPACE:
@@ -1256,6 +1262,9 @@ class Game:
                             self.request_exit()
                         elif OVERLAY_BUTTON.collidepoint(cursor):
                             self.confirm_menu()
+                elif (event.button == 3 and self.state == "play" and self.active_weapon == MAGNETIC
+                      and self.weapon_mod(MAGNETIC) == "double_charge" and self.magnetic_charges):
+                    self.shoot(detonate=True)
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 self.fire_held = False
             elif event.type == pygame.MOUSEWHEEL and self.state == "play":
@@ -1431,7 +1440,18 @@ class Game:
             return "sealed", "PASSAGEM SELADA. USE OUTRA ROTA."
         return None, ""
 
+    def cycle_magnetic_mod(self):
+        if self.magnetic_charges:
+            self.notify("DETONE AS CARGAS ANTES DE TROCAR O MOD")
+            return
+        self.magnetic_mod = MAGNETIC_MODS[(MAGNETIC_MODS.index(self.magnetic_mod) + 1) % len(MAGNETIC_MODS)]
+        self.save_equipment()
+        self.notify(MODS[self.magnetic_mod].name)
+
     def cycle_bench_mod(self):
+        if self.active_weapon == MAGNETIC and self.magnetic_charges:
+            self.notify("DETONE AS CARGAS ANTES DE TROCAR O MOD")
+            return
         modes = [None, *(key for key, mod in MODS.items() if mod.weapon == self.active_weapon)]
         if len(modes) == 1:
             self.notify("ESTA ARMA AINDA NÃO TEM MODS")
@@ -1682,7 +1702,7 @@ class Game:
         if self.mode == "bench" and self.bench_target is not None and not self.level.enemies:
             self.finish("win")
 
-    def shoot(self):
+    def shoot(self, *, detonate=False):
         if self.carrying_data:
             return
         if self.cooldown > 0 or self.overheat > 0 or self.lunge_time > 0 or self.state != "play":
@@ -1699,7 +1719,7 @@ class Game:
         if self.has_tradeoff("heavy_fire"):
             self.cooldown *= HEAVY_FIRE_INTERVAL
         if weapon == MAGNETIC:
-            self.use_magnetic_launcher()
+            self.use_magnetic_launcher(detonate=detonate)
         elif weapon == PULSE_RIFLE:
             self.burst_remaining = spec["burst"] + (mod == "fourth_pulse")
             self.burst_timer, self.burst_charged = 0.0, False
@@ -1714,9 +1734,11 @@ class Game:
         else:
             self.fire_round(weapon)
 
-    def use_magnetic_launcher(self):
+    def use_magnetic_launcher(self, *, detonate=False):
         spec = WEAPONS[MAGNETIC]
-        if self.magnetic_charge is None:
+        mod = self.weapon_mod(MAGNETIC)
+        capacity = 2 if mod == "double_charge" else 1
+        if not detonate and len(self.magnetic_charges) < capacity:
             dx, dy = math.cos(self.angle), math.sin(self.angle)
             hit = self.level.raycast(self.px, self.py, dx, dy, spec["range"])
             self.shots_fired += 1
@@ -1724,26 +1746,34 @@ class Game:
                 self.notify("SUPERFÍCIE FORA DO ALCANCE")
                 return
             reach = max(0, hit.distance - .13)
-            self.magnetic_charge = (self.px + dx * reach, self.py + dy * reach)
+            charge = (self.px + dx * reach, self.py + dy * reach)
+            self.magnetic_charges.append(charge)
             self.muzzle = .09
-            self.spark(*self.magnetic_charge, VIOLET, 8)
+            self.spark(*charge, VIOLET, 8)
             self.audio.play("key", .32)
-            self.notify("CARGA FIXADA | CLIQUE DE NOVO PARA DETONAR")
+            self.notify(f"CARGA FIXADA | {len(self.magnetic_charges)}/{capacity}")
             return
-        x, y = self.magnetic_charge
-        self.magnetic_charge = None
-        self.spark(x, y, VIOLET, 28)
+
+        if not self.magnetic_charges:
+            return
+        charges, self.magnetic_charges = self.magnetic_charges, []
         self.audio.play("pulse", .55)
-        radius = 3.4 if self.weapon_mod(MAGNETIC) == "reinforced_magnet" else spec["radius"]
-        landed = False
-        for enemy in self.level.enemies:
-            distance = math.hypot(enemy.x - x, enemy.y - y)
-            if distance < radius and self.level.line_of_sight(x, y, enemy.x, enemy.y):
-                damage = spec["damage"] * (1 - .6 * distance / radius)
-                landed |= self.damage_enemy(enemy, damage, VIOLET, 9, source=MAGNETIC) > 0
-        self.finish_shot(landed, charge=True)
+        radius = {"reinforced_magnet": 3.4, "double_charge": 2.2}.get(mod, spec["radius"])
+        power = spec["damage"] * (.65 if mod == "double_charge" else 1)
+        hits = 0
+        for x, y in charges:
+            self.spark(x, y, VIOLET, 20 if capacity == 2 else 28)
+            landed = False
+            for enemy in self.level.enemies:
+                distance = math.hypot(enemy.x - x, enemy.y - y)
+                if enemy.hp > 0 and distance < radius and self.level.line_of_sight(x, y, enemy.x, enemy.y):
+                    damage = power * (1 - .6 * distance / radius)
+                    landed |= self.damage_enemy(enemy, damage, VIOLET, 9, source=MAGNETIC) > 0
+            hits += landed
+        self.shots_hit += max(0, hits - 1)
+        self.finish_shot(bool(hits), charge=True)
         self.recoil = 1.4
-        self.notify("CARGA DETONADA", 1.5)
+        self.notify("CARGAS DETONADAS" if len(charges) > 1 else "CARGA DETONADA", 1.5)
 
     def change_bench_trial(self, target):
         weapons, slot, mods = self.weapon_slots[:], self.weapon, self.bench_mods.copy()
@@ -1978,7 +2008,7 @@ class Game:
                     write_json(self.cooling_reward_path, True)
             self.spark(enemy.x, enemy.y, CYAN, 26)
             self.audio.play("sentinel_crash", .6)
-            label = "ÍMÃ REFORÇADO LIBERADO" if first_win else "GUARDIÃO DERRUBADO"
+            label = "MODS DO LANÇADOR LIBERADOS" if first_win else "GUARDIÃO DERRUBADO"
             self.notify(label + " | SIGA PARA A SAÍDA", 5)
             return
         if enemy.kind == "machinist":
@@ -2781,8 +2811,8 @@ class Game:
                          if enemy.kind == "shield" else self.art.monsters[enemy.kind][frame])
             sprites.append((enemy.x, enemy.y, image, tall, 0,
                             enemy.flash > 0 or enemy.attack > 0 or enemy.burrow_recovery > 0, enemy))
-        if self.magnetic_charge is not None:
-            sprites.append((*self.magnetic_charge, self.art.magnetic_charge, .24, .40, False))
+        for charge in self.magnetic_charges:
+            sprites.append((*charge, self.art.magnetic_charge, .24, .40, False))
         if self.terminal_defense is not None:
             sprites.append((*self.level.defense_terminal, self.art.defense_terminal, .72, 0, False))
         if self.cell_escort is not None:
@@ -3034,8 +3064,8 @@ class Game:
         ammo = f"{self.shells:02d}" if weapon == SHOTGUN else "--"
         text(self.screen, ammo, (281, 248), 20, PAPER)
         ammo_label = ("INFINITA", "CARTUCHOS", "ENERGIA", "IMPACTO", "CARGA")[weapon]
-        if weapon == MAGNETIC and self.magnetic_charge is not None:
-            ammo_label = "ARMADA"
+        if weapon == MAGNETIC and self.magnetic_charges:
+            ammo_label = f"{len(self.magnetic_charges)} ARMADA(S)"
         text(self.screen, ammo_label, (320, 256), 8, MUTED)
         d.line(self.screen, (48, 62, 65), (386, 242), (386, 264))
         if self.mode == "bench":
@@ -3166,8 +3196,13 @@ class Game:
         if self.carrying_data and not hint:
             hint = "UNIDADE DE DADOS  |  [G] LARGAR"
         if not hint and self.active_weapon == MAGNETIC:
-            hint = ("CLIQUE PARA DETONAR" if self.magnetic_charge is not None
-                    else "MIRE NA SUPERFÍCIE E CLIQUE PARA FIXAR")
+            dual = self.weapon_mod(MAGNETIC) == "double_charge"
+            if dual and len(self.magnetic_charges) == 1:
+                hint = "CLIQUE PARA FIXAR OUTRA | DIREITO DETONA"
+            elif self.magnetic_charges:
+                hint = "CLIQUE PARA DETONAR"
+            else:
+                hint = "MIRE NA SUPERFÍCIE E CLIQUE PARA FIXAR"
         if not hint and self.mode == "bench":
             hint = "[V] MOD   [R] REPETIR"
         if hint:

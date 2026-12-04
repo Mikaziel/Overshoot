@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 import json
 from typing import Optional, Tuple
 
-from .config import CAMPAIGN_MODS, ENEMIES, MAGNETIC, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
+from .config import CAMPAIGN_MODS, ENEMIES, MAGNETIC, MAGNETIC_MODS, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
 from .contracts import CONTRACTS
 from .records import write_json
 from .world import GridLevel
@@ -79,6 +79,7 @@ class Checkpoint:
     rail_branch: Optional[str] = None
     rail_data_delivered: bool = False
     magnetic_claimed: bool = False
+    magnetic_mod: str = MAGNETIC_MODS[0]
 
     @classmethod
     def from_json(cls, data):
@@ -138,6 +139,7 @@ class Checkpoint:
             rail_branch=rail_branch,
             rail_data_delivered=rail_data_delivered,
             magnetic_claimed=magnetic_claimed,
+            magnetic_mod=choice(data.get("magnetic_mod", MAGNETIC_MODS[0]), MAGNETIC_MODS),
         )
 
 

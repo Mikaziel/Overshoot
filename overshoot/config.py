@@ -55,10 +55,12 @@ MODS = {
     "rhythm_break": WeaponMod(PULSE_RIFLE, "QUEBRA DE RITMO", "Três pulsos no mesmo alvo interrompem o preparo."),
     "fourth_pulse": WeaponMod(PULSE_RIFLE, "QUARTO PULSO", "Carabina com quatro pulsos por rajada."),
     "return": WeaponMod(RAM_GAUNTLET, "RETORNO", "Acertar a investida reduz em 0,65 s a recarga do dash."),
+    "double_charge": WeaponMod(MAGNETIC, "CARGA DUPLA", "Fixe duas cargas menores e detone juntas."),
     "reinforced_magnet": WeaponMod(MAGNETIC, "ÍMÃ REFORÇADO", "A carga tem um raio de explosão maior."),
     "shockwave": WeaponMod(RAM_GAUNTLET, "ABALO", "A Manopla atinge criaturas próximas do impacto."),
 }
 CAMPAIGN_MODS = ("ricochet", "impact")
+MAGNETIC_MODS = ("reinforced_magnet", "double_charge")
 
 WEAPONS = (
     {"name": "PISTOLA", "interval": 0.28, "damage": 24, "pellets": 1,

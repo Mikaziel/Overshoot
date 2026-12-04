@@ -17,7 +17,7 @@ from overshoot.config import MAGNETIC, PISTOL
 from overshoot.cooling import CoolingLevel
 from overshoot.game import Game, MENU_STAGES, PAUSE_BACK_BUTTON, STAGE_ROWS
 from overshoot.stages import ReactorLevel
-from overshoot.world import Level, ReturnLevel
+from overshoot.world import Enemy, Level, ReturnLevel
 
 
 class StageSelectTests(unittest.TestCase):
@@ -51,11 +51,11 @@ class StageSelectTests(unittest.TestCase):
         self.assertEqual(game.active_weapon, MAGNETIC)
         game.update(.2)
         game.shoot()
-        self.assertIsNotNone(game.magnetic_charge)
+        self.assertEqual(len(game.magnetic_charges), 1)
         game.render()
         game.cooldown = 0
         game.shoot()
-        self.assertIsNone(game.magnetic_charge)
+        self.assertFalse(game.magnetic_charges)
         self.assertFalse(game.campaign_path.exists())
 
     def test_bench_charge_needs_two_clicks_and_cannot_damage_through_a_wall(self):
@@ -67,17 +67,17 @@ class StageSelectTests(unittest.TestCase):
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
         game.events()
         game.update(.01)
-        charge = game.magnetic_charge
+        charge, = game.magnetic_charges
         self.assertIsNotNone(charge)
         game.update(.5)
-        self.assertEqual(game.magnetic_charge, charge)
+        self.assertEqual(game.magnetic_charges, [charge])
         self.assertEqual(near.hp, near.max_hp)
         game.render()
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1))
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
         game.events()
         game.update(.01)
-        self.assertIsNone(game.magnetic_charge)
+        self.assertFalse(game.magnetic_charges)
         self.assertLess(near.hp, near.max_hp)
         self.assertEqual(behind.hp, behind.max_hp)
         self.assertEqual((game.shots_fired, game.shots_hit), (1, 1))
@@ -95,6 +95,40 @@ class StageSelectTests(unittest.TestCase):
         self.press(pygame.K_s)
         self.assertEqual(game.state, "stage_menu")
         self.assertFalse(game.campaign_path.exists())
+
+    def test_double_charge_can_hit_two_groups_and_detonate_early(self):
+        game = self.game
+        self.press(pygame.K_f)
+        self.press(pygame.K_b)
+        self.press(pygame.K_v)
+        self.assertEqual(game.weapon_mod(MAGNETIC), "double_charge")
+        for x in (12.5, 16.5):
+            game.px = x
+            game.cooldown = 0
+            with patch.object(game.level, "raycast") as raycast:
+                raycast.return_value.distance = 2
+                game.shoot()
+        self.assertEqual(len(game.magnetic_charges), 2)
+        self.press(pygame.K_v)
+        self.assertEqual(game.weapon_mod(MAGNETIC), "double_charge")
+
+        enemies = [Enemy("runner", x, y) for x, y in game.magnetic_charges]
+        game.level.enemies = enemies
+        game.cooldown = 0
+        game.shoot()
+        self.assertFalse(game.magnetic_charges)
+        self.assertTrue(all(enemy.hp < enemy.max_hp for enemy in enemies))
+        self.assertEqual((game.shots_fired, game.shots_hit), (2, 2))
+
+        game.cooldown = 0
+        with patch.object(game.level, "raycast") as raycast:
+            raycast.return_value.distance = 2
+            game.shoot()
+        self.assertEqual(len(game.magnetic_charges), 1)
+        game.cooldown = 0
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3))
+        game.events()
+        self.assertFalse(game.magnetic_charges)
 
     def test_all_stages_open_in_campaign_order_from_a_fresh_game(self):
         game = self.game

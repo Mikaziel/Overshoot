@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 0.9.19** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 0.9.20** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Jogar no Mac
 
@@ -31,7 +31,9 @@ concluir os seis ativos.
 Na **Volta ao Setor 07**, o registro do reator abre a oficina do
 Lançador Magnético. Na **Central de Refrigeração**, drene os corredores e
 use a válvula sinalizada para expor o Guardião enquanto a pressão sobe.
-Derrotá-lo libera **Ímã Reforçado**, que amplia o alcance da explosão.
+Derrotá-lo libera **Ímã Reforçado** e **Carga Dupla**. Use **V** com o
+Lançador equipado para alternar. Com Carga Dupla, o terceiro clique
+detona as duas cargas. O clique direito detona as cargas já fixadas.
 
 ## Controles
 
