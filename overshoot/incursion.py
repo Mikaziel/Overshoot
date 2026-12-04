@@ -75,6 +75,11 @@ class CellEscort:
 
 
 BET_POINTS = 350
+RISK_HEALTH_MULTIPLIER = 1.25
+RISK_CACHE_POINTS = 900
+RISK_CACHE_SHELLS = 12
+RISK_CACHE_HEALTH = 24
+RISK_CACHE_LABEL = "RESERVA DA ROTA DE RISCO"
 BET_TIME_LIMIT = 28
 ARENA_BETS = {
     "no_overload": ("SEM SOBRECARGA", "Conclua a próxima onda sem usar [Q]."),
@@ -134,6 +139,8 @@ class ArenaRun:
     bet_outcome: Optional[bool] = None
     bets_won: int = 0
     bets_failed: int = 0
+    risk_end: Optional[int] = None
+    risk_blocks: int = 0
     dash_until: float = -1
     swap_until: float = -1
     swap_weapon: Optional[int] = None

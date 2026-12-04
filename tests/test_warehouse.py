@@ -15,7 +15,7 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 
 import pygame
 
-from overshoot.config import (DASH_RECHARGE, EXTRACTION_INTERVAL, FAST_DASH_RECHARGE,
+from overshoot.config import (DASH_RECHARGE, ENEMIES, EXTRACTION_INTERVAL, FAST_DASH_RECHARGE,
                               OVERLOAD_MAX, OVERLOAD_PER_HIT, PISTOL, PULSE_RIFLE, RAM_GAUNTLET,
                               SENTINEL_REWARDS, SHOTGUN, STARTER_WEAPONS, UPGRADED_OVERLOAD_PER_HIT, WEAPONS)
 from overshoot.game import (ARENA_REPORT_BUTTON, ARENA_SUPPLIES, Game, INVENTORY_NEXT_WAVE, INVENTORY_ROWS,
@@ -637,6 +637,40 @@ class WarehouseTests(unittest.TestCase):
         self.clear_wave()
         self.assertEqual((game.wave, game.state, game.choice), (wave, "choice", "endless"))
 
+    def test_risk_block_strengthens_five_waves_and_awards_cache_once(self):
+        game = self.game
+        game.start("arena", arena=1)
+        self.reach_extraction(5)
+        game.render()
+        self.press(pygame.K_4)
+        self.assertEqual(game.arena_run.risk_end, 10)
+        self.assertIsNone(game.arena_run.bet)
+        game.choose(next(i for i, reward in enumerate(game.reward_offers) if reward in ARENA_SUPPLIES))
+        self.assertTrue(all(enemy.hp == enemy.max_hp and enemy.max_hp > ENEMIES[enemy.kind]["hp"]
+                            for enemy in game.level.enemies))
+        while game.wave < 10:
+            self.clear_wave()
+            self.assertEqual(game.arena_run.risk_blocks, 0)
+            game.choose(next(i for i, reward in enumerate(game.reward_offers) if reward in ARENA_SUPPLIES))
+
+        game.score, game.health, game.shells = 200, 50, 14
+        self.clear_wave()
+        self.assertEqual((game.score, game.health, game.shells), (1100, 74, 26))
+        self.assertEqual(game.arena_run.risk_blocks, 1)
+        self.assertIsNone(game.arena_run.risk_end)
+        self.assertFalse(game.check_wave_end())
+        self.assertEqual(game.score, 1100)
+        game.render()
+
+        self.press(pygame.K_s)
+        self.press(pygame.K_r)
+        self.assertEqual(game.arena_run.risk_blocks, 1)
+        self.assertEqual(game.score, 1100)
+        self.press(pygame.K_2)
+        game.choose(next(i for i, reward in enumerate(game.reward_offers) if reward in ARENA_SUPPLIES))
+        self.assertIsNone(game.arena_run.risk_end)
+        self.assertEqual(game.wave, 11)
+
     def test_arena_bet_applies_to_the_next_wave_and_awards_points_once(self):
         game = self.game
         for kind, fail, expected in (("no_overload", False, True), ("no_overload", True, False),
@@ -644,7 +678,7 @@ class WarehouseTests(unittest.TestCase):
             with self.subTest(bet=kind, fail=fail):
                 game.start("arena", arena=1)
                 self.reach_extraction(5)
-                self.assertEqual(len(game.choice_options()), 3)
+                self.assertEqual(len(game.choice_options()), 4)
                 game.arena_run.bet_offer = kind
                 self.press(pygame.K_3)
                 self.assertEqual(game.choice, "reward")

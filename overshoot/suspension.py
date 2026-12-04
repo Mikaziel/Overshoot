@@ -72,6 +72,7 @@ class IncursionSuspension:
                 "bet_offer": run.bet_offer,
                 "bets_won": run.bets_won,
                 "bets_failed": run.bets_failed,
+                "risk_blocks": run.risk_blocks,
             },
         }
 
@@ -124,7 +125,7 @@ def restore_run(data, owned, wave):
         if type(data[key]) is not bool:
             raise ValueError("Registro de contrato inválido")
     history = []
-    for acquired, label in sequence(data["history"], wave):
+    for acquired, label in sequence(data["history"], wave + wave // EXTRACTION_INTERVAL):
         if not isinstance(label, str) or not 1 <= len(label) <= 100:
             raise ValueError("Item do histórico inválido")
         history.append((integer(acquired, 1, wave), label))
@@ -144,6 +145,7 @@ def restore_run(data, owned, wave):
         bet_offer=choice(data["bet_offer"], tuple(ARENA_BETS)),
         bets_won=integer(data["bets_won"], 0, wave // EXTRACTION_INTERVAL),
         bets_failed=integer(data["bets_failed"], 0, wave // EXTRACTION_INTERVAL),
+        risk_blocks=integer(data.get("risk_blocks", 0), 0, wave // EXTRACTION_INTERVAL - 1),
     )
 
 

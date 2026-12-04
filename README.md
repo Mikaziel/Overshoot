@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 0.9.21** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 0.9.22** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Jogar no Mac
 
@@ -23,8 +23,9 @@ a seleção de grupo. Marque de duas a quatro criaturas com o clique ou
 **Espaço**. Cada grupo comporta um chefe ou Sabotador.
 
 Na **Incursão**, recompensas laranja têm um benefício e um custo.
-A extração aparece a cada cinco ondas. Nessa tela,
-**S** suspende a partida. **R** no seletor de arenas retoma a suspensão.
+A extração aparece a cada cinco ondas. A **Rota de Risco** aumenta em 25%
+a vida dos inimigos no bloco seguinte. Complete as cinco ondas para receber
+900 pontos, 12 cartuchos e até 24 de vida. Nessa tela, **S** suspende a partida. **R** no seletor de arenas retoma a suspensão.
 Após o resultado, **B** abre a ficha de combate. A partir da onda 11,
 as escoltas pedem que você acompanhe a célula e limpe seu caminho. Use
 **R** no painel de contratos da Incursão para renovar a lista após

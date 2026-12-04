@@ -28,7 +28,9 @@ from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
 from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, BET_POINTS, BET_TIME_LIMIT, CONTRACT_BY_KEY,
                         DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, DEFENSE_SECONDS, ESCORT_BLOCK_RANGE,
                         ESCORT_PLAYER_RANGE, ESCORT_SPEED, HEAVY_FIRE_DAMAGE, HEAVY_FIRE_INTERVAL,
-                        INCURSION_CONTRACTS, LIGHT_DASH_FACTOR, RELAY_SHELLS, TERMINAL_HIT_DAMAGE,
+                        INCURSION_CONTRACTS, LIGHT_DASH_FACTOR, RELAY_SHELLS, RISK_CACHE_HEALTH,
+                        RISK_CACHE_LABEL, RISK_CACHE_POINTS, RISK_CACHE_SHELLS, RISK_HEALTH_MULTIPLIER,
+                        TERMINAL_HIT_DAMAGE,
                         TERMINAL_INTEGRITY, ArenaBet, ArenaRun, CellEscort, IncursionBoard, TerminalDefense)
 from .records import (load_contract_progress, load_cooling_reward, load_incursion_board, load_rail_splits,
                       load_record, record_path, save_contracts, save_incursion_board, save_record, write_json)
@@ -716,6 +718,10 @@ class Game:
         if isinstance(self.level, SwitchingArena) and self.wave % len(WAVE_SIZES) == 1:
             self.level.set_layout(self.wave, self.actors())
         self.level.spawn_wave(self.wave, self.px, self.py)
+        if self.arena_run.risk_end is not None:
+            for enemy in self.level.enemies:
+                enemy.max_hp = math.ceil(enemy.max_hp * RISK_HEALTH_MULTIPLIER)
+                enemy.hp = enemy.max_hp
         plan = self.level.wave_plan(self.wave)
         self.arena_run.defense = (TerminalDefense(self.elapsed + DEFENSE_SECONDS)
                                   if plan.objective == "defense" else None)
@@ -732,7 +738,8 @@ class Game:
             alert = self.level.layout_hint(self.wave)
         if plan.objective == "mini_sentinel":
             alert = "ATRAIA A INVESTIDA CONTRA A COBERTURA DE METAL"
-        self.notify(f"{self.wave_label()} | {alert}", 3)
+        prefix = "RISCO | " if self.arena_run.risk_end is not None else ""
+        self.notify(f"{prefix}{self.wave_label()} | {alert}", 3)
 
     @property
     def terminal_defense(self):
@@ -782,6 +789,8 @@ class Game:
             if defense is not None:
                 self.arena_run.best_defense = max(self.arena_run.best_defense, defense.integrity)
             self.resolve_arena_bet(completed=True)
+            if self.arena_run.risk_end == self.wave:
+                self.complete_risk_block()
             self.projectiles.clear()
             self.level.barriers.clear()
             if self.waves_cleared % EXTRACTION_INTERVAL == 0:
@@ -791,6 +800,17 @@ class Game:
                 self.open_wave_rewards()
             return True
         return False
+
+    def complete_risk_block(self):
+        run = self.arena_run
+        run.risk_end = None
+        run.risk_blocks += 1
+        run.took_healing_reward = True
+        self.score += RISK_CACHE_POINTS
+        self.shells = min(60, self.shells + RISK_CACHE_SHELLS)
+        self.heal(RISK_CACHE_HEALTH)
+        run.history.append((self.wave, RISK_CACHE_LABEL))
+        self.audio.play("key")
 
     def break_arena_bet(self, condition):
         if self.arena_run is not None and self.arena_run.bet is not None:
@@ -927,9 +947,13 @@ class Game:
             return tuple(ARENA_REWARDS[key] for key in self.reward_offers)
         if self.choice == "mod":
             return tuple((MODS[key].name, MODS[key].detail) for key in self.mod_options())
-        if self.choice == "endless" and self.arena_run.bet_offer is not None:
-            title, detail = ARENA_BETS[self.arena_run.bet_offer]
-            return (*CHOICES["endless"], (f"APOSTAR · {title} (+{BET_POINTS} PTS)", detail))
+        if self.choice == "endless":
+            options = list(CHOICES["endless"])
+            if self.arena_run.bet_offer is not None:
+                title, detail = ARENA_BETS[self.arena_run.bet_offer]
+                options.append((f"APOSTAR · {title} (+{BET_POINTS} PTS)", detail))
+            options.append(("ROTA DE RISCO", "Cinco ondas com inimigos mais resistentes. Desbloqueia uma reserva."))
+            return options
         return CHOICES[self.choice]
 
     def mod_options(self):
@@ -991,8 +1015,10 @@ class Game:
             if index == 0:
                 self.finish("win")
             else:
-                if index == 2:
+                if index == 2 and self.arena_run.bet_offer is not None:
                     self.arena_run.bet = ArenaBet(self.arena_run.bet_offer, self.wave + 1)
+                elif index >= 2:
+                    self.arena_run.risk_end = self.wave + EXTRACTION_INTERVAL
                 self.open_wave_rewards()
         elif self.choice == "rail_route":
             branch = SortingLevel.routes[index]
@@ -1032,6 +1058,8 @@ class Game:
     def choice_rect(self, index):
         if self.choice == "loadout":
             return pygame.Rect(78, 86 + index * 38, 324, 34)
+        if self.choice == "endless":
+            return pygame.Rect(78, 88 + index * 32, 324, 30)
         return pygame.Rect(78, 97 + index * 42, 324, 36)
 
     def pause(self):
@@ -3183,6 +3211,9 @@ class Game:
                     label = "APOSTA | " + ARENA_BETS[bet.kind][0]
                 d.rect(self.screen, INK, (10, 35, 176, 11))
                 text(self.screen, label, (18, 36), 8, ORANGE)
+        elif self.arena_run is not None and self.arena_run.risk_end is not None:
+            d.rect(self.screen, INK, (10, 35, 176, 11))
+            text(self.screen, f"ROTA DE RISCO ATÉ A ONDA {self.arena_run.risk_end}", (18, 36), 8, ORANGE)
         d.rect(self.screen, INK, (366, 10, 104, 30))
         text(self.screen, f"BAIXAS {self.kills:02d}/{self.level.total_enemies}", (462, 13), 10, PAPER, "right")
         seconds = int(self.elapsed)
@@ -3588,8 +3619,11 @@ class Game:
         elif self.choice == "reward":
             text(self.screen, f"VIDA {self.health}  |  CARTUCHOS {self.shells}", (WIDTH // 2, 75), 9, MUTED, "center")
         elif self.choice == "endless":
-            text(self.screen, f"{self.score} PONTOS  |  AS ONDAS EXTRAS SAO MAIS FORTES",
-                 (WIDTH // 2, 75), 9, MUTED, "center")
+            recovered = self.arena_run.history and self.arena_run.history[-1] == (self.wave, RISK_CACHE_LABEL)
+            label = f"{self.score} PONTOS"
+            if recovered:
+                label += f"  |  RESERVA RECEBIDA (+{RISK_CACHE_POINTS} PTS)"
+            text(self.screen, label, (WIDTH // 2, 73), 9, PULSE if recovered else MUTED, "center")
         elif self.choice == "loadout":
             text(self.screen, f"SELECIONADA  {self.loadout.upper()}", (WIDTH // 2, 75), 9, MUTED, "center")
         elif self.choice == "new_campaign":
@@ -3603,7 +3637,8 @@ class Game:
             rect = self.choice_rect(index)
             crate = self.choice == "reward" and self.reward_offers[index] == "sentinel_crate"
             tradeoff = self.choice == "reward" and self.reward_offers[index] in ARENA_TRADEOFFS
-            row_accent = ORANGE if tradeoff else VIOLET if crate else accent
+            risk = self.choice == "endless" and label == "ROTA DE RISCO"
+            row_accent = ORANGE if tradeoff or risk else VIOLET if crate else accent
             d.rect(self.screen, (31, 48, 57) if rect.collidepoint(cursor) else (18, 30, 39), rect)
             d.rect(self.screen, row_accent, (rect.x, rect.y, 2, rect.h))
             text(self.screen, f"[{index + 1}] {label}", (rect.x + 13, rect.y + 5), 11, row_accent)
@@ -3621,7 +3656,8 @@ class Game:
                 rewards = self.arena_crate_rewards()
                 if len(rewards) == 1:
                     detail = f"Receba {WEAPONS[rewards[0]]['name']} para esta incursão."
-            text(self.screen, detail, (rect.x + 13, rect.y + 21), 8, PAPER)
+            detail_y = 18 if self.choice == "endless" else 21
+            text(self.screen, detail, (rect.x + 13, rect.y + detail_y), 8, PAPER)
         if self.choice == "endless" and self.arena_crate_rewards():
             text(self.screen, "CAIXA DA SENTINELA DISPONÍVEL AO CONTINUAR",
                  (WIDTH // 2, 219), 8, VIOLET, "center")
@@ -3630,8 +3666,10 @@ class Game:
             text(self.screen, label, (WIDTH // 2, 219), 8, PULSE, "center")
         if self.choice in ("endless", "reward"):
             next_extraction = (self.waves_cleared // EXTRACTION_INTERVAL + 1) * EXTRACTION_INTERVAL
-            text(self.screen, f"PROXIMA EXTRACAO NA ONDA {next_extraction}",
-                 (WIDTH // 2, 231), 9, MUTED, "center")
+            next_label = f"PRÓXIMA EXTRAÇÃO NA ONDA {next_extraction}"
+            if self.arena_run.risk_end is not None:
+                next_label = f"ROTA DE RISCO ATÉ A ONDA {self.arena_run.risk_end} | INIMIGOS +25% VIDA"
+            text(self.screen, next_label, (WIDTH // 2, 231), 9, MUTED, "center")
             next_wave = self.waves_cleared + 1
             alert = self.level.wave_plan(next_wave).alert
             if isinstance(self.level, SwitchingArena) and next_wave % len(WAVE_SIZES) == 1:
@@ -3844,8 +3882,8 @@ class Game:
                 y = 119 + row * 17
                 text(self.screen, ARENA_REWARDS[key][0], (252, y), 9, PAPER)
                 text(self.screen, str(run.activations[key]), (437, y), 9, PAPER, "right")
-            text(self.screen, f"APOSTAS  {run.bets_won} CUMPRIDAS  |  {run.bets_failed} FALHAS",
-                 (WIDTH // 2, 213), 9, MUTED, "center")
+            text(self.screen, f"APOSTAS  {run.bets_won} CUMPRIDAS  |  {run.bets_failed} FALHAS"
+                 f"  |  ROTAS DE RISCO: {run.risk_blocks}", (WIDTH // 2, 213), 9, MUTED, "center")
         else:
             history = run.history[::-1]
             first = self.arena_report_page * REPORT_PAGE_SIZE
