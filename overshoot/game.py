@@ -25,9 +25,10 @@ from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         ESCAPE_TARGET_HEALTH, ESCAPE_TARGET_KILLS, PRECISION_MIN_SHOTS,
                         PRECISION_PERCENT, SECTOR_TARGET_HEALTH, SECTOR_TARGET_SECONDS,
                         YARD_TARGET_SECONDS, ContractProgress)
-from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, BET_POINTS, BET_TIME_LIMIT, CONTRACT_BY_KEY,
+from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, BET_POINTS, BET_TIME_LIMIT, CONTRACT_BY_KEY,
                         DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, DEFENSE_SECONDS, ESCORT_BLOCK_RANGE,
-                        ESCORT_PLAYER_RANGE, ESCORT_SPEED, INCURSION_CONTRACTS, TERMINAL_HIT_DAMAGE,
+                        ESCORT_PLAYER_RANGE, ESCORT_SPEED, HEAVY_FIRE_DAMAGE, HEAVY_FIRE_INTERVAL,
+                        INCURSION_CONTRACTS, LIGHT_DASH_FACTOR, RELAY_SHELLS, TERMINAL_HIT_DAMAGE,
                         TERMINAL_INTEGRITY, ArenaBet, ArenaRun, CellEscort, IncursionBoard, TerminalDefense)
 from .records import (load_contract_progress, load_cooling_reward, load_incursion_board, load_rail_splits,
                       load_record, record_path, save_contracts, save_incursion_board, save_record, write_json)
@@ -66,6 +67,9 @@ ARENA_REWARDS = {
     "capacitor": ("CAPACITOR", "Cada acerto carrega 25 da Sobrecarga."),
     "dash_pulse": ("PULSO DO DASH", "1º acerto após o dash dá +12 de Sobrecarga."),
     "impact_swap": ("TROCA DE IMPACTO", "Acerte, troque de arma e acerte de novo: +25% de dano."),
+    "light_dash": ("DASH LEVE", "Recarga do dash −25% | Carga por acerto −25%."),
+    "shell_relay": ("ESTOQUE DE CAMPO", "+4 cartuchos por onda | Cura pela metade."),
+    "heavy_fire": ("FOGO PESADO", "Dano das armas +20% | Intervalo +25%."),
     "sentinel_crate": ("CAIXA DA SENTINELA", "Carabina ou Manopla por esta incursão (50% cada)."),
 }
 ARENA_SUPPLIES = ("health", "shells", "supplies")
@@ -670,6 +674,8 @@ class Game:
     def start_wave(self):
         self.wave += 1
         self.arena_run.start_wave(self.elapsed)
+        if self.has_tradeoff("shell_relay"):
+            self.shells = min(60, self.shells + RELAY_SHELLS)
         self.reward_offers = ()
         self.arena_mod_offers = ()
         self.burst_remaining = 0
@@ -831,10 +837,7 @@ class Game:
         self.discovered = set(saved.seen)
         self.level.pickups = [Pickup(kind, x, y) for kind, x, y in saved.pickups if not self.level.solid(x, y)]
         self.arena_run = saved.run
-        if "dash" in self.arena_run.upgrades:
-            self.dash_recharge = FAST_DASH_RECHARGE
-        if "capacitor" in self.arena_run.upgrades:
-            self.overload_per_hit = UPGRADED_OVERLOAD_PER_HIT
+        self.configure_arena_upgrades()
         self.rng.setstate(saved.rng_state)
         self.message_time = 0
         self.open_choice("endless")
@@ -844,16 +847,27 @@ class Game:
         self.state = "play"
         self.capture_mouse(True)
 
+    def has_tradeoff(self, key):
+        return self.arena_run is not None and key in self.arena_run.tradeoffs
+
+    def configure_arena_upgrades(self):
+        upgrades = self.arena_run.upgrades
+        self.dash_recharge = FAST_DASH_RECHARGE if "dash" in upgrades else DASH_RECHARGE
+        if self.has_tradeoff("light_dash"):
+            self.dash_recharge *= LIGHT_DASH_FACTOR
+        self.dash_cooldown = min(self.dash_cooldown, self.dash_recharge)
+        self.overload_per_hit = UPGRADED_OVERLOAD_PER_HIT if "capacitor" in upgrades else OVERLOAD_PER_HIT
+
     def available_arena_upgrades(self):
         upgrades = ["armament"]
         if self.arena_run.mods and (self.overload_charge < OVERLOAD_MAX or self.overheat > 0):
             upgrades.append("charge")
-        if self.dash_recharge == DASH_RECHARGE:
+        if "dash" not in self.arena_run.upgrades and self.dash_recharge != FAST_DASH_RECHARGE:
             upgrades.append("dash")
         if self.overload_per_hit == OVERLOAD_PER_HIT:
             upgrades.append("capacitor")
-        if self.arena_run is not None:
-            upgrades.extend(key for key in ("dash_pulse", "impact_swap") if key not in self.arena_run.upgrades)
+        upgrades.extend(key for key in ("dash_pulse", "impact_swap") if key not in self.arena_run.upgrades)
+        upgrades.extend(key for key in ARENA_TRADEOFFS if not self.has_tradeoff(key))
         return tuple(upgrades)
 
     def arena_crate_rewards(self):
@@ -906,22 +920,22 @@ class Game:
         if reward in ("health", "supplies"):
             self.arena_run.took_healing_reward = True
         if reward == "health":
-            self.health = min(100, self.health + 35)
+            self.heal(35)
         elif reward == "shells":
             self.shells = min(60, self.shells + 10)
         elif reward == "supplies":
-            self.health = min(100, self.health + 18)
+            self.heal(18)
             self.shells = min(60, self.shells + 4)
-        elif reward == "dash":
-            self.dash_recharge = FAST_DASH_RECHARGE
-            self.dash_cooldown = min(self.dash_cooldown, self.dash_recharge)
-        elif reward == "capacitor":
-            self.overload_per_hit = UPGRADED_OVERLOAD_PER_HIT
         elif reward == "charge":
             self.overload_charge = OVERLOAD_MAX
             self.overheat = 0
         if reward in ARENA_IMPROVEMENTS and reward not in self.arena_run.upgrades:
             self.arena_run.upgrades.add(reward)
+            self.configure_arena_upgrades()
+            self.arena_run.history.append((self.wave, ARENA_REWARDS[reward][0]))
+        elif reward in ARENA_TRADEOFFS and not self.has_tradeoff(reward):
+            self.arena_run.tradeoffs.add(reward)
+            self.configure_arena_upgrades()
             self.arena_run.history.append((self.wave, ARENA_REWARDS[reward][0]))
         self.start_wave()
 
@@ -1562,6 +1576,8 @@ class Game:
             return 0
         if enemy.burrow_recovery > 0 or enemy.drain_recovery > 0:
             amount *= 1.25
+        if isinstance(source, int) and self.has_tradeoff("heavy_fire"):
+            amount *= HEAVY_FIRE_DAMAGE
         if enemy.shield_blocks(self.px, self.py):
             enemy.alert = True
             if enemy.flash <= 0:
@@ -1627,6 +1643,8 @@ class Game:
     def gain_overload(self, amount):
         if self.overload_charge >= OVERLOAD_MAX:
             return
+        if self.has_tradeoff("light_dash"):
+            amount = round(amount * LIGHT_DASH_FACTOR)
         self.overload_charge = min(OVERLOAD_MAX, self.overload_charge + amount)
         if self.overload_charge == OVERLOAD_MAX:
             self.audio.play("ready", .4)
@@ -1678,6 +1696,8 @@ class Game:
         spec = WEAPONS[weapon]
         mod = self.weapon_mod(weapon)
         self.cooldown = .65 if mod == "quick_cycle" else spec["interval"]
+        if self.has_tradeoff("heavy_fire"):
+            self.cooldown *= HEAVY_FIRE_INTERVAL
         if weapon == MAGNETIC:
             self.use_magnetic_launcher()
         elif weapon == PULSE_RIFLE:
@@ -2621,6 +2641,13 @@ class Game:
                 alive.append(p)
         self.projectiles = alive
 
+    def heal(self, amount):
+        if self.has_tradeoff("shell_relay"):
+            amount //= 2
+        recovered = min(amount, 100 - self.health)
+        self.health += recovered
+        return recovered
+
     def collect_pickups(self):
         for item in self.level.pickups:
             if item.taken or math.hypot(item.x - self.px, item.y - self.py) > .52:
@@ -2628,9 +2655,9 @@ class Game:
             if item.kind == "health":
                 if self.health >= 100:
                     continue
-                self.health = min(100, self.health + 30)
+                recovered = self.heal(30)
                 self.medkits_used += 1
-                self.notify("KIT MEDICO +30", 2)
+                self.notify(f"KIT MEDICO +{recovered}", 2)
             elif item.kind == "shells":
                 if self.shells >= 60:
                     continue
@@ -3498,7 +3525,8 @@ class Game:
         for index, (label, detail) in enumerate(self.choice_options()):
             rect = self.choice_rect(index)
             crate = self.choice == "reward" and self.reward_offers[index] == "sentinel_crate"
-            row_accent = VIOLET if crate else accent
+            tradeoff = self.choice == "reward" and self.reward_offers[index] in ARENA_TRADEOFFS
+            row_accent = ORANGE if tradeoff else VIOLET if crate else accent
             d.rect(self.screen, (31, 48, 57) if rect.collidepoint(cursor) else (18, 30, 39), rect)
             d.rect(self.screen, row_accent, (rect.x, rect.y, 2, rect.h))
             text(self.screen, f"[{index + 1}] {label}", (rect.x + 13, rect.y + 5), 11, row_accent)

@@ -7,7 +7,7 @@ from random import Random
 
 from .checkpoints import OVERLOAD_VARIANTS, choice, coordinates, integer, number, sequence
 from .config import EXTRACTION_INTERVAL, MODS, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
-from .incursion import ARENA_BETS, ARENA_IMPROVEMENTS, ArenaRun
+from .incursion import ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, ArenaRun
 from .records import write_json
 from .world import GridLevel
 
@@ -62,6 +62,7 @@ class IncursionSuspension:
                 "damage": [run.damage[key] for key in DAMAGE_KEYS],
                 "history": run.history,
                 "upgrades": sorted(run.upgrades),
+                "tradeoffs": sorted(run.tradeoffs),
                 "mods": list(run.mods.values()),
                 "activations": [run.activations[key] for key in ARENA_IMPROVEMENTS],
                 "best_defense": run.best_defense,
@@ -133,6 +134,7 @@ def restore_run(data, owned, wave):
         damage=Counter({key: number(value, 0, COUNTER_MAX)
                         for key, value in zip(DAMAGE_KEYS, sequence(data["damage"], len(DAMAGE_KEYS)))}),
         upgrades={choice(key, ARENA_IMPROVEMENTS) for key in sequence(data["upgrades"], len(ARENA_IMPROVEMENTS))},
+        tradeoffs={choice(key, ARENA_TRADEOFFS) for key in sequence(data.get("tradeoffs", []), len(ARENA_TRADEOFFS))},
         activations=Counter({key: integer(value, 0, COUNTER_MAX) for key, value in zip(
             ARENA_IMPROVEMENTS, sequence(data["activations"], len(ARENA_IMPROVEMENTS)))}),
         best_defense=integer(data["best_defense"], 0, 100),

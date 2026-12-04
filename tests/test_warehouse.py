@@ -175,6 +175,31 @@ class WarehouseTests(unittest.TestCase):
             self.assertIn(tuple(map(int, point)), flow)
         game.render()
 
+    def test_tradeoffs_change_both_sides_and_remove_the_chosen_offer(self):
+        game = self.game
+        game.start("arena")
+        game.reward_offers = ("health", "light_dash", "shell_relay")
+        game.open_choice("reward")
+        game.render()
+        game.choose(1)
+        self.assertAlmostEqual(game.dash_recharge, DASH_RECHARGE * .75)
+        game.gain_overload(20)
+        self.assertEqual(game.overload_charge, 15)
+        self.assertNotIn("light_dash", game.available_arena_upgrades())
+        self.assertIn("dash", game.available_arena_upgrades())
+
+        game.apply_arena_reward("shell_relay")
+        self.assertEqual(game.shells, 16)
+        game.health = 60
+        game.apply_arena_reward("health")
+        self.assertEqual((game.health, game.shells), (77, 20))
+
+        game.apply_arena_reward("heavy_fire")
+        enemy = next(iter(game.level.enemies))
+        self.assertAlmostEqual(game.damage_enemy(enemy, 10, (0, 0, 0), 0, source=PISTOL), 12)
+        game.shoot()
+        self.assertAlmostEqual(game.cooldown, WEAPONS[PISTOL]["interval"] * 1.25)
+
     def test_suspend_and_resume_preserve_the_run_and_future_draws(self):
         game = self.game
         game.start("arena", arena=2)
@@ -182,6 +207,7 @@ class WarehouseTests(unittest.TestCase):
         game.health, game.shells = 62, 19
         game.arena_run.mods[SHOTGUN] = "concentrated"
         game.arena_run.upgrades.add("dash")
+        game.arena_run.tradeoffs.add("light_dash")
         game.arena_run.damage[SHOTGUN] = 81
         game.arena_run.history.append((4, "MOD · DISPARO CONCENTRADO"))
         game.overload_charge, game.overload_variant = 74, "guarda"
@@ -202,7 +228,7 @@ class WarehouseTests(unittest.TestCase):
         self.assertFalse(saved_path.exists())
         self.assertEqual((game.state, game.choice, game.selected_arena, game.wave), ("choice", "endless", 2, 5))
         self.assertEqual((game.health, game.shells, game.score), (62, 19, 500))
-        self.assertEqual((game.weapon_mod(SHOTGUN), game.dash_recharge), ("concentrated", FAST_DASH_RECHARGE))
+        self.assertEqual((game.weapon_mod(SHOTGUN), game.dash_recharge), ("concentrated", FAST_DASH_RECHARGE * .75))
         self.assertEqual((game.overload_charge, game.overload_variant), (74, "guarda"))
         self.assertEqual(game.arena_run.damage[SHOTGUN], 81)
         self.assertEqual(game.level.wave_plan(6), expected_plan)

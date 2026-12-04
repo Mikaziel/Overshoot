@@ -82,6 +82,11 @@ ARENA_BETS = {
     "speed": ("CONTRA O RELÓGIO", f"Conclua a próxima onda em até {BET_TIME_LIMIT} s."),
 }
 ARENA_IMPROVEMENTS = ("dash", "capacitor", "dash_pulse", "impact_swap")
+ARENA_TRADEOFFS = ("light_dash", "shell_relay", "heavy_fire")
+LIGHT_DASH_FACTOR = .75
+RELAY_SHELLS = 4
+HEAVY_FIRE_DAMAGE = 1.2
+HEAVY_FIRE_INTERVAL = 1.25
 DASH_PULSE_SECONDS = .9
 DASH_PULSE_CHARGE = 12
 SWAP_CHAIN_SECONDS = 2.5
@@ -112,6 +117,7 @@ class ArenaBet:
 class ArenaRun:
     damage: Counter = field(default_factory=Counter)
     upgrades: set = field(default_factory=set)
+    tradeoffs: set = field(default_factory=set)
     activations: Counter = field(default_factory=Counter)
     history: list = field(default_factory=list)
     mods: dict[int, str] = field(default_factory=dict)

@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 0.9.18** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 0.9.19** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Jogar no Mac
 
@@ -20,7 +20,8 @@ o iniciador prepara o ambiente e instala o Pygame na primeira execução.
 No **Treino**, use **F** para escolher outro encontro, **V** para alternar
 o mod e **R** para repetir com o mesmo equipamento.
 
-Na **Incursão**, a extração aparece a cada cinco ondas. Nessa tela,
+Na **Incursão**, recompensas laranja têm um benefício e um custo.
+A extração aparece a cada cinco ondas. Nessa tela,
 **S** suspende a partida. **R** no seletor de arenas retoma a suspensão.
 Após o resultado, **B** abre a ficha de combate. A partir da onda 11,
 as escoltas pedem que você acompanhe a célula e limpe seu caminho. Use
