@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 0.9.20** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 0.9.21** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Jogar no Mac
 
@@ -18,7 +18,9 @@ o iniciador prepara o ambiente e instala o Pygame na primeira execução.
 | **Contratos (C)** | Consulte os objetivos da campanha. Os contratos da Incursão ficam no seletor de arenas. |
 
 No **Treino**, use **F** para escolher outro encontro, **V** para alternar
-o mod e **R** para repetir com o mesmo equipamento.
+o mod e **R** para repetir com o mesmo equipamento. No seletor, **G** abre
+a seleção de grupo. Marque de duas a quatro criaturas com o clique ou
+**Espaço**. Cada grupo comporta um chefe ou Sabotador.
 
 Na **Incursão**, recompensas laranja têm um benefício e um custo.
 A extração aparece a cada cinco ondas. Nessa tela,

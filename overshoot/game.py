@@ -36,7 +36,8 @@ from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
 from .stages import ArenaLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
 from .suspension import IncursionSuspension, load_suspension, save_suspension
-from .training import TRAINING_HINTS, TRAINING_TARGETS, create_training_level
+from .training import (TRAINING_GROUP_HINT, TRAINING_GROUP_LIMIT, TRAINING_HINTS,
+                       TRAINING_SPECIAL, TRAINING_TARGETS, create_training_level)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ReturnLevel, ray_circle
 
 
@@ -124,6 +125,7 @@ STAGE_START_BUTTON = pygame.Rect(244, 219, 192, 28)
 BENCH_START_BUTTON = pygame.Rect(290, 19, 146, 23)
 TRAINING_ROWS = tuple(pygame.Rect(42 + index % 2 * 201, 50 + index // 2 * 20, 195, 18)
                       for index in range(len(TRAINING_TARGETS)))
+TRAINING_GROUP = pygame.Rect(286, 16, 152, 24)
 TRAINING_BACK = pygame.Rect(42, 234, 166, 25)
 TRAINING_START = pygame.Rect(272, 234, 166, 25)
 TRAINING_GAME_STATES = ("play", "win", "dead")
@@ -203,6 +205,7 @@ class Game:
         self.selected_stage = 0
         self.training_parent = self.bench_origin = "menu"
         self.training_selection = 0
+        self.training_group = None
         self.loadout = "fenda"
         self.reset()
         self.menu_time = 0.0
@@ -290,7 +293,7 @@ class Game:
             "CENTRAL. Abra as válvulas para drenar os corredores.",
         )[stage]
         if mode == "bench":
-            self.message = TRAINING_HINTS[bench_target]
+            self.message = TRAINING_GROUP_HINT if isinstance(bench_target, tuple) else TRAINING_HINTS[bench_target]
         self.message_time = 4.5
         self.projectiles = []
         self.particles = []
@@ -451,7 +454,8 @@ class Game:
     def open_training_menu(self):
         self.training_parent = self.state
         current = self.bench_target if self.state in TRAINING_GAME_STATES else None
-        self.training_selection = TRAINING_TARGETS.index(current)
+        self.training_group = list(current) if isinstance(current, tuple) else None
+        self.training_selection = TRAINING_TARGETS.index(current[0] if self.training_group else current)
         self.open_submenu("training_menu")
 
     def close_training_menu(self):
@@ -460,8 +464,26 @@ class Game:
         else:
             self.open_submenu(self.training_parent)
 
+    def toggle_training_group(self):
+        self.training_group = [] if self.training_group is None else None
+
+    def mark_training_target(self):
+        target = TRAINING_TARGETS[self.training_selection]
+        group = self.training_group
+        if group is None or target is None:
+            return
+        if target in group:
+            group.remove(target)
+        elif len(group) < TRAINING_GROUP_LIMIT and (
+                target not in TRAINING_SPECIAL or not any(kind in TRAINING_SPECIAL for kind in group)):
+            group.append(target)
+
     def start_training_selection(self):
         target = TRAINING_TARGETS[self.training_selection]
+        if self.training_group is not None:
+            if len(self.training_group) < 2:
+                return
+            target = tuple(self.training_group)
         if self.training_parent in TRAINING_GAME_STATES:
             self.change_bench_trial(target)
         else:
@@ -472,6 +494,10 @@ class Game:
         steps = {pygame.K_LEFT: -1, pygame.K_RIGHT: 1, pygame.K_UP: -2, pygame.K_DOWN: 2}
         if key in steps:
             self.training_selection = (self.training_selection + steps[key]) % len(TRAINING_TARGETS)
+        elif key == pygame.K_g:
+            self.toggle_training_group()
+        elif key == pygame.K_SPACE:
+            self.mark_training_target()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self.start_training_selection()
 
@@ -480,10 +506,13 @@ class Game:
             self.close_training_menu()
         elif TRAINING_START.collidepoint(cursor):
             self.start_training_selection()
+        elif TRAINING_GROUP.collidepoint(cursor):
+            self.toggle_training_group()
         else:
             for index, rect in enumerate(TRAINING_ROWS):
                 if rect.collidepoint(cursor):
                     self.training_selection = index
+                    self.mark_training_target()
                     break
 
     def stage_menu_key(self, key):
@@ -3078,7 +3107,11 @@ class Game:
         defense, escort = self.terminal_defense, self.cell_escort
         mini_sentinel = next((enemy for enemy in self.level.enemies if enemy.kind == "mini_sentinel"), None)
         if self.mode == "bench":
-            subtitle = "TREINO" if self.bench_target is None else ENEMIES[self.bench_target]["name"]
+            subtitle = "TREINO"
+            if isinstance(self.bench_target, tuple):
+                subtitle = "ENCONTRO MISTO"
+            elif self.bench_target is not None:
+                subtitle = ENEMIES[self.bench_target]["name"]
             objective = f"{self.shots_fired} TIROS  |  [F] ENCONTROS"
         elif defense is not None and not defense.secured:
             objective = f"{self.wave_label()}  |  DEFENDA O TERMINAL"
@@ -3459,19 +3492,28 @@ class Game:
         text = self.art.text
         cursor = self.virtual_mouse()
         text(self.screen, "TREINO", (42, 16), 23, PAPER)
-        text(self.screen, f"{len(TRAINING_TARGETS) - 1} CRIATURAS", (438, 27), 9, MUTED, "right")
+        group = self.training_group
+        group_label = "[G] GRUPO" if group is None else f"[G] GRUPO {len(group)}/{TRAINING_GROUP_LIMIT}"
+        self.menu_button(group_label, TRAINING_GROUP, CYAN if group is None else VIOLET)
         for index, (target, rect) in enumerate(zip(TRAINING_TARGETS, TRAINING_ROWS)):
             selected = index == self.training_selection
-            self.screen.fill((43, 59, 65) if rect.collidepoint(cursor) or selected else (24, 36, 45), rect)
+            marked = group is not None and target in group
+            self.screen.fill((43, 59, 65) if rect.collidepoint(cursor) or selected or marked else (24, 36, 45), rect)
             label = "ALVOS FIXOS" if target is None else ENEMIES[target]["name"]
-            color = CYAN if selected else VIOLET if target in BOSS_KINDS else PAPER
+            if marked:
+                label = "+ " + label
+            color = CYAN if selected else VIOLET if marked or target in BOSS_KINDS else PAPER
+            if group is not None and target is None:
+                color = MUTED
             if selected:
                 pygame.draw.rect(self.screen, CYAN, rect, 1)
             text(self.screen, label, (rect.x + 8, rect.y + 3), 9, color)
-        text(self.screen, TRAINING_HINTS[TRAINING_TARGETS[self.training_selection]],
-             (WIDTH // 2, 215), 9, PAPER, "center")
+        hint = TRAINING_HINTS[TRAINING_TARGETS[self.training_selection]]
+        if group is not None:
+            hint = "Clique ou Espaço: marque 2–4 criaturas. Máx. 1 chefe ou Sabotador."
+        text(self.screen, hint, (WIDTH // 2, 215), 9, PAPER, "center")
         self.menu_button("[ESC] VOLTAR", TRAINING_BACK, CYAN)
-        self.menu_button("[ENTER] INICIAR", TRAINING_START, VIOLET)
+        self.menu_button("[ENTER] INICIAR", TRAINING_START, VIOLET if group is None or len(group) >= 2 else MUTED)
 
     def draw_stage_menu(self):
         self.screen.fill(INK)

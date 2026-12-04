@@ -76,6 +76,53 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual((game.state, game.bench_target, game.health), ("play", "runner", 100))
         self.assertEqual(game.weapon_mod(PISTOL), "ricochet")
 
+    def test_group_selection_retry_and_completion(self):
+        game = self.game
+        self.click(MENU_TRAINING)
+        self.press(pygame.K_g)
+        self.click(TRAINING_ROWS[TRAINING_TARGETS.index("spitter")])
+        self.press(pygame.K_RETURN)
+        self.assertEqual(game.state, "training_menu")
+        self.click(TRAINING_ROWS[TRAINING_TARGETS.index("shield")])
+        game.render()
+        self.press(pygame.K_RETURN)
+        self.assertEqual(game.bench_target, ("spitter", "shield"))
+        self.assertEqual([enemy.kind for enemy in game.level.enemies], ["spitter", "shield"])
+        for enemy in game.level.enemies:
+            self.assertIn((int(enemy.x), int(enemy.y)), game.flow)
+        game.render()
+        self.press(pygame.K_f)
+        self.assertEqual(game.training_group, ["spitter", "shield"])
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_r)
+        self.assertEqual(len(game.level.enemies), 2)
+        shield = game.level.enemies[1]
+        game.px, game.py = shield.x - 1, shield.y
+        for enemy in game.level.enemies[:]:
+            game.damage_enemy(enemy, enemy.hp, CYAN, 0)
+            game.finish_shot(False)
+        self.assertEqual(game.state, "win")
+        self.assertFalse(game.campaign_path.exists())
+
+    def test_mixed_boss_keeps_its_native_mechanic(self):
+        game = self.game
+        self.click(MENU_TRAINING)
+        self.press(pygame.K_g)
+        self.click(TRAINING_ROWS[TRAINING_TARGETS.index("guardian")])
+        self.click(TRAINING_ROWS[TRAINING_TARGETS.index("sentinel")])
+        self.click(TRAINING_ROWS[TRAINING_TARGETS.index("runner")])
+        self.press(pygame.K_RETURN)
+        self.assertEqual(game.bench_target, ("guardian", "runner"))
+        boss = game.level.guardian
+        game.px, game.py = game.level.active_vent
+        game.update_enemies(1.01)
+        self.press(pygame.K_e)
+        self.assertTrue(boss.exposed)
+        game.damage_enemy(boss, boss.hp, CYAN, 0)
+        game.finish_shot(False)
+        self.assertEqual(game.state, "play")
+        self.assertEqual([enemy.kind for enemy in game.level.enemies], ["runner"])
+
     def test_guardian_uses_its_vent_without_unlocking_the_campaign_reward(self):
         game = self.game
         game.start("bench", bench_target="guardian")

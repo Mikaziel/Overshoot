@@ -1,13 +1,19 @@
 """Cenários de treino e suas condições iniciais."""
 
+import math
+
 from .cargo import SortingLevel
 from .config import BOSS_KINDS, ENEMIES
 from .cooling import CoolingLevel
 from .sentinel import MiniSentinel
 from .stages import BenchLevel, ReactorLevel
+from .world import Enemy
 
 
 TRAINING_TARGETS = (None, *(kind for kind in ENEMIES if kind not in BOSS_KINDS), *BOSS_KINDS)
+TRAINING_SPECIAL = (*BOSS_KINDS, "saboteur")
+TRAINING_GROUP_LIMIT = 4
+TRAINING_GROUP_HINT = "Use cobertura, separe o grupo e priorize as ameaças."
 TRAINING_HINTS = {
     None: "Compare dano e mods com alvos parados.",
     "runner": "Pratique manter distância e acertar alvos em movimento.",
@@ -28,6 +34,8 @@ TRAINING_HINTS = {
 
 
 def create_training_level(target):
+    if isinstance(target, tuple):
+        return create_training_group_level(target)
     if target == "sentinel":
         level = ReactorLevel()
         level.enemies.clear()
@@ -61,4 +69,27 @@ def create_training_level(target):
     if target is not None:
         level.total_enemies = len(level.enemies)
         level.pickups.clear()
+    return level
+
+
+def create_training_group_level(targets):
+    special = next((kind for kind in targets if kind in TRAINING_SPECIAL), None)
+    level = create_training_level(special)
+    if special is None:
+        level.enemies.clear()
+    level.pickups.clear()
+    field = level.flow_field(*level.spawn[:2])
+    protected = level.protected_cells()
+    cells = sorted((cell for cell in field if field[cell] >= 3 and cell not in protected),
+                   key=lambda cell: (abs(field[cell] - 5), cell))
+    for kind in targets:
+        if kind == special:
+            continue
+        for tx, ty in cells:
+            x, y = tx + .5, ty + .5
+            if (level.can_stand(x, y, ENEMIES[kind]["radius"])
+                    and all(math.hypot(x - enemy.x, y - enemy.y) >= 1.6 for enemy in level.enemies)):
+                level.enemies.append(Enemy(kind, x, y))
+                break
+    level.total_enemies = len(level.enemies)
     return level
