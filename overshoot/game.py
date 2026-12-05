@@ -3239,7 +3239,7 @@ class Game:
             subtitle += " / " + ("ILUMINACAO" if self.level.power == "lights" else "ELEVADOR")
         if self.mode == "stage":
             subtitle += " / AVULSA"
-        mod = self.weapon_mod(self.active_weapon) if self.mode in ("arena", "bench") else self.mod
+        mod = self.weapon_mod(weapon)
         if mod:
             subtitle += " / " + MODS[mod].name
         d.rect(self.screen, INK, (10, 10, 235, 24))
@@ -3314,6 +3314,8 @@ class Game:
                 hint = "CLIQUE PARA DETONAR"
             else:
                 hint = "MIRE NA SUPERFÍCIE E CLIQUE PARA FIXAR"
+                if self.mode == "bench" or self.cooling_reward:
+                    hint += "  |  [V] TROCAR MOD"
         if not hint and self.mode == "bench":
             hint = "[V] MOD   [R] REPETIR"
         if hint:

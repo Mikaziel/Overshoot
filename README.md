@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.1** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 

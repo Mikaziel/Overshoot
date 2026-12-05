@@ -2,7 +2,7 @@
 
 import os
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
@@ -10,7 +10,7 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 
 import pygame
 
-from overshoot.config import PISTOL, PULSE, PULSE_RIFLE, RAM_GAUNTLET, SHOTGUN, WEAPONS
+from overshoot.config import MAGNETIC, MODS, PISTOL, PULSE, PULSE_RIFLE, RAM_GAUNTLET, SHOTGUN, WEAPONS
 from overshoot.game import DAMAGE_POPUP_TIME, ENEMY_HEALTH_COLOR, FPS_RECT, Game
 from overshoot.world import Enemy
 
@@ -23,6 +23,31 @@ class CombatIndicatorTests(unittest.TestCase):
         self.game.px, self.game.py, self.game.angle = 4.5, 20.5, 0
         self.target = Enemy("brute", 6.5, 20.5, hp=300)
         self.game.level.enemies = [self.target]
+
+    def test_campaign_hud_follows_the_equipped_weapon_and_its_mod(self):
+        game = self.game
+        game.mod = "ricochet"
+
+        def labels():
+            with patch.object(game.art, "text", wraps=game.art.text) as draw_text:
+                game.draw_hud()
+            return [call.args[1] for call in draw_text.call_args_list]
+
+        self.assertIn(game.level.name + " / " + MODS["ricochet"].name, labels())
+        game.switch_weapon(1)
+        self.assertIn(game.level.name, labels())
+
+        game.weapon_slots[1] = MAGNETIC
+        game.cooling_reward = False
+        self.assertFalse(any("[V]" in label for label in labels()))
+        game.cooling_reward = True
+        game.cycle_magnetic_mod()
+        visible = labels()
+        self.assertIn(game.level.name + " / " + MODS["double_charge"].name, visible)
+        self.assertTrue(any("[V]" in label for label in visible))
+
+        game.magnetic_charges.append((4, 4))
+        self.assertFalse(any("[V]" in label for label in labels()))
 
     def test_pistol_shotgun_and_carbine_show_damage_per_hit(self):
         game = self.game
