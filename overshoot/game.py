@@ -172,7 +172,6 @@ class Game:
         self.fullscreen = False
         self.last_window_size = self.window.get_size()
         self.viewport = pygame.Rect(0, 0, *self.window.get_size())
-        self.sensitivity = MOUSE_SENSITIVITY
         self.score_path = Path(score_path) if score_path is not None else (
             None if headless else record_path())
         self.settings_path = self.score_path.with_name("settings.json") if self.score_path else None
@@ -2338,7 +2337,8 @@ class Game:
             self.audio.play("pump", .35)
         mouse_x, _ = pygame.mouse.get_rel()
         if not self.headless:
-            self.angle += max(-300, min(300, mouse_x)) * self.sensitivity
+            sensitivity = MOUSE_SENSITIVITY * (self.settings.mouse_sensitivity / 100)
+            self.angle += max(-300, min(300, mouse_x)) * sensitivity
         turn = int(pygame.K_RIGHT in self.keys) - int(pygame.K_LEFT in self.keys)
         self.angle = (self.angle + turn * 2.1 * dt) % math.tau
         dx, dy = self.movement_direction()

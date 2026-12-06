@@ -13,9 +13,11 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 
 import pygame
 
+from overshoot.config import MOUSE_SENSITIVITY
 from overshoot.game import MENU_SETTINGS, MINIMAP_RECT, PAUSE_SETTINGS, Game
-from overshoot.settings import Settings, load_settings
-from overshoot.settings_menu import INTERFACE_ROWS, SETTINGS_BACK, SETTINGS_TABS, SOUND_DIRECTION, SOUND_MUTE
+from overshoot.settings import SENSITIVITY_MAX, SENSITIVITY_MIN, Settings, load_settings
+from overshoot.settings_menu import (INTERFACE_ROWS, SENSITIVITY_MINUS, SENSITIVITY_PLUS,
+                                     SETTINGS_BACK, SETTINGS_TABS, SOUND_DIRECTION, SOUND_MUTE)
 
 
 class SettingsTests(unittest.TestCase):
@@ -129,6 +131,38 @@ class SettingsTests(unittest.TestCase):
         path.write_text(json.dumps({"volume": 120, "muted": True, "minimap": "desligado"}),
                         encoding="utf-8")
         self.assertEqual(load_settings(path), Settings(100, True, True))
+
+    def test_mouse_sensitivity_from_pause_changes_turn_and_survives_restart(self):
+        game = self.game
+        game.start()
+        self.press(pygame.K_ESCAPE)
+        self.click(PAUSE_SETTINGS)
+        self.click(SENSITIVITY_PLUS)
+        self.press(pygame.K_RIGHT)
+        self.click(SENSITIVITY_MINUS)
+        self.assertEqual(game.settings.mouse_sensitivity, 110)
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_ESCAPE)
+        self.assertEqual(game.state, "play")
+        game.angle = 0
+        with patch.object(game, "headless", False), patch("pygame.mouse.get_rel", return_value=(20, 0)):
+            game.update(0)
+        self.assertAlmostEqual(game.angle, 20 * MOUSE_SENSITIVITY * 1.1)
+        game.close()
+        self.game = Game(headless=True, score_path=self.score_path)
+        self.assertEqual(self.game.settings.mouse_sensitivity, 110)
+
+    def test_mouse_sensitivity_limits_and_invalid_preferences(self):
+        self.press(pygame.K_o)
+        for _ in range(20):
+            self.press(pygame.K_LEFT)
+        self.assertEqual(self.game.settings.mouse_sensitivity, SENSITIVITY_MIN)
+        for _ in range(20):
+            self.press(pygame.K_RIGHT)
+        self.assertEqual(self.game.settings.mouse_sensitivity, SENSITIVITY_MAX)
+        for value in (True, 0, 250, "100"):
+            self.game.settings_path.write_text(json.dumps({"mouse_sensitivity": value, "volume": 30}))
+            self.assertEqual(load_settings(self.game.settings_path), Settings(volume=30))
 
     def test_interface_toggles_and_damage_style_persist(self):
         game = self.game

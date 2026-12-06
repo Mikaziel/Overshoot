@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.2** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.3** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -63,7 +63,8 @@ pela manutenção sob luz de emergência.
 
 Ao tentar sair durante uma partida, **Esc** ou **Enter** cancela a saída
 e **S** confirma. Em **Configurações**, ajuste áudio, minimapa, indicadores de
-combate, FPS, balanço e clarões.
+combate, FPS, balanço e clarões. Em **Controles**, use **← / →** ou
+os botões **− / +** para ajustar a sensibilidade do mouse de 50% a 200%.
 
 ## Desenvolvimento
 

@@ -3,11 +3,13 @@
 import pygame
 
 from .config import CYAN, INK, MUTED, ORANGE, PAPER
-from .settings import DAMAGE_STYLES
+from .settings import DAMAGE_STYLES, SENSITIVITY_MAX, SENSITIVITY_MIN, SENSITIVITY_STEP
 
 
 SETTINGS_TABS = tuple(pygame.Rect(38 + index * 136, 52, 132, 24) for index in range(3))
 SETTINGS_BACK = pygame.Rect(38, 232, 166, 25)
+SENSITIVITY_MINUS = pygame.Rect(302, 199, 28, 22)
+SENSITIVITY_PLUS = pygame.Rect(400, 199, 28, 22)
 SOUND_MINUS = pygame.Rect(52, 132, 28, 25)
 SOUND_PLUS = pygame.Rect(400, 132, 28, 25)
 SOUND_LEVEL = pygame.Rect(88, 132, 304, 25)
@@ -42,6 +44,8 @@ class SettingsMenu:
     def key(self, game, key):
         if pygame.K_1 <= key <= pygame.K_3:
             self.section = key - pygame.K_1
+        elif self.section == 0 and key in (pygame.K_LEFT, pygame.K_RIGHT):
+            self.adjust_sensitivity(game, -1 if key == pygame.K_LEFT else 1)
         elif self.section == 1:
             if key == pygame.K_LEFT:
                 self.set_volume(game, game.settings.volume - 10)
@@ -63,6 +67,11 @@ class SettingsMenu:
                 return
         if SETTINGS_BACK.collidepoint(cursor):
             game.close_settings()
+        elif self.section == 0:
+            if SENSITIVITY_MINUS.collidepoint(cursor):
+                self.adjust_sensitivity(game, -1)
+            elif SENSITIVITY_PLUS.collidepoint(cursor):
+                self.adjust_sensitivity(game, 1)
         elif self.section == 1:
             if SOUND_MINUS.collidepoint(cursor):
                 self.set_volume(game, game.settings.volume - 10)
@@ -92,6 +101,13 @@ class SettingsMenu:
         game.update_settings(**{key: value})
 
     @staticmethod
+    def adjust_sensitivity(game, direction):
+        current = game.settings.mouse_sensitivity
+        value = max(SENSITIVITY_MIN, min(SENSITIVITY_MAX, current + direction * SENSITIVITY_STEP))
+        if value != current:
+            game.update_settings(mouse_sensitivity=value)
+
+    @staticmethod
     def set_volume(game, volume):
         volume = max(0, min(100, volume))
         if game.settings.volume != volume:
@@ -108,13 +124,18 @@ class SettingsMenu:
 
         pygame.draw.rect(screen, (23, 34, 42), (38, 86, 404, 140))
         if self.section == 0:
-            pygame.draw.line(screen, (72, 94, 98), (240, 95), (240, 211))
+            pygame.draw.line(screen, (72, 94, 98), (240, 93), (240, 193))
             for column, rows in enumerate(CONTROL_COLUMNS):
                 left = 51 + column * 198
                 for index, (action, key) in enumerate(rows):
-                    y = 94 + index * 15
+                    y = 93 + index * 13
                     text(screen, action, (left, y), 9, PAPER)
                     text(screen, key, (left + 181, y), 8, CYAN, "right")
+            pygame.draw.line(screen, (72, 94, 98), (51, 196), (428, 196))
+            text(screen, "Sensibilidade do mouse  [← →]", (51, 204), 10, PAPER)
+            text(screen, f"{game.settings.mouse_sensitivity}%", (365, 204), 11, CYAN, "center")
+            game.menu_button("−", SENSITIVITY_MINUS, CYAN)
+            game.menu_button("+", SENSITIVITY_PLUS, CYAN)
         elif self.section == 1:
             text(screen, "VOLUME DOS EFEITOS", (52, 104), 11, PAPER)
             text(screen, f"{game.settings.volume}%", (428, 104), 11, CYAN, "right")
