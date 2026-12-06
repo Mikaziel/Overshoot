@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.3** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.4** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -47,7 +47,8 @@ detona as duas cargas. O clique direito detona as cargas já fixadas.
 
 O **Centro de Comando** encerra a campanha. No terminal, escolha entre
 recuperar os registros e extrair pela doca ou cortar a energia e escapar
-pela manutenção sob luz de emergência.
+pela manutenção sob luz de emergência. Cada extração revela um final no
+seletor de fases. Você pode completar as duas rotas na campanha ou na fase avulsa.
 
 ## Controles
 

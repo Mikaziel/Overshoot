@@ -20,7 +20,7 @@ from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ES
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
                      RAM_GAUNTLET, RED, RETURN_RECHARGE, SENTINEL_CRATE_WAVES, SENTINEL_KINDS, SENTINEL_REWARDS, SHOTGUN,
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
-from .command import COMMAND_ENDINGS, COMMAND_OPTIONS, CommandLevel
+from .command import COMMAND_ENDINGS, COMMAND_ENDING_TITLES, COMMAND_OPTIONS, CommandLevel
 from .cooling import CoolingLevel, DRAIN_AMOUNT, DRAIN_RANGE, DRAIN_TICK
 from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         ESCAPE_TARGET_HEALTH, ESCAPE_TARGET_KILLS, PRECISION_MIN_SHOTS,
@@ -33,8 +33,8 @@ from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, BET_POI
                         RISK_CACHE_LABEL, RISK_CACHE_POINTS, RISK_CACHE_SHELLS, RISK_HEALTH_MULTIPLIER,
                         TERMINAL_HIT_DAMAGE,
                         TERMINAL_INTEGRITY, ArenaBet, ArenaRun, CellEscort, IncursionBoard, TerminalDefense)
-from .records import (load_contract_progress, load_cooling_reward, load_incursion_board, load_rail_splits,
-                      load_record, record_path, save_contracts, save_incursion_board, save_record, write_json)
+from .records import (load_contract_progress, load_incursion_board, load_rail_splits,
+                      load_record, load_unlock, record_path, save_contracts, save_incursion_board, save_record, write_json)
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
 from .stages import ArenaLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
@@ -197,7 +197,7 @@ class Game:
         self.rail_splits_path = self.score_path.with_name("rail-splits.json") if self.score_path else None
         self.rail_records = load_rail_splits(self.rail_splits_path) if self.rail_splits_path else {}
         self.cooling_reward_path = self.score_path.with_name("cooling-reward.json") if self.score_path else None
-        self.cooling_reward = load_cooling_reward(self.cooling_reward_path) if self.cooling_reward_path else False
+        self.cooling_reward = load_unlock(self.cooling_reward_path) if self.cooling_reward_path else False
         self.selected_arena = 0
         self.contract_path = self.score_path.with_name("contracts.json") if self.score_path else None
         self.contract_progress = (
@@ -205,6 +205,9 @@ class Game:
         self.contract_notice = ""
         self.campaign_path = (
             self.score_path.with_name("campaign.json") if persist_campaign and self.score_path else None)
+        self.ending_paths = {route: self.campaign_path.with_name(f"ending-{route}.json")
+                             for route in CommandLevel.routes} if self.campaign_path else {}
+        self.command_endings = {route for route, path in self.ending_paths.items() if load_unlock(path)}
         self.checkpoint = load_checkpoint(self.campaign_path) if self.campaign_path else None
         self.checkpoint_write_failed = False
         self.selected_stage = 0
@@ -219,6 +222,7 @@ class Game:
         self.mode = mode
         self.stage = stage
         self.bench_target = bench_target
+        self.ending_write_failed = False
         if mode == "arena":
             self.selected_arena = arena
             self.arena_seed = self.rng.getrandbits(64) if arena_seed is None else arena_seed
@@ -2244,11 +2248,24 @@ class Game:
             if complete:
                 self.award_contract(key, announce=False)
 
+    @property
+    def ending_count_label(self):
+        return f"FINAIS {len(self.command_endings)}/{len(CommandLevel.routes)}"
+
+    def record_command_ending(self, route):
+        path = self.ending_paths.get(route)
+        if route not in self.command_endings:
+            self.ending_write_failed = path is not None and not write_json(path, True)
+            if not self.ending_write_failed:
+                self.command_endings.add(route)
+
     def finish(self, state):
         self.state = state
         self.clear_play_input()
         self.capture_mouse(False)
         if state == "win":
+            if self.mode in ("campaign", "stage") and isinstance(self.level, CommandLevel) and self.level.can_extract:
+                self.record_command_ending(self.level.route)
             if self.mode == "campaign":
                 self.award_stage_contracts()
             self.score += max(0, 1500 - int(self.elapsed * 3)) + self.health * 5
@@ -3630,6 +3647,10 @@ class Game:
                 draw.rect(self.screen, accent, rect, 1)
             text(self.screen, str(index + 1), (60, rect.y + 3), 12, accent, "center")
             text(self.screen, level.name, (80, rect.y + 1), 10, PAPER)
+            if level is CommandLevel:
+                text(self.screen, self.ending_count_label, (rect.right - 8, rect.y + 1), 9, CYAN, "right")
+                briefing = "  /  ".join(COMMAND_ENDING_TITLES[route] if route in self.command_endings else "???"
+                                       for route in CommandLevel.routes)
             text(self.screen, briefing, (80, rect.y + 10), 8, MUTED)
         self.menu_button("[ESC] VOLTAR", STAGE_BACK_BUTTON, (140, 185, 181))
         self.menu_button("[ENTER] JOGAR", STAGE_START_BUTTON)
@@ -3682,7 +3703,9 @@ class Game:
             self.menu_button(label, INC_SUSPEND_BUTTON, VIOLET)
         if self.choice in ("endless", "arena_map") and self.suspension_notice:
             text(self.screen, self.suspension_notice, (WIDTH // 2, 38), 8, ORANGE, "center")
-        if self.choice == "power":
+        if self.choice == "command_route":
+            text(self.screen, self.ending_count_label, (WIDTH // 2, 75), 9, CYAN, "center")
+        elif self.choice == "power":
             route = {"lights": "ILUMINACAO", "lift": "ELEVADOR", None: "DESLIGADO"}[self.level.power]
             text(self.screen, f"CIRCUITO ATUAL  {route}", (WIDTH // 2, 75), 9, MUTED, "center")
         elif self.choice == "reward":
@@ -3850,7 +3873,11 @@ class Game:
         else:
             status = f"{self.kills:02d}/{self.level.total_enemies} BAIXAS"
         if self.state == "win" and isinstance(self.level, CommandLevel) and self.level.route is not None:
-            text(self.screen, COMMAND_ENDINGS[self.level.route], (WIDTH // 2, 100), 10, PULSE, "center")
+            label = COMMAND_ENDING_TITLES[self.level.route] + "  |  " + self.ending_count_label
+            if self.ending_write_failed:
+                label = "FALHA AO SALVAR O FINAL"
+            text(self.screen, label, (WIDTH // 2, 94), 9, ORANGE if self.ending_write_failed else CYAN, "center")
+            text(self.screen, COMMAND_ENDINGS[self.level.route], (WIDTH // 2, 107), 10, PULSE, "center")
         if can_retry:
             text(self.screen, CHECKPOINT_LABELS[self.checkpoint.point],
                  (WIDTH // 2, 100), 9, PULSE, "center")

@@ -9,6 +9,7 @@ COMMAND_OPTIONS = (
     ("RECUPERAR DADOS", "Abra o arquivo oeste. Copie os registros e saia pela doca."),
     ("CORTAR ENERGIA", "Ative a luz de emergência e escape pela manutenção a leste."),
 )
+COMMAND_ENDING_TITLES = {"data": "Última transmissão", "power": "Silêncio no Setor 07"}
 COMMAND_ENDINGS = {
     "data": "Os registros do Setor 07 saíram com você pela doca.",
     "power": "O complexo foi desligado. Você escapou pela manutenção.",

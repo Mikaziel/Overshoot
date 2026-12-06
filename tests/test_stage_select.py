@@ -14,7 +14,7 @@ import pygame
 
 from overshoot.cargo import CargoLevel, SortingLevel, YardLevel
 from overshoot.checkpoints import load_checkpoint
-from overshoot.command import CommandLevel
+from overshoot.command import COMMAND_ENDING_TITLES, CommandLevel
 from overshoot.config import CYAN, MAGNETIC, PISTOL
 from overshoot.cooling import CoolingLevel
 from overshoot.game import Game, MENU_STAGES, PAUSE_BACK_BUTTON, STAGE_ROWS
@@ -175,7 +175,18 @@ class StageSelectTests(unittest.TestCase):
 
     def test_final_phase_requires_the_selected_route_and_objective(self):
         game = self.game
-        for key, route, other in ((pygame.K_1, "data", "power"), (pygame.K_2, "power", "data")):
+        def check_menu(earned):
+            with patch.object(game.art, "text", wraps=game.art.text) as draw:
+                game.draw_stage_menu()
+            labels = [call.args[1] for call in draw.call_args_list]
+            self.assertIn(f"FINAIS {len(earned)}/2", labels)
+            self.assertIn("  /  ".join(COMMAND_ENDING_TITLES[key] if key in earned else "???"
+                                      for key in CommandLevel.routes), labels)
+
+        earned = set()
+        check_menu(earned)
+        for key, route, other in ((pygame.K_1, "data", "power"), (pygame.K_1, "data", "power"),
+                                  (pygame.K_2, "power", "data")):
             with self.subTest(route=route):
                 game.play_selected_stage(7)
                 level = game.level
@@ -193,6 +204,7 @@ class StageSelectTests(unittest.TestCase):
                 self.press(pygame.K_e)
                 self.press(key)
                 self.assertEqual(level.route, route)
+                self.assertEqual(game.command_endings, earned)
                 self.assertEqual(game.emergency_lighting, route == "power")
                 reach = level.flow_field(game.px, game.py)
                 self.assertIn(tuple(map(int, level.exit)), reach)
@@ -218,6 +230,24 @@ class StageSelectTests(unittest.TestCase):
                 self.assertEqual(game.kills, level.total_enemies)
                 game.render()
                 self.assertFalse(game.campaign_path.exists())
+                earned.add(route)
+                self.assertEqual(game.command_endings, earned)
+                check_menu(earned)
+        restored = Game(headless=True, mute=True, score_path=game.score_path)
+        self.addCleanup(restored.close)
+        self.assertEqual(restored.command_endings, {"data", "power"})
+
+    def test_ending_write_failure_does_not_count_as_a_saved_ending(self):
+        game = self.game
+        game.play_selected_stage(7)
+        game.level.choose_route("power")
+        game.level.enemies.clear()
+        game.px, game.py = game.level.exit
+        with patch("overshoot.game.write_json", return_value=False):
+            self.press(pygame.K_e)
+        self.assertTrue(game.ending_write_failed)
+        self.assertEqual(game.command_endings, set())
+        game.render()
 
     def clear_command_room(self):
         game = self.game
@@ -248,6 +278,7 @@ class StageSelectTests(unittest.TestCase):
         self.press(pygame.K_e)
         self.press(pygame.K_2)
         game.hurt(1000)
+        self.assertFalse(game.command_endings)
         game.retry()
         self.assertIsNone(game.level.route)
         self.assertEqual(game.stage, 7)
@@ -261,6 +292,8 @@ class StageSelectTests(unittest.TestCase):
         self.press(pygame.K_e)
         self.assertEqual(game.state, "win")
         self.assertIsNone(load_checkpoint(game.campaign_path))
+        self.assertEqual(game.command_endings, {"power"})
+        self.assertTrue(game.ending_paths["power"].exists())
         game.render()
         game.confirm_menu()
         self.assertEqual(game.state, "menu")
