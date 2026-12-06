@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.1** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.2** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -26,7 +26,8 @@ Na primeira execução, o iniciador usa a internet para instalar o Pygame. No Wi
 No **Treino**, use **F** para escolher outro encontro, **V** para alternar
 o mod e **R** para repetir com o mesmo equipamento. No seletor, **G** abre
 a seleção de grupo. Marque de duas a quatro criaturas com o clique ou
-**Espaço**. Cada grupo comporta um chefe ou Sabotador.
+**Espaço**. Cada grupo comporta no máximo um chefe ou Sabotador. Use **R**
+no seletor para sortear um grupo, ajuste a seleção e confirme com **Enter**.
 
 Na **Incursão**, recompensas laranja têm um benefício e um custo.
 A extração aparece a cada cinco ondas. A **Rota de Risco** aumenta em 25%

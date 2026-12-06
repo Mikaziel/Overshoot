@@ -13,8 +13,8 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 import pygame
 
 from overshoot.config import CYAN, ENEMIES, MAGNETIC, PISTOL
-from overshoot.game import Game, MENU_TRAINING, TRAINING_ROWS, TRAINING_START
-from overshoot.training import TRAINING_TARGETS
+from overshoot.game import Game, MENU_TRAINING, TRAINING_RANDOM, TRAINING_ROWS, TRAINING_START
+from overshoot.training import TRAINING_GROUP_LIMIT, TRAINING_SPECIAL, TRAINING_TARGETS
 
 
 class TrainingTests(unittest.TestCase):
@@ -75,6 +75,30 @@ class TrainingTests(unittest.TestCase):
         self.press(pygame.K_r)
         self.assertEqual((game.state, game.bench_target, game.health), ("play", "runner", 100))
         self.assertEqual(game.weapon_mod(PISTOL), "ricochet")
+
+    def test_random_group_can_be_previewed_edited_and_started(self):
+        game = self.game
+        self.click(MENU_TRAINING)
+        self.click(TRAINING_RANDOM)
+        self.assertIsNotNone(game.training_group)
+        sizes = set()
+        for _ in range(60):
+            self.press(pygame.K_r)
+            group = game.training_group
+            sizes.add(len(group))
+            self.assertEqual(game.state, "training_menu")
+            self.assertTrue(set(group) <= ENEMIES.keys())
+            self.assertEqual(len(group), len(set(group)))
+            self.assertLessEqual(sum(kind in TRAINING_SPECIAL for kind in group), 1)
+        self.assertEqual(sizes, set(range(2, TRAINING_GROUP_LIMIT + 1)))
+        first = group[0]
+        self.press(pygame.K_SPACE)
+        self.assertNotIn(first, group)
+        self.press(pygame.K_SPACE)
+        game.render()
+        self.press(pygame.K_RETURN)
+        self.assertEqual(game.bench_target, tuple(group))
+        self.assertCountEqual([enemy.kind for enemy in game.level.enemies], group)
 
     def test_group_selection_retry_and_completion(self):
         game = self.game

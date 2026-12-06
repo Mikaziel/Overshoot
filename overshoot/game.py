@@ -130,6 +130,7 @@ STAGE_START_BUTTON = pygame.Rect(244, 219, 192, 28)
 BENCH_START_BUTTON = pygame.Rect(290, 19, 146, 23)
 TRAINING_ROWS = tuple(pygame.Rect(42 + index % 2 * 201, 50 + index // 2 * 20, 195, 18)
                       for index in range(len(TRAINING_TARGETS)))
+TRAINING_RANDOM = pygame.Rect(147, 16, 133, 24)
 TRAINING_GROUP = pygame.Rect(286, 16, 152, 24)
 TRAINING_BACK = pygame.Rect(42, 234, 166, 25)
 TRAINING_START = pygame.Rect(272, 234, 166, 25)
@@ -473,6 +474,12 @@ class Game:
     def toggle_training_group(self):
         self.training_group = [] if self.training_group is None else None
 
+    def roll_training_group(self):
+        pool = [kind for kind in ENEMIES if kind not in TRAINING_SPECIAL]
+        pool.append(self.rng.choice(TRAINING_SPECIAL))
+        self.training_group = self.rng.sample(pool, self.rng.randint(2, TRAINING_GROUP_LIMIT))
+        self.training_selection = TRAINING_TARGETS.index(self.training_group[0])
+
     def mark_training_target(self):
         target = TRAINING_TARGETS[self.training_selection]
         group = self.training_group
@@ -502,6 +509,8 @@ class Game:
             self.training_selection = (self.training_selection + steps[key]) % len(TRAINING_TARGETS)
         elif key == pygame.K_g:
             self.toggle_training_group()
+        elif key == pygame.K_r:
+            self.roll_training_group()
         elif key == pygame.K_SPACE:
             self.mark_training_target()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
@@ -512,6 +521,8 @@ class Game:
             self.close_training_menu()
         elif TRAINING_START.collidepoint(cursor):
             self.start_training_selection()
+        elif TRAINING_RANDOM.collidepoint(cursor):
+            self.roll_training_group()
         elif TRAINING_GROUP.collidepoint(cursor):
             self.toggle_training_group()
         else:
@@ -3581,6 +3592,7 @@ class Game:
         text(self.screen, "TREINO", (42, 16), 23, PAPER)
         group = self.training_group
         group_label = "[G] GRUPO" if group is None else f"[G] GRUPO {len(group)}/{TRAINING_GROUP_LIMIT}"
+        self.menu_button("[R] SORTEAR", TRAINING_RANDOM, CYAN)
         self.menu_button(group_label, TRAINING_GROUP, CYAN if group is None else VIOLET)
         for index, (target, rect) in enumerate(zip(TRAINING_TARGETS, TRAINING_ROWS)):
             selected = index == self.training_selection
