@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.5** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.6** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -28,6 +28,8 @@ o mod e **R** para repetir com o mesmo equipamento. No seletor, **G** abre
 a seleção de grupo. Marque de duas a quatro criaturas com o clique ou
 **Espaço**. Cada grupo comporta no máximo um chefe ou Sabotador. Use **R**
 no seletor para sortear um grupo, ajuste a seleção e confirme com **Enter**.
+Ao vencer ou perder, compare seu tempo e precisão com a tentativa anterior
+contra as mesmas criaturas nesta sessão. Reiniciar no meio preserva a comparação.
 
 Na **Incursão**, recompensas laranja têm um benefício e um custo.
 A extração aparece a cada cinco ondas. A **Rota de Risco** aumenta em 25%

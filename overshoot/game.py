@@ -40,7 +40,7 @@ from .settings_menu import SettingsMenu
 from .stages import ArenaLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
 from .suspension import IncursionSuspension, load_suspension, save_suspension
 from .training import (TRAINING_GROUP_HINT, TRAINING_GROUP_LIMIT, TRAINING_HINTS,
-                       TRAINING_SPECIAL, TRAINING_TARGETS, create_training_level)
+                       TRAINING_SPECIAL, TRAINING_TARGETS, TrainingAttempt, create_training_level)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ReturnLevel, ray_circle
 
 
@@ -214,6 +214,7 @@ class Game:
         self.training_parent = self.bench_origin = "menu"
         self.training_selection = 0
         self.training_group = None
+        self.training_history = {}
         self.loadout = "fenda"
         self.reset()
         self.menu_time = 0.0
@@ -222,6 +223,7 @@ class Game:
         self.mode = mode
         self.stage = stage
         self.bench_target = bench_target
+        self.training_comparison = None
         self.ending_write_failed = False
         if mode == "arena":
             self.selected_arena = arena
@@ -2259,7 +2261,19 @@ class Game:
             if not self.ending_write_failed:
                 self.command_endings.add(route)
 
+    @property
+    def accuracy(self):
+        return round(self.shots_hit / max(1, self.shots_fired) * 100)
+
     def finish(self, state):
+        if self.mode == "bench" and self.bench_target is not None:
+            if self.training_comparison is not None:
+                return
+            target = self.bench_target
+            key = tuple(sorted(target)) if isinstance(target, tuple) else (target,)
+            current = TrainingAttempt(state, round(self.elapsed * 100), self.accuracy)
+            self.training_comparison = current, self.training_history.get(key)
+            self.training_history[key] = current
         self.state = state
         self.clear_play_input()
         self.capture_mouse(False)
@@ -3889,8 +3903,11 @@ class Game:
             text(self.screen, f"{self.escape_time:.1f} s DE SOBRA",
                  (WIDTH // 2, 100), 10, PULSE, "center")
         minutes, seconds = divmod(int(self.elapsed), 60)
-        text(self.screen, f"{status}   {minutes:02d}:{seconds:02d}   {self.score:05d} PONTOS",
-             (WIDTH // 2, 125), 10, PAPER, "center")
+        if self.training_comparison:
+            status_line = f"{status}   {self.score:05d} PONTOS"
+        else:
+            status_line = f"{status}   {minutes:02d}:{seconds:02d}   {self.score:05d} PONTOS"
+        text(self.screen, status_line, (WIDTH // 2, 125), 10, PAPER, "center")
         self.menu_button(button)
         if self.state == "pause":
             label = {"stage": "VOLTAR AS FASES", "arena": "VOLTAR AS ARENAS"}.get(self.mode, "VOLTAR AO MENU")
@@ -3901,9 +3918,12 @@ class Game:
             text(self.screen, "ESC / ENTER CONTINUAR     BACKSPACE / DELETE VOLTAR",
                  (WIDTH // 2, 236), 9, MUTED, "center")
         else:
-            accuracy = round(self.shots_hit / max(1, self.shots_fired) * 100)
-            detail = f"PRECISAO {accuracy}%"
-            if self.mode == "campaign":
+            detail = f"PRECISAO {self.accuracy}%"
+            if self.training_comparison:
+                current, previous = self.training_comparison
+                text(self.screen, f"ATUAL · {current.summary()}", (WIDTH // 2, 190), 9, PAPER, "center")
+                detail = f"ANTERIOR · {previous.summary()}" if previous else "PRIMEIRA TENTATIVA NESTE ENCONTRO"
+            elif self.mode == "campaign":
                 detail += f"   |   {len(self.completed_contracts)} CONTRATOS CONCLUIDOS"
             arena = self.mode == "arena"
             text(self.screen, detail, (WIDTH // 2, 191 if arena else 202), 9, MUTED, "center")

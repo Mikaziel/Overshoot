@@ -1,10 +1,12 @@
 """Cenários de treino e suas condições iniciais."""
 
+from dataclasses import dataclass
 import math
 
 from .cargo import SortingLevel
 from .config import BOSS_KINDS, ENEMIES
 from .cooling import CoolingLevel
+from .records import format_duration
 from .sentinel import MiniSentinel
 from .stages import BenchLevel, ReactorLevel
 from .world import Enemy
@@ -31,6 +33,17 @@ TRAINING_HINTS = {
     "machinist": "Atraia o pulso do Maquinista para um receptor.",
     "guardian": "Abra a válvula marcada durante o aviso de pressão.",
 }
+
+
+@dataclass(frozen=True)
+class TrainingAttempt:
+    outcome: str
+    centiseconds: int
+    accuracy: int
+
+    def summary(self):
+        result = "VITÓRIA" if self.outcome == "win" else "DERROTA"
+        return f"{result}   {format_duration(self.centiseconds)}   {self.accuracy}% DE PRECISÃO"
 
 
 def create_training_level(target):

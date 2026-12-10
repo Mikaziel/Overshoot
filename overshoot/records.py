@@ -10,6 +10,12 @@ from .contracts import CONTRACTS, LEGACY_CONTRACT_BOARDS, ContractProgress
 from .incursion import CONTRACT_BY_KEY, IncursionBoard
 
 
+def format_duration(centiseconds):
+    minutes, remainder = divmod(centiseconds, 6000)
+    seconds, fraction = divmod(remainder, 100)
+    return f"{minutes:02d}:{seconds:02d},{fraction:02d}"
+
+
 def record_path():
     if sys.platform == "darwin":
         root = Path.home() / "Library" / "Application Support"

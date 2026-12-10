@@ -128,6 +128,41 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(game.state, "win")
         self.assertFalse(game.campaign_path.exists())
 
+    def test_results_compare_finished_attempts_against_the_same_creatures(self):
+        game = self.game
+        group = ("runner", "spitter")
+        game.start("bench", bench_target=group)
+        game.elapsed, game.shots_hit, game.shots_fired = 61.25, 3, 4
+        game.hurt(1000)
+        with patch.object(game.art, "text", wraps=game.art.text) as draw:
+            game.render()
+        labels = [call.args[1] for call in draw.call_args_list]
+        self.assertIn("ATUAL · DERROTA   01:01,25   75% DE PRECISÃO", labels)
+        self.assertIn("PRIMEIRA TENTATIVA NESTE ENCONTRO", labels)
+
+        self.press(pygame.K_r)
+        self.assertIsNone(game.training_comparison)
+        game.elapsed = 90
+        self.press(pygame.K_r)
+        game.start("bench", bench_target="runner")
+        game.hurt(1000)
+        self.assertIsNone(game.training_comparison[1])
+
+        game.start("bench", bench_target=tuple(reversed(group)))
+        game.elapsed = 9.5
+        game.level.enemies.clear()
+        game.finish_shot(False)
+        with patch.object(game.art, "text", wraps=game.art.text) as draw:
+            game.render()
+        labels = [call.args[1] for call in draw.call_args_list]
+        self.assertIn("ATUAL · VITÓRIA   00:09,50   0% DE PRECISÃO", labels)
+        self.assertIn("ANTERIOR · DERROTA   01:01,25   75% DE PRECISÃO", labels)
+        game.finish_shot(False)
+        self.press(pygame.K_r)
+        game.hurt(1000)
+        previous = game.training_comparison[1]
+        self.assertEqual((previous.outcome, previous.centiseconds, previous.accuracy), ("win", 950, 0))
+
     def test_mixed_boss_keeps_its_native_mechanic(self):
         game = self.game
         self.click(MENU_TRAINING)
