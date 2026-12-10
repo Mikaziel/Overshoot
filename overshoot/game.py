@@ -3699,8 +3699,12 @@ class Game:
             label = "[S] SUBSTITUIR PARTIDA SALVA" if self.confirm_suspend_replace else "[S] SUSPENDER INCURSÃO"
             self.menu_button(label, INC_SUSPEND_BUTTON, VIOLET)
         elif self.choice == "arena_map" and self.suspended_incursion is not None:
-            label = f"[R] RETOMAR · ONDA {self.suspended_incursion.wave}"
-            self.menu_button(label, INC_SUSPEND_BUTTON, VIOLET)
+            saved = self.suspended_incursion
+            self.menu_button(f"[R] RETOMAR · ONDA {saved.wave} CONCLUÍDA", INC_SUSPEND_BUTTON, VIOLET)
+            text(self.screen, f"{ARENA_LEVELS[saved.arena].name}  |  VIDA {saved.health}",
+                 (WIDTH // 2, 72), 9, PAPER, "center")
+            weapons = "    ".join(f"{slot} · {WEAPONS[key]['name']}" for slot, key in enumerate(saved.slots, 1))
+            text(self.screen, weapons, (WIDTH // 2, 84), 8, MUTED, "center")
         if self.choice in ("endless", "arena_map") and self.suspension_notice:
             text(self.screen, self.suspension_notice, (WIDTH // 2, 38), 8, ORANGE, "center")
         if self.choice == "command_route":

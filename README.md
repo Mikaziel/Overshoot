@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.4** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.5** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -32,7 +32,7 @@ no seletor para sortear um grupo, ajuste a seleção e confirme com **Enter**.
 Na **Incursão**, recompensas laranja têm um benefício e um custo.
 A extração aparece a cada cinco ondas. A **Rota de Risco** aumenta em 25%
 a vida dos inimigos no bloco seguinte. Complete as cinco ondas para receber
-900 pontos, 12 cartuchos e até 24 de vida. Nessa tela, **S** suspende a partida. **R** no seletor de arenas retoma a suspensão.
+900 pontos, 12 cartuchos e até 24 de vida. Nessa tela, **S** suspende a partida. O seletor de arenas mostra a arena salva, a última onda concluída, a vida e as duas armas equipadas. Pressione **R** para retomar.
 Após o resultado, **B** abre a ficha de combate. A partir da onda 11,
 as escoltas pedem que você acompanhe a célula e limpe seu caminho. Use
 **R** no painel de contratos da Incursão para renovar a lista após

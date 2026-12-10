@@ -205,6 +205,8 @@ class WarehouseTests(unittest.TestCase):
         game.start("arena", arena=2)
         self.reach_extraction(5)
         game.health, game.shells = 62, 19
+        game.arena_sentinel_weapons = [RAM_GAUNTLET]
+        game.weapon_slots = [RAM_GAUNTLET, SHOTGUN]
         game.arena_run.mods[SHOTGUN] = "concentrated"
         game.arena_run.upgrades.add("dash")
         game.arena_run.tradeoffs.add("light_dash")
@@ -224,6 +226,14 @@ class WarehouseTests(unittest.TestCase):
 
         self.game = game = Game(headless=True, mute=True, seed=71, score_path=self.scores)
         self.press(pygame.K_i)
+        before = saved_path.read_bytes()
+        with patch.object(game.art, "text", wraps=game.art.text) as draw:
+            game.render()
+        labels = [call.args[1] for call in draw.call_args_list]
+        self.assertIn("[R] RETOMAR · ONDA 5 CONCLUÍDA", labels)
+        self.assertIn(f"{SwitchingArena.name}  |  VIDA 62", labels)
+        self.assertIn(f"1 · {WEAPONS[RAM_GAUNTLET]['name']}    2 · {WEAPONS[SHOTGUN]['name']}", labels)
+        self.assertEqual(saved_path.read_bytes(), before)
         self.press(pygame.K_r)
         self.assertFalse(saved_path.exists())
         self.assertEqual((game.state, game.choice, game.selected_arena, game.wave), ("choice", "endless", 2, 5))
