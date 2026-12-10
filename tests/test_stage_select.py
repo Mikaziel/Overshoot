@@ -18,6 +18,7 @@ from overshoot.command import COMMAND_ENDING_TITLES, CommandLevel
 from overshoot.config import CYAN, MAGNETIC, PISTOL
 from overshoot.cooling import CoolingLevel
 from overshoot.game import Game, MENU_STAGES, PAUSE_BACK_BUTTON, STAGE_ROWS
+from overshoot.records import load_stage_times
 from overshoot.stages import ReactorLevel
 from overshoot.world import Enemy, Level, ReturnLevel
 
@@ -172,6 +173,77 @@ class StageSelectTests(unittest.TestCase):
         game.hurt(1000)
         self.press(pygame.K_ESCAPE)
         self.assertEqual(game.state, "stage_menu")
+
+    def test_stage_menu_remembers_fastest_finish_per_stage(self):
+        game = self.game
+        self.press(pygame.K_f)
+        self.press(pygame.K_1)
+        game.elapsed = 62.33
+        game.pause()
+        game.update(90)
+        self.press(pygame.K_ESCAPE)
+        game.level.enemies.clear()
+        game.kills = game.level.total_enemies
+        game.level.open_gate()
+        game.px, game.py = game.level.exit
+        game.update(.01)
+        self.assertEqual(game.state, "win")
+        self.assertEqual(game.stage_time_notice, "NOVO RECORDE 01:02,34")
+        self.press(pygame.K_RETURN)
+        for stage in range(1, len(STAGE_ROWS)):
+            self.press(pygame.K_1 + stage)
+            game.elapsed = stage + .25
+            game.finish("win")
+            self.press(pygame.K_RETURN)
+        bests = game.stage_times.copy()
+        self.assertEqual(len(bests), len(STAGE_ROWS))
+        self.assertEqual(bests["sector"], 6234)
+        self.assertEqual(bests["command"], 725)
+        self.assertFalse(game.campaign_path.exists())
+
+        restored = Game(headless=True, mute=True, score_path=game.score_path)
+        self.addCleanup(restored.close)
+        restored.open_submenu("stage_menu")
+        with patch.object(restored.art, "text", wraps=restored.art.text) as draw:
+            restored.render()
+        labels = [call.args[1] for call in draw.call_args_list]
+        self.assertEqual(restored.stage_times, bests)
+        self.assertIn("MELHOR 01:02,34", labels)
+        self.assertIn("MELHOR 00:07,25", labels)
+        self.assertIn("FINAIS 0/2", labels)
+        for elapsed, expected in ((78.0, "MELHOR TEMPO 01:02,34"),
+                                  (62.34, "MELHOR TEMPO 01:02,34"),
+                                  (58.25, "NOVO RECORDE 00:58,25")):
+            restored.play_selected_stage(0)
+            restored.elapsed = elapsed
+            restored.finish("win")
+            self.assertEqual(restored.stage_time_notice, expected)
+        game.play_selected_stage(0)
+        game.elapsed = 60
+        game.finish("win")
+        self.assertEqual(game.stage_time_notice, "MELHOR TEMPO 00:58,25")
+        self.assertEqual(load_stage_times(game.stage_times_path), dict(bests, sector=5825))
+
+    def test_death_other_modes_and_save_failure_do_not_set_a_stage_record(self):
+        game = self.game
+        game.play_selected_stage(0)
+        game.elapsed = 4
+        game.hurt(1000)
+        for mode in ("campaign", "bench", "arena"):
+            game.start(mode)
+            game.elapsed = 8
+            game.finish("win")
+        self.assertFalse(game.stage_times_path.exists())
+        game.play_selected_stage(0)
+        game.elapsed = 10
+        game.stage_times_path.mkdir()
+        game.finish("win")
+        self.assertEqual(game.stage_time_notice, "FALHA AO SALVAR O TEMPO")
+        self.assertEqual(game.stage_times, {})
+        self.press(pygame.K_RETURN)
+        with patch.object(game.art, "text", wraps=game.art.text) as draw:
+            game.render()
+        self.assertEqual([call.args[1] for call in draw.call_args_list].count("SEM TEMPO"), len(STAGE_ROWS))
 
     def test_final_phase_requires_the_selected_route_and_objective(self):
         game = self.game

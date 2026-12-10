@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.6** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.7** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -18,7 +18,7 @@ Na primeira execução, o iniciador usa a internet para instalar o Pygame. No Wi
 | Menu | O que jogar |
 |---|---|
 | **Campanha** | Oito fases com checkpoints. **Continuar** retoma o último ponto salvo. |
-| **Fases (F)** | Abra uma fase avulsa com **1–8**. |
+| **Fases (F)** | Abra uma fase avulsa com **1–8**. O seletor guarda seu melhor tempo de conclusão em cada fase. |
 | **Treino (T)** | Teste armas e mods com alvos fixos, uma criatura ou encontros em grupo. |
 | **Incursão (I)** | Escolha Arena 07, Armazém ou Câmara de Comutação e enfrente ondas com recompensas entre elas. |
 | **Contratos (C)** | Consulte os objetivos da campanha. Os contratos da Incursão ficam no seletor de arenas. |

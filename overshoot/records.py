@@ -1,8 +1,10 @@
 """Recorde da arena em um arquivo local fora da pasta do jogo."""
 
+from contextlib import closing
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 from tempfile import NamedTemporaryFile
 
@@ -60,6 +62,35 @@ def load_rail_splits(path):
         return {}
     return {key: value for key, value in values.items()
             if type(value) is int and 0 < value <= 100_000_000}
+
+
+def load_stage_times(path):
+    try:
+        if path.is_file():
+            with closing(sqlite3.connect(path)) as db:
+                rows = db.execute("SELECT stage, best FROM stage_times WHERE typeof(best) = 'integer' AND best > 0")
+                return dict(rows)
+    except (OSError, sqlite3.Error):
+        pass
+    return {}
+
+
+def save_stage_time(path, stage, centiseconds):
+    """Devolve (melhor tempo, bateu o recorde) após confirmar a gravação."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS stage_times "
+                       "(stage TEXT PRIMARY KEY, best INTEGER NOT NULL CHECK(best > 0))")
+            changed = db.execute(
+                "INSERT INTO stage_times (stage, best) VALUES (?, ?) "
+                "ON CONFLICT(stage) DO UPDATE SET best = excluded.best WHERE excluded.best < stage_times.best",
+                (stage, centiseconds),
+            ).rowcount
+            best, = db.execute("SELECT best FROM stage_times WHERE stage = ?", (stage,)).fetchone()
+            return best, bool(changed)
+    except (OSError, sqlite3.Error):
+        return None
 
 
 def incursion_keys(values):

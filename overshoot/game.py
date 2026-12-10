@@ -33,8 +33,9 @@ from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, BET_POI
                         RISK_CACHE_LABEL, RISK_CACHE_POINTS, RISK_CACHE_SHELLS, RISK_HEALTH_MULTIPLIER,
                         TERMINAL_HIT_DAMAGE,
                         TERMINAL_INTEGRITY, ArenaBet, ArenaRun, CellEscort, IncursionBoard, TerminalDefense)
-from .records import (load_contract_progress, load_incursion_board, load_rail_splits,
-                      load_record, load_unlock, record_path, save_contracts, save_incursion_board, save_record, write_json)
+from .records import (format_duration, load_contract_progress, load_incursion_board, load_rail_splits,
+                      load_record, load_stage_times, load_unlock, record_path, save_contracts,
+                      save_incursion_board, save_record, save_stage_time, write_json)
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
 from .stages import ArenaLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
@@ -112,6 +113,7 @@ CHOICE_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4)
 CAMPAIGN_LEVELS = (Level, ReactorLevel, CargoLevel, YardLevel, SortingLevel, ReturnLevel, CoolingLevel, CommandLevel)
 RETURN_STAGE = 5
 NEXT_CHECKPOINT = ("sublevel", "cargo", "yard", "sorting", "return", "cooling", "command")
+STAGE_RECORD_KEYS = ("sector", *NEXT_CHECKPOINT)
 ENTRY_STAGES = {point: stage for stage, point in enumerate(NEXT_CHECKPOINT, start=1)}
 STAGE_BRIEFINGS = (
     "Encontre o cartao e libere a saida.",
@@ -205,6 +207,8 @@ class Game:
         self.contract_notice = ""
         self.campaign_path = (
             self.score_path.with_name("campaign.json") if persist_campaign and self.score_path else None)
+        self.stage_times_path = self.campaign_path.with_name("stage-times.sqlite3") if self.campaign_path else None
+        self.stage_times = {}
         self.ending_paths = {route: self.campaign_path.with_name(f"ending-{route}.json")
                              for route in CommandLevel.routes} if self.campaign_path else {}
         self.command_endings = {route for route, path in self.ending_paths.items() if load_unlock(path)}
@@ -224,6 +228,7 @@ class Game:
         self.stage = stage
         self.bench_target = bench_target
         self.training_comparison = None
+        self.stage_time_notice = ""
         self.ending_write_failed = False
         if mode == "arena":
             self.selected_arena = arena
@@ -350,6 +355,8 @@ class Game:
             self.start_wave()
 
     def open_submenu(self, state):
+        if state == "stage_menu" and self.stage_times_path:
+            self.stage_times = load_stage_times(self.stage_times_path)
         self.capture_mouse(False)
         self.clear_play_input()
         self.state = state
@@ -2261,11 +2268,30 @@ class Game:
             if not self.ending_write_failed:
                 self.command_endings.add(route)
 
+    def record_stage_time(self):
+        key = STAGE_RECORD_KEYS[self.stage]
+        elapsed = max(1, round(self.elapsed * 100))
+        if self.stage_times_path:
+            result = save_stage_time(self.stage_times_path, key, elapsed)
+            if result is None:
+                self.stage_time_notice = "FALHA AO SALVAR O TEMPO"
+                return
+            best, improved = result
+        else:
+            previous = self.stage_times.get(key)
+            improved = previous is None or elapsed < previous
+            best = elapsed if improved else previous
+        self.stage_times[key] = best
+        label = "NOVO RECORDE" if improved else "MELHOR TEMPO"
+        self.stage_time_notice = f"{label} {format_duration(best)}"
+
     @property
     def accuracy(self):
         return round(self.shots_hit / max(1, self.shots_fired) * 100)
 
     def finish(self, state):
+        if self.mode == "stage" and self.state in ("dead", "win"):
+            return
         if self.mode == "bench" and self.bench_target is not None:
             if self.training_comparison is not None:
                 return
@@ -2280,6 +2306,8 @@ class Game:
         if state == "win":
             if self.mode in ("campaign", "stage") and isinstance(self.level, CommandLevel) and self.level.can_extract:
                 self.record_command_ending(self.level.route)
+            if self.mode == "stage" and self.elapsed > 0:
+                self.record_stage_time()
             if self.mode == "campaign":
                 self.award_stage_contracts()
             self.score += max(0, 1500 - int(self.elapsed * 3)) + self.health * 5
@@ -3661,8 +3689,11 @@ class Game:
                 draw.rect(self.screen, accent, rect, 1)
             text(self.screen, str(index + 1), (60, rect.y + 3), 12, accent, "center")
             text(self.screen, level.name, (80, rect.y + 1), 10, PAPER)
+            best = self.stage_times.get(STAGE_RECORD_KEYS[index])
+            label = f"MELHOR {format_duration(best)}" if best is not None else "SEM TEMPO"
+            text(self.screen, label, (rect.right - 8, rect.y), 8, PULSE if best is not None else MUTED, "right")
             if level is CommandLevel:
-                text(self.screen, self.ending_count_label, (rect.right - 8, rect.y + 1), 9, CYAN, "right")
+                text(self.screen, self.ending_count_label, (223, rect.y + 1), 9, CYAN)
                 briefing = "  /  ".join(COMMAND_ENDING_TITLES[route] if route in self.command_endings else "???"
                                        for route in CommandLevel.routes)
             text(self.screen, briefing, (80, rect.y + 10), 8, MUTED)
@@ -3923,6 +3954,8 @@ class Game:
                 current, previous = self.training_comparison
                 text(self.screen, f"ATUAL · {current.summary()}", (WIDTH // 2, 190), 9, PAPER, "center")
                 detail = f"ANTERIOR · {previous.summary()}" if previous else "PRIMEIRA TENTATIVA NESTE ENCONTRO"
+            elif self.stage_time_notice:
+                detail += "   |   " + self.stage_time_notice
             elif self.mode == "campaign":
                 detail += f"   |   {len(self.completed_contracts)} CONTRATOS CONCLUIDOS"
             arena = self.mode == "arena"
