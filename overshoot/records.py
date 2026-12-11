@@ -76,19 +76,19 @@ def load_stage_times(path):
 
 
 def save_stage_time(path, stage, centiseconds):
-    """Devolve (melhor tempo, bateu o recorde) após confirmar a gravação."""
+    """Devolve o recorde atualizado e o anterior na mesma transação."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS stage_times "
                        "(stage TEXT PRIMARY KEY, best INTEGER NOT NULL CHECK(best > 0))")
-            changed = db.execute(
-                "INSERT INTO stage_times (stage, best) VALUES (?, ?) "
-                "ON CONFLICT(stage) DO UPDATE SET best = excluded.best WHERE excluded.best < stage_times.best",
-                (stage, centiseconds),
-            ).rowcount
-            best, = db.execute("SELECT best FROM stage_times WHERE stage = ?", (stage,)).fetchone()
-            return best, bool(changed)
+            row = db.execute("SELECT best FROM stage_times WHERE stage = ?", (stage,)).fetchone()
+            previous = row[0] if row else None
+            if previous is None or centiseconds < previous:
+                db.execute("INSERT OR REPLACE INTO stage_times (stage, best) VALUES (?, ?)", (stage, centiseconds))
+                return centiseconds, previous
+            return previous, previous
     except (OSError, sqlite3.Error):
         return None
 

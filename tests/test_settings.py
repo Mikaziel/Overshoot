@@ -181,6 +181,35 @@ class SettingsTests(unittest.TestCase):
         self.game = Game(headless=True, seed=22, score_path=self.score_path)
         self.assertEqual(self.game.settings, expected)
 
+    def test_stage_timer_toggles_from_pause_and_only_appears_in_single_stages(self):
+        game = self.game
+        game.start("stage")
+        game.elapsed = 12.34
+
+        def hud_labels():
+            with patch.object(game.art, "text", wraps=game.art.text) as draw:
+                game.draw_hud()
+            return [call.args[1] for call in draw.call_args_list]
+
+        self.assertNotIn("TEMPO 00:12,34", hud_labels())
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_o)
+        self.press(pygame.K_3)
+        self.click(INTERFACE_ROWS[-1])
+        self.assertTrue(load_settings(game.settings_path).stage_timer)
+        game.update(60)
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_ESCAPE)
+        self.assertIn("TEMPO 00:12,34", hud_labels())
+        self.assertIn("SEM RECORDE", hud_labels())
+        game.finish("win")
+        game.confirm_menu()
+        game.play_selected_stage(0)
+        self.assertIn("MELHOR 00:12,34", hud_labels())
+        for mode in ("campaign", "arena", "bench"):
+            game.start(mode)
+            self.assertNotIn("MELHOR 00:12,34", hud_labels())
+
     def test_minimap_preference_does_not_disable_tactical_map(self):
         game = self.game
         game.start(stage=3)

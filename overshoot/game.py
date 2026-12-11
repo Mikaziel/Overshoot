@@ -230,6 +230,7 @@ class Game:
         self.bench_target = bench_target
         self.training_comparison = None
         self.stage_time_notice = ""
+        self.stage_time_delta = None
         self.ending_write_failed = False
         if mode == "arena":
             self.selected_arena = arena
@@ -2301,13 +2302,14 @@ class Game:
             if result is None:
                 self.stage_time_notice = "FALHA AO SALVAR O TEMPO"
                 return
-            best, improved = result
+            best, previous = result
         else:
             previous = self.stage_times.get(key)
-            improved = previous is None or elapsed < previous
-            best = elapsed if improved else previous
+            best = elapsed if previous is None else min(previous, elapsed)
+        if previous is not None:
+            self.stage_time_delta = elapsed - previous
         self.stage_times[key] = best
-        label = "NOVO RECORDE" if improved else "MELHOR TEMPO"
+        label = "NOVO RECORDE" if previous is None or elapsed < previous else "MELHOR TEMPO"
         self.stage_time_notice = f"{label} {format_duration(best)}"
 
     @property
@@ -3356,10 +3358,19 @@ class Game:
         elif self.arena_run is not None and self.arena_run.risk_end is not None:
             d.rect(self.screen, INK, (10, 35, 176, 11))
             text(self.screen, f"ROTA DE RISCO ATÉ A ONDA {self.arena_run.risk_end}", (18, 36), 8, ORANGE)
-        d.rect(self.screen, INK, (366, 10, 104, 30))
+        stage_timer = self.mode == "stage" and self.settings.stage_timer
+        d.rect(self.screen, INK, (366, 10, 104, 52 if stage_timer else 30))
         text(self.screen, f"BAIXAS {self.kills:02d}/{self.level.total_enemies}", (462, 13), 10, PAPER, "right")
-        seconds = int(self.elapsed)
-        text(self.screen, f"{seconds // 60:02d}:{seconds % 60:02d}  [TAB] MAPA", (462, 28), 8, MUTED, "right")
+        map_hint = "[TAB] MAPA"
+        if stage_timer:
+            best = self.stage_times.get(STAGE_RECORD_KEYS[self.stage])
+            text(self.screen, "TEMPO " + format_duration(round(self.elapsed * 100)), (462, 26), 8, PAPER, "right")
+            label = "SEM RECORDE" if best is None else "MELHOR " + format_duration(best)
+            text(self.screen, label, (462, 38), 8, CYAN, "right")
+        elif self.mode != "stage":
+            minutes, seconds = divmod(int(self.elapsed), 60)
+            map_hint = f"{minutes:02d}:{seconds:02d}  {map_hint}"
+        text(self.screen, map_hint, (462, 50 if stage_timer else 28), 8, MUTED, "right")
         cx, cy = WIDTH // 2, int(HEIGHT * .44)
         color = ORANGE if self.hitmarker else PAPER
         gap = 4 + int(self.recoil * 3)
@@ -3967,7 +3978,8 @@ class Game:
         if self.training_comparison:
             status_line = f"{status}   {self.score:05d} PONTOS"
         else:
-            status_line = f"{status}   {minutes:02d}:{seconds:02d}   {self.score:05d} PONTOS"
+            duration = format_duration(round(self.elapsed * 100)) if self.mode == "stage" else f"{minutes:02d}:{seconds:02d}"
+            status_line = f"{status}   {duration}   {self.score:05d} PONTOS"
         text(self.screen, status_line, (WIDTH // 2, 125), 10, PAPER, "center")
         self.menu_button(button)
         if self.state == "pause":
@@ -3986,6 +3998,13 @@ class Game:
                 detail = f"ANTERIOR · {previous.summary()}" if previous else "PRIMEIRA TENTATIVA NESTE ENCONTRO"
             elif self.stage_time_notice:
                 detail += "   |   " + self.stage_time_notice
+                delta = self.stage_time_delta
+                if delta is not None:
+                    change = "EMPATOU COM O RECORDE"
+                    if delta:
+                        seconds = f"{abs(delta) / 100:.2f}".replace(".", ",")
+                        change = seconds + (" s MAIS RÁPIDO" if delta < 0 else " s MAIS LENTO")
+                    text(self.screen, change, (WIDTH // 2, 215), 9, PULSE if delta < 0 else MUTED, "center")
             elif self.mode == "campaign":
                 detail += f"   |   {len(self.completed_contracts)} CONTRATOS CONCLUIDOS"
             arena = self.mode == "arena"

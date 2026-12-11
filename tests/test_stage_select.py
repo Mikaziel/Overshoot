@@ -189,6 +189,7 @@ class StageSelectTests(unittest.TestCase):
         game.update(.01)
         self.assertEqual(game.state, "win")
         self.assertEqual(game.stage_time_notice, "NOVO RECORDE 01:02,34")
+        self.assertIsNone(game.stage_time_delta)
         self.press(pygame.K_RETURN)
         for stage in range(1, len(STAGE_ROWS)):
             self.press(pygame.K_1 + stage)
@@ -211,17 +212,21 @@ class StageSelectTests(unittest.TestCase):
         self.assertIn("MELHOR 01:02,34", labels)
         self.assertIn("MELHOR 00:07,25", labels)
         self.assertIn("FINAIS 0/2", labels)
-        for elapsed, expected in ((78.0, "MELHOR TEMPO 01:02,34"),
-                                  (62.34, "MELHOR TEMPO 01:02,34"),
-                                  (58.25, "NOVO RECORDE 00:58,25")):
+        for elapsed, expected, comparison in ((78.0, "MELHOR TEMPO 01:02,34", "15,66 s MAIS LENTO"),
+                                              (62.34, "MELHOR TEMPO 01:02,34", "EMPATOU COM O RECORDE"),
+                                              (58.25, "NOVO RECORDE 00:58,25", "4,09 s MAIS RÁPIDO")):
             restored.play_selected_stage(0)
             restored.elapsed = elapsed
             restored.finish("win")
             self.assertEqual(restored.stage_time_notice, expected)
+            with patch.object(restored.art, "text", wraps=restored.art.text) as draw:
+                restored.render()
+            self.assertIn(comparison, [call.args[1] for call in draw.call_args_list])
         game.play_selected_stage(0)
         game.elapsed = 60
         game.finish("win")
         self.assertEqual(game.stage_time_notice, "MELHOR TEMPO 00:58,25")
+        self.assertEqual(game.stage_time_delta, 175)
         self.assertEqual(load_stage_times(game.stage_times_path), dict(bests, sector=5825))
 
     def test_death_other_modes_and_save_failure_do_not_set_a_stage_record(self):

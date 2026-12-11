@@ -23,8 +23,9 @@ INTERFACE_OPTIONS = (
     ("show_fps", "Contador de FPS"),
     ("weapon_bob", "Balanço ao caminhar"),
     ("flashes", "Clarões de combate"),
+    ("stage_timer", "Cronômetro das fases avulsas"),
 )
-INTERFACE_ROWS = tuple(pygame.Rect(48, 90 + index * 18, 384, 17)
+INTERFACE_ROWS = tuple(pygame.Rect(48, 88 + index * 16, 384, 16)
                        for index in range(len(INTERFACE_OPTIONS)))
 CONTROL_COLUMNS = (
     (("Mover", "W A S D"), ("Mirar", "Mouse / ← →"), ("Atirar", "Clique esquerdo"),

@@ -24,6 +24,7 @@ class Settings(NamedTuple):
     flashes: bool = True
     directional_audio: bool = True
     mouse_sensitivity: int = 100
+    stage_timer: bool = False
 
 
 def load_settings(path):
@@ -39,7 +40,7 @@ def load_settings(path):
     if type(sensitivity) is not int or not SENSITIVITY_MIN <= sensitivity <= SENSITIVITY_MAX:
         sensitivity = defaults.mouse_sensitivity
     flags = {key: data[key] for key in ("muted", "minimap", "damage_numbers", "enemy_health", "show_fps",
-                                        "weapon_bob", "flashes", "directional_audio")
+                                        "weapon_bob", "flashes", "directional_audio", "stage_timer")
              if type(data.get(key)) is bool}
     return defaults._replace(
         mouse_sensitivity=sensitivity,
