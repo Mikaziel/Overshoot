@@ -93,6 +93,7 @@ CONTRACT_REFRESH = pygame.Rect(251, 219, 166, 28)
 OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
 INC_CONTRACTS_BUTTON = pygame.Rect(143, 224, 194, 24)
 INC_SUSPEND_BUTTON = pygame.Rect(120, 12, 240, 23)
+REWARD_REROLL_BUTTON = pygame.Rect(115, 12, 250, 23)
 ARENA_REPORT_BUTTON = pygame.Rect(130, 204, 220, 26)
 REPORT_TABS = (pygame.Rect(38, 62, 194, 24), pygame.Rect(248, 62, 194, 24))
 REPORT_BACK = pygame.Rect(38, 231, 154, 25)
@@ -969,6 +970,25 @@ class Game:
         self.reward_offers = tuple(offers)
         self.open_choice("reward")
 
+    def reroll_wave_rewards(self):
+        if self.state != "choice" or self.choice != "reward" or self.arena_run.reroll_used:
+            return
+        previous = self.reward_offers
+        pool = [*ARENA_SUPPLIES, *self.available_arena_upgrades()]
+        fresh_supplies = [key for key in ARENA_SUPPLIES if key not in previous]
+        supply = self.rng.choice(fresh_supplies or ARENA_SUPPLIES)
+        pool.remove(supply)
+        self.rng.shuffle(pool)
+        # O embaralhamento desempata entre recompensas com a mesma prioridade.
+        pool.sort(key=lambda key: key in previous)
+        crate = "sentinel_crate" in previous
+        offers = [supply, *pool[:1 if crate else 2]]
+        self.rng.shuffle(offers)
+        if crate:
+            offers.insert(previous.index("sentinel_crate"), "sentinel_crate")
+        self.reward_offers = tuple(offers)
+        self.arena_run.reroll_used = True
+
     def choice_options(self):
         if self.choice == "reward":
             return tuple(ARENA_REWARDS[key] for key in self.reward_offers)
@@ -1221,6 +1241,8 @@ class Game:
                         self.open_submenu("incursion_contracts")
                     elif self.choice == "arena_map" and event.key == pygame.K_r:
                         self.resume_incursion()
+                    elif self.choice == "reward" and event.key == pygame.K_r:
+                        self.reroll_wave_rewards()
                     elif self.choice == "endless" and event.key == pygame.K_s:
                         self.suspend_incursion()
                     elif event.key in CHOICE_KEYS:
@@ -1326,6 +1348,9 @@ class Game:
                             self.refresh_incursion_contracts()
                     elif self.state == "choice":
                         cursor = self.virtual_mouse()
+                        if self.choice == "reward" and REWARD_REROLL_BUTTON.collidepoint(cursor):
+                            self.reroll_wave_rewards()
+                            continue
                         if INC_SUSPEND_BUTTON.collidepoint(cursor):
                             if self.choice == "arena_map" and self.suspended_incursion is not None:
                                 self.resume_incursion()
@@ -3740,7 +3765,12 @@ class Game:
             "arena_map": "ESCOLHA A ARENA",
         }[self.choice]
         text(self.screen, title, (WIDTH // 2, 48), 20, PAPER, "center")
-        if self.choice == "endless" and self.incursion_suspend_path:
+        if self.choice == "reward":
+            if self.arena_run.reroll_used:
+                text(self.screen, "SORTEIO JÁ UTILIZADO", (WIDTH // 2, 19), 9, MUTED, "center")
+            else:
+                self.menu_button("[R] SORTEAR DE NOVO · 1 USO", REWARD_REROLL_BUTTON, CYAN)
+        elif self.choice == "endless" and self.incursion_suspend_path:
             label = "[S] SUBSTITUIR PARTIDA SALVA" if self.confirm_suspend_replace else "[S] SUSPENDER INCURSÃO"
             self.menu_button(label, INC_SUSPEND_BUTTON, VIOLET)
         elif self.choice == "arena_map" and self.suspended_incursion is not None:

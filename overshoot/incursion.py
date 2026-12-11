@@ -130,6 +130,7 @@ class ArenaRun:
     escort: Optional[CellEscort] = None
     escorts_completed: int = 0
     best_defense: int = 0
+    reroll_used: bool = False
     took_healing_reward: bool = False
     killed_exposed_mini: bool = False
     new_medals: tuple[str, ...] = ()

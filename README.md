@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.7** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.8** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -31,7 +31,7 @@ no seletor para sortear um grupo, ajuste a seleção e confirme com **Enter**.
 Ao vencer ou perder, compare seu tempo e precisão com a tentativa anterior
 contra as mesmas criaturas nesta sessão. Reiniciar no meio preserva a comparação.
 
-Na **Incursão**, recompensas laranja têm um benefício e um custo.
+Na **Incursão**, use **R** na tela de recompensas para sortear as opções comuns de novo, uma vez por partida. A Caixa da Sentinela mantém seu lugar. Recompensas laranja têm um benefício e um custo.
 A extração aparece a cada cinco ondas. A **Rota de Risco** aumenta em 25%
 a vida dos inimigos no bloco seguinte. Complete as cinco ondas para receber
 900 pontos, 12 cartuchos e até 24 de vida. Nessa tela, **S** suspende a partida. O seletor de arenas mostra a arena salva, a última onda concluída, a vida e as duas armas equipadas. Pressione **R** para retomar.

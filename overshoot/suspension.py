@@ -66,6 +66,7 @@ class IncursionSuspension:
                 "mods": list(run.mods.values()),
                 "activations": [run.activations[key] for key in ARENA_IMPROVEMENTS],
                 "best_defense": run.best_defense,
+                "reroll_used": run.reroll_used,
                 "escorts_completed": run.escorts_completed,
                 "took_healing_reward": run.took_healing_reward,
                 "killed_exposed_mini": run.killed_exposed_mini,
@@ -124,6 +125,9 @@ def restore_run(data, owned, wave):
     for key in ("took_healing_reward", "killed_exposed_mini"):
         if type(data[key]) is not bool:
             raise ValueError("Registro de contrato inválido")
+    reroll_used = data.get("reroll_used", False)
+    if type(reroll_used) is not bool:
+        raise ValueError("Registro de sorteio inválido")
     history = []
     for acquired, label in sequence(data["history"], wave + wave // EXTRACTION_INTERVAL):
         if not isinstance(label, str) or not 1 <= len(label) <= 100:
@@ -132,6 +136,7 @@ def restore_run(data, owned, wave):
     return ArenaRun(
         mods=mods,
         history=history,
+        reroll_used=reroll_used,
         damage=Counter({key: number(value, 0, COUNTER_MAX)
                         for key, value in zip(DAMAGE_KEYS, sequence(data["damage"], len(DAMAGE_KEYS)))}),
         upgrades={choice(key, ARENA_IMPROVEMENTS) for key in sequence(data["upgrades"], len(ARENA_IMPROVEMENTS))},

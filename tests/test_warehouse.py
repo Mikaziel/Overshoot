@@ -22,6 +22,7 @@ from overshoot.game import (ARENA_REPORT_BUTTON, ARENA_SUPPLIES, Game, INVENTORY
                             EXIT_CONFIRM_BUTTON, INVENTORY_SLOTS, MENU_ARENA, PAUSE_BACK_BUTTON)
 from overshoot.incursion import (BET_POINTS, BET_TIME_LIMIT, DASH_PULSE_CHARGE,
                                 DEFENSE_SECONDS, TERMINAL_HIT_DAMAGE)
+from overshoot.game import REWARD_REROLL_BUTTON
 from overshoot.records import load_incursion_board, load_incursion_medals, load_record, save_record
 from overshoot.stages import MINI_SENTINEL_WAVE, ArenaLevel, SwitchingArena, WarehouseArena, wave_size
 from overshoot.world import Enemy, Projectile
@@ -519,6 +520,50 @@ class WarehouseTests(unittest.TestCase):
         game.health, game.shells = 90, 58
         game.choose(game.reward_offers.index("supplies"))
         self.assertEqual((game.health, game.shells), (100, 60))
+
+    def test_reroll_preserves_crate_and_survives_suspension(self):
+        game = self.game
+        game.start("arena")
+        self.reach_extraction(5)
+        self.press(pygame.K_2)
+        old = game.reward_offers
+        self.click(REWARD_REROLL_BUTTON.center)
+        new = game.reward_offers
+        self.assertEqual(new.index("sentinel_crate"), old.index("sentinel_crate"))
+        self.assertEqual(set(new) & set(old), {"sentinel_crate"})
+        self.assertTrue(set(new) & set(ARENA_SUPPLIES))
+        self.assertEqual(len(set(new)), 3)
+        game.render()
+        self.press(pygame.K_r)
+        self.assertEqual(game.reward_offers, new)
+        game.choose(next(i for i, key in enumerate(new) if key in ARENA_SUPPLIES))
+        self.reach_extraction(10)
+        self.press(pygame.K_s)
+        path = game.incursion_suspend_path
+        saved = json.loads(path.read_text())
+        self.assertTrue(saved["run"]["reroll_used"])
+        self.press(pygame.K_r)
+        self.assertTrue(game.arena_run.reroll_used)
+        del saved["run"]["reroll_used"]
+        path.write_text(json.dumps(saved))
+        game.open_choice("arena_map")
+        self.press(pygame.K_r)
+        self.assertFalse(game.arena_run.reroll_used)
+
+    def test_reroll_handles_depleted_upgrades_and_first_wave(self):
+        game = self.game
+        game.start("arena")
+        self.clear_wave()
+        game.arena_run.upgrades.update(("dash", "capacitor", "dash_pulse", "impact_swap"))
+        game.arena_run.tradeoffs.update(("light_dash", "heavy_fire", "shell_relay"))
+        game.configure_arena_upgrades()
+        game.reward_offers = ARENA_SUPPLIES
+        self.press(pygame.K_r)
+        self.assertIn("armament", game.reward_offers)
+        self.assertEqual(len(set(game.reward_offers)), 3)
+        self.assertTrue(set(game.reward_offers) <= {*ARENA_SUPPLIES, "armament"})
+        game.start("arena")
+        self.assertFalse(game.arena_run.reroll_used)
 
     def test_returning_from_mod_selection_keeps_the_same_offers(self):
         game = self.game
