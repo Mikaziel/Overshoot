@@ -95,7 +95,8 @@ INC_CONTRACT_ROWS = tuple(pygame.Rect(42, 49 + index * 27, 396, 24) for index in
 INC_CONTRACTS_BUTTON = pygame.Rect(143, 224, 194, 24)
 INC_SUSPEND_BUTTON = pygame.Rect(120, 12, 240, 23)
 REWARD_REROLL_BUTTON = pygame.Rect(115, 12, 250, 23)
-ARENA_REPORT_BUTTON = pygame.Rect(130, 204, 220, 26)
+ARENA_REMATCH_BUTTON = pygame.Rect(23, 204, 214, 26)
+ARENA_REPORT_BUTTON = pygame.Rect(243, 204, 214, 26)
 REPORT_TABS = (pygame.Rect(38, 62, 194, 24), pygame.Rect(248, 62, 194, 24))
 REPORT_BACK = pygame.Rect(38, 231, 154, 25)
 REPORT_PREVIOUS = pygame.Rect(334, 231, 46, 25)
@@ -353,8 +354,8 @@ class Game:
     def best_run(self):
         return self.arena_records[self.selected_arena]
 
-    def start(self, mode="campaign", stage=0, *, arena=0, bench_target=None):
-        self.reset(mode, stage, arena=arena, bench_target=bench_target)
+    def start(self, mode="campaign", stage=0, *, arena=0, arena_seed=None, bench_target=None):
+        self.reset(mode, stage, arena=arena, arena_seed=arena_seed, bench_target=bench_target)
         self.state = "play"
         self.capture_mouse(True)
         if mode == "arena":
@@ -597,6 +598,9 @@ class Game:
                 self.resume_checkpoint()
             else:
                 self.start()
+
+    def rematch_arena(self):
+        self.start("arena", arena=self.selected_arena, arena_seed=self.arena_seed)
 
     def retry(self):
         if self.mode == "bench":
@@ -1244,8 +1248,11 @@ class Game:
                         self.arena_report_tab = CHOICE_KEYS.index(event.key)
                     elif self.arena_report_tab and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                         self.move_arena_report_page(1 if event.key == pygame.K_RIGHT else -1)
-                elif self.mode == "arena" and self.state in ("win", "dead") and event.key == pygame.K_b:
-                    self.open_arena_report()
+                elif self.mode == "arena" and self.state in ("win", "dead") and event.key in (pygame.K_b, pygame.K_v):
+                    if event.key == pygame.K_v:
+                        self.rematch_arena()
+                    else:
+                        self.open_arena_report()
                 elif self.state == "choice":
                     if self.choice == "arena_map" and event.key == pygame.K_c:
                         self.open_submenu("incursion_contracts")
@@ -1384,9 +1391,13 @@ class Game:
                         self.click_arena_report(self.virtual_mouse())
                     elif self.state in ("pause", "dead", "win"):
                         cursor = self.virtual_mouse()
-                        if self.mode == "arena" and self.state != "pause" and ARENA_REPORT_BUTTON.collidepoint(cursor):
-                            self.open_arena_report()
-                            continue
+                        if self.mode == "arena" and self.state != "pause":
+                            if ARENA_REMATCH_BUTTON.collidepoint(cursor):
+                                self.rematch_arena()
+                                continue
+                            if ARENA_REPORT_BUTTON.collidepoint(cursor):
+                                self.open_arena_report()
+                                continue
                         if self.state == "pause" and PAUSE_SETTINGS.collidepoint(cursor):
                             self.open_settings()
                         elif self.state == "pause" and PAUSE_BACK_BUTTON.collidepoint(cursor):
@@ -4010,7 +4021,7 @@ class Game:
             elif self.mode == "stage":
                 title, button = "FASE CONCLUIDA", "VOLTAR AS FASES  >"
             elif self.mode == "arena":
-                title, button = "EXTRACAO CONCLUIDA", "JOGAR NOVAMENTE  >"
+                title, button = "EXTRACAO CONCLUIDA", "[ENTER] NOVA INCURSÃO"
             else:
                 button = "JOGAR NOVAMENTE  >"
         else:
@@ -4019,6 +4030,8 @@ class Game:
                 title = "TERMINAL DESTRUÍDO"
             color = ORANGE
             button = "RETOMAR CHECKPOINT  >" if can_retry else "TENTAR NOVAMENTE  >"
+            if self.mode == "arena":
+                button = "[ENTER] NOVA INCURSÃO"
         text(self.screen, "OVERSHOOT / " + self.level.name, (WIDTH // 2, 37), 10, MUTED, "center")
         text(self.screen, title, (WIDTH // 2, 64), 24, color, "center")
         if self.mode == "arena":
@@ -4078,6 +4091,7 @@ class Game:
             arena = self.mode == "arena"
             text(self.screen, detail, (WIDTH // 2, 191 if arena else 202), 9, MUTED, "center")
             if arena:
+                self.menu_button("[V] REVANCHE · MESMAS ONDAS", ARENA_REMATCH_BUTTON, VIOLET)
                 self.menu_button("[B] FICHA DA INCURSÃO", ARENA_REPORT_BUTTON, CYAN)
                 medals = len(self.arena_run.new_medals)
                 if self.arena_run.medal_save_failed:
@@ -4086,7 +4100,9 @@ class Game:
                     text(self.screen, f"+{medals} MEDALHA" + ("S" if medals > 1 else ""),
                          (WIDTH // 2, 143), 9, PULSE, "center")
             shortcut = "R RETOMAR CHECKPOINT" if can_retry else "R REINICIAR"
-            if self.mode == "bench":
+            if arena:
+                shortcut = "R NOVA INCURSÃO"
+            elif self.mode == "bench":
                 shortcut += "   F ENCONTROS"
             back = {"stage": "FASES", "arena": "ARENAS"}.get(self.mode, "MENU")
             text(self.screen, f"{shortcut}   ESC {back}", (WIDTH // 2, 241 if arena else 228), 9, MUTED, "center")

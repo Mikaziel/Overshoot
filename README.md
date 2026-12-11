@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.10** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.11** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -35,7 +35,10 @@ Na **Incursão**, use **R** na tela de recompensas para sortear as opções comu
 A extração aparece a cada cinco ondas. A **Rota de Risco** aumenta em 25%
 a vida dos inimigos no bloco seguinte. Complete as cinco ondas para receber
 900 pontos, 12 cartuchos e até 24 de vida. Nessa tela, **S** suspende a partida. O seletor de arenas mostra a arena salva, a última onda concluída, a vida e as duas armas equipadas. Pressione **R** para retomar.
-Após o resultado, **B** abre a ficha de combate. A partir da onda 11,
+Após extrair ou perder, **V** inicia a **Revanche** na onda 1 da mesma arena,
+com os mesmos grupos de monstros, eventos e objetivos. Você começa com o equipamento
+inicial e um novo uso do sorteio de recompensas. **Enter** inicia uma Incursão
+com novas ondas e **B** abre a ficha de combate. A partir da onda 11,
 as escoltas pedem que você acompanhe a célula e limpe seu caminho. Use
 **R** no painel de contratos da Incursão para renovar a lista após
 concluir os seis ativos. No mesmo painel, clique em um contrato ou use **1–6** para fixar ou soltar. A pausa mostra seu progresso e a tela de extração avisa quando você já pode concluir o contrato.

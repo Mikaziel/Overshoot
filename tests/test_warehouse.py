@@ -22,7 +22,7 @@ from overshoot.game import (ARENA_REPORT_BUTTON, ARENA_SUPPLIES, Game, INVENTORY
                             EXIT_CONFIRM_BUTTON, INVENTORY_SLOTS, MENU_ARENA, PAUSE_BACK_BUTTON)
 from overshoot.incursion import (BET_POINTS, BET_TIME_LIMIT, DASH_PULSE_CHARGE,
                                 DEFENSE_SECONDS, TERMINAL_HIT_DAMAGE)
-from overshoot.game import INC_CONTRACT_ROWS, REWARD_REROLL_BUTTON
+from overshoot.game import ARENA_REMATCH_BUTTON, INC_CONTRACT_ROWS, REWARD_REROLL_BUTTON
 from overshoot.records import load_incursion_board, load_incursion_medals, load_record, save_record
 from overshoot.stages import MINI_SENTINEL_WAVE, ArenaLevel, SwitchingArena, WarehouseArena, wave_size
 from overshoot.world import Enemy, Projectile
@@ -79,6 +79,61 @@ class WarehouseTests(unittest.TestCase):
         self.click(MENU_ARENA.center)
         self.click(game.choice_rect(0).center)
         self.assertIs(type(game.level), ArenaLevel)
+
+    def test_rematch_after_defeat_repeats_the_waves_with_fresh_equipment(self):
+        game = self.game
+        for arena in range(3):
+            with self.subTest(arena=arena):
+                game.start("arena", arena=arena)
+                seed = game.arena_seed
+                plans = [game.level.wave_plan(n) for n in range(1, 21)]
+                first_roster = [(e.kind, e.x, e.y) for e in game.level.enemies]
+                self.clear_wave()
+                self.press(pygame.K_r)
+                game.choose(next(i for i, key in enumerate(game.reward_offers) if key in ARENA_SUPPLIES))
+                game.arena_sentinel_weapons.append(RAM_GAUNTLET)
+                game.weapon_slots[0] = RAM_GAUNTLET
+                game.arena_run.mods[SHOTGUN] = "impact"
+                game.score, game.shells = 500, 1
+                game.hurt(1000)
+                self.assertEqual(game.state, "dead")
+                game.render()
+                self.press(pygame.K_v)
+                self.assertEqual((game.state, game.selected_arena, game.arena_seed, game.wave), ("play", arena, seed, 1))
+                self.assertEqual([game.level.wave_plan(n) for n in range(1, 21)], plans)
+                self.assertEqual([(e.kind, e.x, e.y) for e in game.level.enemies], first_roster)
+                self.assertEqual((game.waves_cleared, game.elapsed, game.score, game.kills), (0, 0, 0, 0))
+                self.assertEqual((game.health, game.shells, game.weapon_slots), (100, 12, list(STARTER_WEAPONS)))
+                self.assertFalse(game.arena_sentinel_weapons or game.arena_run.mods or game.arena_run.reroll_used)
+                game.hurt(1000)
+                self.press(pygame.K_RETURN)
+                self.assertEqual((game.state, game.selected_arena, game.wave), ("play", arena, 1))
+                self.assertNotEqual(game.arena_seed, seed)
+
+    def test_rematch_after_suspension_and_extraction_uses_original_arena(self):
+        game = self.game
+        game.start("arena", arena=2)
+        seed = game.arena_seed
+        plans = [game.level.wave_plan(n) for n in range(1, 16)]
+        self.reach_extraction(5)
+        self.press(pygame.K_s)
+        game.close()
+        self.game = game = Game(headless=True, mute=True, seed=73, score_path=self.scores)
+        self.press(pygame.K_i)
+        self.press(pygame.K_r)
+        self.press(pygame.K_1)
+        self.assertEqual(game.state, "win")
+        record = game.best_run
+        self.assertIn("switching_extract", game.incursion_medals)
+        self.click(ARENA_REPORT_BUTTON.center)
+        self.press(pygame.K_ESCAPE)
+        self.assertEqual(game.state, "win")
+        self.click(ARENA_REMATCH_BUTTON.center)
+        self.assertEqual((game.state, game.wave, game.selected_arena, game.arena_seed), ("play", 1, 2, seed))
+        self.assertEqual([game.level.wave_plan(n) for n in range(1, 16)], plans)
+        self.assertEqual(game.best_run, record)
+        self.assertIn("switching_extract", game.incursion_medals)
+        self.assertFalse(game.fire_pressed or game.fire_held)
 
     def test_clicking_arenas_twice_needs_confirmation_and_cancel_keeps_the_run(self):
         game = self.game
