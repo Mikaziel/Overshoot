@@ -118,6 +118,18 @@ def load_incursion_board(path):
     return IncursionBoard(active, completed, medals | completed)
 
 
+def load_incursion_pin(path, board):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if isinstance(data, dict) and data.get("active") == list(board.active):
+        key = data.get("key")
+        if key in board.active and key not in board.completed:
+            return key
+    return None
+
+
 def load_incursion_medals(path):
     return set(load_incursion_board(path).medals)
 

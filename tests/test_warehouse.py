@@ -22,7 +22,7 @@ from overshoot.game import (ARENA_REPORT_BUTTON, ARENA_SUPPLIES, Game, INVENTORY
                             EXIT_CONFIRM_BUTTON, INVENTORY_SLOTS, MENU_ARENA, PAUSE_BACK_BUTTON)
 from overshoot.incursion import (BET_POINTS, BET_TIME_LIMIT, DASH_PULSE_CHARGE,
                                 DEFENSE_SECONDS, TERMINAL_HIT_DAMAGE)
-from overshoot.game import REWARD_REROLL_BUTTON
+from overshoot.game import INC_CONTRACT_ROWS, REWARD_REROLL_BUTTON
 from overshoot.records import load_incursion_board, load_incursion_medals, load_record, save_record
 from overshoot.stages import MINI_SENTINEL_WAVE, ArenaLevel, SwitchingArena, WarehouseArena, wave_size
 from overshoot.world import Enemy, Projectile
@@ -321,6 +321,67 @@ class WarehouseTests(unittest.TestCase):
         game.level.set_layout(16, ())
         route = game.level.escort_route()
         self.assertTrue(all(game.level.tile(*cell) == "0" for cell in route))
+
+    def test_pinned_contract_tracks_pause_resume_and_extraction(self):
+        game = self.game
+        self.press(pygame.K_i)
+        self.press(pygame.K_c)
+        self.click(INC_CONTRACT_ROWS[1].center)
+        self.assertEqual(game.pinned_contract, "sector_defense")
+        self.press(pygame.K_2)
+        self.assertIsNone(game.pinned_contract)
+        self.press(pygame.K_1)
+        game.close()
+        self.game = game = Game(headless=True, mute=True, score_path=self.scores)
+        self.assertEqual(game.pinned_contract, "sector_extract")
+        self.press(pygame.K_i)
+        self.press(pygame.K_1)
+        self.press(pygame.K_ESCAPE)
+
+        def labels():
+            with patch.object(game.art, "text", wraps=game.art.text) as draw:
+                game.render()
+            return [call.args[1] for call in draw.call_args_list]
+
+        self.assertIn("PRIMEIRA EXTRAÇÃO  |  ONDAS 0/5", labels())
+        self.press(pygame.K_ESCAPE)
+        self.reach_extraction(5)
+        self.assertIn("PRIMEIRA EXTRAÇÃO  |  EXTRAIA AGORA PARA CONCLUIR", labels())
+        self.assertFalse(game.incursion_medals)
+        self.press(pygame.K_s)
+        self.press(pygame.K_r)
+        self.assertIn("PRIMEIRA EXTRAÇÃO  |  EXTRAIA AGORA PARA CONCLUIR", labels())
+        self.click(game.choice_rect(0).center)
+        self.assertIn("sector_extract", game.incursion_medals)
+        self.assertIsNone(game.pinned_contract)
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_c)
+        self.press(pygame.K_1)
+        self.assertIsNone(game.pinned_contract)
+        self.assertIn("CONTRATO JÁ CONCLUÍDO", labels())
+
+    def test_pin_respects_arena_exact_wave_and_healing_condition(self):
+        game = self.game
+        game.toggle_incursion_pin(2)
+        self.assertEqual(game.pinned_contract, "warehouse_no_healing")
+
+        def status():
+            with patch.object(game.art, "text") as draw:
+                game.draw_pinned_contract(87, extracting=True)
+            return draw.call_args.args[1]
+
+        game.start("arena", arena=2)
+        self.assertIn("ARENA DO CONTRATO · ARMAZEM", status())
+        game.start("arena", arena=1)
+        game.wave = game.waves_cleared = 5
+        self.assertIn("ONDAS 5/10 · CURA NÃO USADA", status())
+        game.wave = game.waves_cleared = 10
+        self.assertIn("EXTRAIA AGORA", status())
+        game.arena_run.took_healing_reward = True
+        self.assertIn("INDISPONÍVEL", status())
+        game.arena_run.took_healing_reward = False
+        game.wave = game.waves_cleared = 15
+        self.assertIn("INDISPONÍVEL", status())
 
     def test_contract_refresh_requires_completion_and_keeps_old_medals(self):
         game = self.game

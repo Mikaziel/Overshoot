@@ -33,7 +33,7 @@ from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, BET_POI
                         RISK_CACHE_LABEL, RISK_CACHE_POINTS, RISK_CACHE_SHELLS, RISK_HEALTH_MULTIPLIER,
                         TERMINAL_HIT_DAMAGE,
                         TERMINAL_INTEGRITY, ArenaBet, ArenaRun, CellEscort, IncursionBoard, TerminalDefense)
-from .records import (format_duration, load_contract_progress, load_incursion_board, load_rail_splits,
+from .records import (format_duration, load_contract_progress, load_incursion_board, load_incursion_pin, load_rail_splits,
                       load_record, load_stage_times, load_unlock, record_path, save_contracts,
                       save_incursion_board, save_record, save_stage_time, write_json)
 from .settings import Settings, load_settings, save_settings
@@ -91,6 +91,7 @@ MENU_SETTINGS = pygame.Rect(151, 237, 178, 23)
 CONTRACT_BACK = pygame.Rect(63, 219, 166, 28)
 CONTRACT_REFRESH = pygame.Rect(251, 219, 166, 28)
 OVERLAY_BUTTON = pygame.Rect(130, 154, 220, 32)
+INC_CONTRACT_ROWS = tuple(pygame.Rect(42, 49 + index * 27, 396, 24) for index in range(6))
 INC_CONTRACTS_BUTTON = pygame.Rect(143, 224, 194, 24)
 INC_SUSPEND_BUTTON = pygame.Rect(120, 12, 240, 23)
 REWARD_REROLL_BUTTON = pygame.Rect(115, 12, 250, 23)
@@ -192,6 +193,9 @@ class Game:
         self.incursion_medal_path = self.score_path.with_name("incursion-medals.json") if self.score_path else None
         self.incursion_board = (load_incursion_board(self.incursion_medal_path)
                                 if self.incursion_medal_path else IncursionBoard())
+        self.incursion_pin_path = self.score_path.with_name("incursion-pin.json") if self.score_path else None
+        self.pinned_contract = (load_incursion_pin(self.incursion_pin_path, self.incursion_board)
+                                if self.incursion_pin_path else None)
         self.incursion_board_notice = ""
         self.incursion_suspend_path = self.score_path.with_name("incursion-suspended.json") if self.score_path else None
         self.suspended_incursion = None
@@ -1000,7 +1004,7 @@ class Game:
             if self.arena_run.bet_offer is not None:
                 title, detail = ARENA_BETS[self.arena_run.bet_offer]
                 options.append((f"APOSTAR · {title} (+{BET_POINTS} PTS)", detail))
-            options.append(("ROTA DE RISCO", "Cinco ondas com inimigos mais resistentes. Desbloqueia uma reserva."))
+            options.append(("ROTA DE RISCO", "Vença cinco ondas mais difíceis para receber uma reserva."))
             return options
         return CHOICES[self.choice]
 
@@ -1114,6 +1118,8 @@ class Game:
         if self.choice == "loadout":
             return pygame.Rect(78, 86 + index * 38, 324, 34)
         if self.choice == "endless":
+            if self.pinned_contract:
+                return pygame.Rect(78, 101 + index * 28, 324, 27)
             return pygame.Rect(78, 88 + index * 32, 324, 30)
         return pygame.Rect(78, 97 + index * 42, 324, 36)
 
@@ -1228,8 +1234,11 @@ class Game:
                     self.inventory_key(event.key)
                 elif self.state == "settings":
                     self.settings_menu.key(self, event.key)
-                elif self.state == "incursion_contracts" and event.key == pygame.K_r:
-                    self.refresh_incursion_contracts()
+                elif self.state == "incursion_contracts":
+                    if event.key == pygame.K_r:
+                        self.refresh_incursion_contracts()
+                    elif pygame.K_1 <= event.key <= pygame.K_6:
+                        self.toggle_incursion_pin(event.key - pygame.K_1)
                 elif self.state == "arena_report":
                     if event.key in CHOICE_KEYS[:2]:
                         self.arena_report_tab = CHOICE_KEYS.index(event.key)
@@ -1347,6 +1356,11 @@ class Game:
                             self.open_choice("arena_map")
                         elif CONTRACT_REFRESH.collidepoint(cursor):
                             self.refresh_incursion_contracts()
+                        else:
+                            for index, rect in enumerate(INC_CONTRACT_ROWS):
+                                if rect.collidepoint(cursor):
+                                    self.toggle_incursion_pin(index)
+                                    break
                     elif self.state == "choice":
                         cursor = self.virtual_mouse()
                         if self.choice == "reward" and REWARD_REROLL_BUTTON.collidepoint(cursor):
@@ -2359,6 +2373,20 @@ class Game:
     def incursion_medals(self):
         return self.incursion_board.medals
 
+    def toggle_incursion_pin(self, index):
+        board = self.incursion_board
+        key = board.active[index]
+        if key in board.completed:
+            self.incursion_board_notice = "CONTRATO JÁ CONCLUÍDO"
+            return
+        key = None if key == self.pinned_contract else key
+        data = {"active": board.active, "key": key} if key else None
+        if self.incursion_pin_path and not write_json(self.incursion_pin_path, data):
+            self.incursion_board_notice = "FALHA AO SALVAR O CONTRATO FIXADO"
+            return
+        self.pinned_contract = key
+        self.incursion_board_notice = "CONTRATO FIXADO" if key else "CONTRATO DESAFIXADO"
+
     def refresh_incursion_contracts(self):
         if not self.incursion_board.can_refresh:
             self.incursion_board_notice = "CONCLUA OS CONTRATOS ATIVOS PARA RENOVAR"
@@ -2378,6 +2406,11 @@ class Game:
     def store_incursion_board(self, board):
         if self.incursion_medal_path and not save_incursion_board(self.incursion_medal_path, board):
             return False
+        if self.pinned_contract and (board.active != self.incursion_board.active
+                                     or self.pinned_contract in board.completed):
+            self.pinned_contract = None
+            if self.incursion_pin_path:
+                write_json(self.incursion_pin_path, None)
         self.incursion_board = board
         return True
 
@@ -3806,6 +3839,7 @@ class Game:
             if recovered:
                 label += f"  |  RESERVA RECEBIDA (+{RISK_CACHE_POINTS} PTS)"
             text(self.screen, label, (WIDTH // 2, 73), 9, PULSE if recovered else MUTED, "center")
+            self.draw_pinned_contract(87, extracting=True)
         elif self.choice == "loadout":
             text(self.screen, f"SELECIONADA  {self.loadout.upper()}", (WIDTH // 2, 75), 9, MUTED, "center")
         elif self.choice == "new_campaign":
@@ -3823,7 +3857,8 @@ class Game:
             row_accent = ORANGE if tradeoff or risk else VIOLET if crate else accent
             d.rect(self.screen, (31, 48, 57) if rect.collidepoint(cursor) else (18, 30, 39), rect)
             d.rect(self.screen, row_accent, (rect.x, rect.y, 2, rect.h))
-            text(self.screen, f"[{index + 1}] {label}", (rect.x + 13, rect.y + 5), 11, row_accent)
+            title_y = 3 if self.choice == "endless" else 5
+            text(self.screen, f"[{index + 1}] {label}", (rect.x + 13, rect.y + title_y), 11, row_accent)
             if self.choice == "mod" and self.mode == "arena":
                 mod = MODS[self.arena_mod_offers[index]]
                 active = self.weapon_mod(mod.weapon)
@@ -3838,7 +3873,7 @@ class Game:
                 rewards = self.arena_crate_rewards()
                 if len(rewards) == 1:
                     detail = f"Receba {WEAPONS[rewards[0]]['name']} para esta incursão."
-            detail_y = 18 if self.choice == "endless" else 21
+            detail_y = 16 if self.choice == "endless" else 21
             text(self.screen, detail, (rect.x + 13, rect.y + detail_y), 8, PAPER)
         if self.choice == "endless" and self.arena_crate_rewards():
             text(self.screen, "CAIXA DA SENTINELA DISPONÍVEL AO CONTINUAR",
@@ -3864,21 +3899,52 @@ class Game:
             y = 249 if self.choice == "loadout" else 231
             text(self.screen, "[ESC] VOLTAR", (WIDTH // 2, y), 9, MUTED, "center")
 
+    def draw_pinned_contract(self, y, *, extracting=False):
+        if not self.pinned_contract:
+            return
+        contract = CONTRACT_BY_KEY[self.pinned_contract]
+        run = self.arena_run
+        color = CYAN
+        if contract.arena != self.selected_arena:
+            detail = "ARENA DO CONTRATO · " + ARENA_LEVELS[contract.arena].name
+        elif extracting and contract.key in run.earned_medals(self.selected_arena, self.waves_cleared):
+            detail, color = "EXTRAIA AGORA PARA CONCLUIR", PULSE
+        elif contract.condition == "no_healing" and (run.took_healing_reward or self.wave > contract.waves):
+            detail, color = "INDISPONÍVEL NESTA PARTIDA", ORANGE
+        else:
+            progress = {
+                "": "",
+                "defense": f"MELHOR DEFESA {run.best_defense}% / 70%",
+                "no_healing": "CURA NÃO USADA",
+                "core": "MINISSENTINELA EXPOSTA " + ("1/1" if run.killed_exposed_mini else "0/1"),
+                "bet": f"APOSTAS VENCIDAS {min(1, run.bets_won)}/1",
+                "escort": f"ESCOLTAS {min(1, run.escorts_completed)}/1",
+                "mods": f"ARMAS COM MOD {min(2, len(run.mods))}/2",
+            }[contract.condition]
+            detail = f"ONDAS {min(self.waves_cleared, contract.waves)}/{contract.waves}"
+            if progress:
+                detail += " · " + progress
+        self.art.text(self.screen, f"{contract.name}  |  {detail}", (WIDTH // 2, y), 9, color, "center")
+
     def draw_incursion_contracts(self):
         self.screen.fill(INK)
         text = self.art.text
         text(self.screen, "CONTRATOS DA INCURSÃO", (WIDTH // 2, 18), 19, PAPER, "center")
         board = self.incursion_board
-        for index, key in enumerate(board.active):
+        text(self.screen, "1–6 / CLIQUE PARA FIXAR OU SOLTAR", (42, 38), 8, MUTED)
+        for index, (key, rect) in enumerate(zip(board.active, INC_CONTRACT_ROWS)):
             contract = CONTRACT_BY_KEY[key]
-            y = 49 + index * 27
+            y = rect.y
             complete = key in board.completed
-            self.screen.fill((24, 42, 49), (42, y, 396, 24))
-            text(self.screen, contract.name, (51, y + 2), 9, PULSE if complete else CYAN)
+            pinned = key == self.pinned_contract
+            self.screen.fill((24, 42, 49), rect)
+            if pinned:
+                pygame.draw.rect(self.screen, VIOLET, rect, 1)
+            text(self.screen, f"[{index + 1}] {contract.name}", (51, y + 2), 9, PULSE if complete else CYAN)
             text(self.screen, contract.goal, (51, y + 13), 8, PAPER)
             text(self.screen, ARENA_LEVELS[contract.arena].name, (429, y + 3), 8, MUTED, "right")
-            text(self.screen, "MEDALHA" if complete else "PENDENTE", (429, y + 13),
-                 8, PULSE if complete else MUTED, "right")
+            status = "FIXADO" if pinned else "MEDALHA" if complete else "PENDENTE"
+            text(self.screen, status, (429, y + 13), 8, VIOLET if pinned else PULSE if complete else MUTED, "right")
         self.menu_button("[ESC] VOLTAR", CONTRACT_BACK, CYAN)
         self.menu_button("[R] RENOVAR", CONTRACT_REFRESH, CYAN if board.can_refresh else MUTED)
         text(self.screen, f"{len(self.incursion_medals)}/{len(INCURSION_CONTRACTS)} MEDALHAS",
@@ -3981,6 +4047,8 @@ class Game:
             duration = format_duration(round(self.elapsed * 100)) if self.mode == "stage" else f"{minutes:02d}:{seconds:02d}"
             status_line = f"{status}   {duration}   {self.score:05d} PONTOS"
         text(self.screen, status_line, (WIDTH // 2, 125), 10, PAPER, "center")
+        if self.state == "pause" and self.mode == "arena":
+            self.draw_pinned_contract(140)
         self.menu_button(button)
         if self.state == "pause":
             label = {"stage": "VOLTAR AS FASES", "arena": "VOLTAR AS ARENAS"}.get(self.mode, "VOLTAR AO MENU")
