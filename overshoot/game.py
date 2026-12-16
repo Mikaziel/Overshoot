@@ -18,7 +18,7 @@ from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ES
                      MODS, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS, UPGRADED_OVERLOAD_PER_HIT,
                      PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
-                     RAM_GAUNTLET, RED, RETURN_RECHARGE, SENTINEL_CRATE_WAVES, SENTINEL_KINDS, SENTINEL_REWARDS, SHOTGUN,
+                     RAM_GAUNTLET, RED, RETURN_RECHARGE, SCRAP_PLATE_CYCLE, SENTINEL_CRATE_WAVES, SENTINEL_KINDS, SENTINEL_REWARDS, SHOTGUN,
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
 from .command import COMMAND_ENDINGS, COMMAND_ENDING_TITLES, COMMAND_OPTIONS, CommandLevel
 from .cooling import CoolingLevel, DRAIN_AMOUNT, DRAIN_RANGE, DRAIN_TICK
@@ -1772,7 +1772,7 @@ class Game:
     def damage_enemy(self, enemy, amount, color, sparks, *, display=True, source=None):
         if enemy.burrow_target is not None:
             return 0
-        if enemy.burrow_recovery > 0 or enemy.drain_recovery > 0:
+        if enemy.lifting_plate or enemy.burrow_recovery > 0 or enemy.drain_recovery > 0:
             amount *= 1.25
         if isinstance(source, int) and self.has_tradeoff("heavy_fire"):
             amount *= HEAVY_FIRE_DAMAGE
@@ -2760,7 +2760,11 @@ class Game:
             if not enemy.alert:
                 continue
             spec = ENEMIES[enemy.kind]
-            if enemy.kind == "shield" and los:
+            if enemy.kind == "scrapper":
+                enemy.plate_time = (enemy.plate_time + dt) % SCRAP_PLATE_CYCLE
+                if enemy.lifting_plate:
+                    continue
+            if enemy.kind in ("shield", "scrapper") and los:
                 enemy.turn_shield(dx, dy, dt)
             flank = None
             if enemy.kind == "flanker" and los:
@@ -3058,8 +3062,16 @@ class Game:
                 image = self.art.guardian_sprites[enemy.pattern]
             else:
                 frame = int(enemy.phase) % 4 if enemy.alert else 0
-                image = (self.art.shield_sprites[enemy.shield_blocks(self.px, self.py)][frame]
-                         if enemy.kind == "shield" else self.art.monsters[enemy.kind][frame])
+                if enemy.kind == "scrapper":
+                    if enemy.lifting_plate:
+                        stance = "lifting"
+                    else:
+                        stance = "front" if enemy.shield_blocks(self.px, self.py) else "back"
+                    image = self.art.scrapper_sprites[stance][frame]
+                elif enemy.kind == "shield":
+                    image = self.art.shield_sprites[enemy.shield_blocks(self.px, self.py)][frame]
+                else:
+                    image = self.art.monsters[enemy.kind][frame]
             sprites.append((enemy.x, enemy.y, image, tall, 0,
                             enemy.flash > 0 or enemy.attack > 0 or enemy.burrow_recovery > 0, enemy))
         for charge in self.magnetic_charges:
@@ -3085,6 +3097,8 @@ class Game:
                 flattened = self.art.machinist_sprites["patrol"]
             elif kind == "guardian":
                 flattened = self.art.guardian_sprites["patrol"]
+            elif kind == "scrapper":
+                flattened = self.art.scrapper_sprites["back"][0]
             elif kind == "shield":
                 flattened = self.art.shield_sprites[False][0]
             else:

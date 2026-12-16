@@ -163,6 +163,29 @@ class TrainingTests(unittest.TestCase):
         previous = game.training_comparison[1]
         self.assertEqual((previous.outcome, previous.centiseconds, previous.accuracy), ("win", 950, 0))
 
+    def test_scrapper_exposes_its_back_and_pauses_to_replace_the_plate(self):
+        game = self.game
+        game.start("bench", bench_target="scrapper")
+        enemy, = game.level.enemies
+        game.px, game.py = enemy.x + 1.2, enemy.y
+        enemy.shield_angle = 0
+        start = enemy.x, enemy.y
+        game.update_enemies(.2)
+        self.assertEqual((enemy.x, enemy.y), start)
+        self.assertEqual(game.damage_enemy(enemy, 20, CYAN, 0), 25)
+        game.update_enemies(1.16)
+        self.assertFalse(enemy.lifting_plate)
+        self.assertEqual(game.damage_enemy(enemy, 20, CYAN, 0), 0)
+        game.px = enemy.x - 1
+        self.assertEqual(game.damage_enemy(enemy, 20, CYAN, 0), 20)
+        game.update_enemies(3.2)
+        self.assertTrue(enemy.lifting_plate)
+        game.render()
+        game.damage_enemy(enemy, enemy.hp, CYAN, 0)
+        game.finish_shot(True)
+        self.assertEqual(game.state, "win")
+        game.render()
+
     def test_mixed_boss_keeps_its_native_mechanic(self):
         game = self.game
         self.click(MENU_TRAINING)

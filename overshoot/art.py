@@ -32,6 +32,8 @@ class Art:
             "patrol", "aim_volley", "aim_charge", "charge", "recover", "exposed")}
         self.mini_sentinel_sprites = {state: self.sentinel_sprite(state, compact=True)
                                       for state in self.sentinel_sprites}
+        self.scrapper_sprites = {stance: [self.scrapper_sprite(frame, stance) for frame in range(4)]
+                                 for stance in ("lifting", "front", "back")}
         self.defense_terminal = self.console(CYAN, "DEFESA")
         self.escort_cell = self.console(ORANGE, "CÉLULA")
         self.magnetic_charge = surface((24, 24))
@@ -289,6 +291,34 @@ class Art:
             pygame.draw.rect(image, (49, 110, 124), (x - 1, 11, 6, 38))
             color = ORANGE if state in ("aim_pressure", "pressure") else CYAN
             pygame.draw.rect(image, color, (x, 16, 4, 12))
+        return image
+
+    def scrapper_sprite(self, frame, stance):
+        image = surface((48, 64))
+        d = pygame.draw
+        rust, steel, edge = (148, 73, 43), (83, 95, 103), (188, 160, 119)
+        stride = (0, 2, 0, -2)[frame]
+        for x, step in ((12, stride), (31, -stride)):
+            d.rect(image, INK, (x, 39, 9, 21 + step))
+            d.rect(image, steel, (x + 2, 43, 5, 13 + step))
+            d.rect(image, rust, (x - 3, 57 + step, 13, 5))
+        crouch = 5 if stance == "lifting" else 0
+        d.polygon(image, rust, ((4, 21 + crouch), (29, 14 + crouch), (41, 24 + crouch),
+                                (35, 46), (12, 48), (4, 38)))
+        d.rect(image, INK, (16, 9 + crouch, 18, 13))
+        d.rect(image, edge, (14, 7 + crouch, 22, 6))
+        d.rect(image, ORANGE, (20, 16 + crouch, 12, 3))
+        if stance == "back":
+            d.rect(image, INK, (16, 25, 17, 16))
+            for y in (27, 32, 37):
+                d.rect(image, ORANGE, (19, y, 11, 2))
+        else:
+            y = 38 - frame * 2 if stance == "lifting" else 17
+            d.polygon(image, INK, ((3, y + 3), (34, y), (42, y + 7), (36, y + 24), (4, y + 26)))
+            d.polygon(image, steel, ((6, y + 5), (33, y + 3), (38, y + 8), (33, y + 21), (7, y + 23)))
+            d.line(image, edge, (7, y + 8), (32, y + 5), 2)
+            for x in (10, 30):
+                d.rect(image, ORANGE, (x, y + 13, 3, 3))
         return image
 
     def shield_sprite(self, frame, front):

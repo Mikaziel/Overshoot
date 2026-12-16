@@ -26,6 +26,7 @@ TRAINING_HINTS = {
     "digger": "Saia da marca no chão e ataque na recuperação.",
     "saboteur": "Proteja a transferência no terminal.",
     "amplifier": "Quebre o vínculo entre o Amplificador e seu aliado.",
+    "scrapper": "Flanqueie a chapa ou ataque enquanto ele a levanta.",
     "shield": "Passe pela lateral para contornar o escudo.",
     "brute": "Desvie da investida depois do aviso.",
     "sentinel": "Atraia a investida contra um pilar para expor o núcleo.",

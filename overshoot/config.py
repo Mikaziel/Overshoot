@@ -79,6 +79,9 @@ WEAPONS = (
 SENTINEL_KINDS = ("sentinel", "mini_sentinel")
 BOSS_KINDS = (*SENTINEL_KINDS, "machinist", "guardian")
 
+SCRAP_LIFT_SECONDS = 1.35
+SCRAP_PLATE_CYCLE = SCRAP_LIFT_SECONDS + 3.2
+
 ENEMIES = {
     "guardian": {"name": "GUARDIÃO DA REFRIGERAÇÃO", "hp": 320, "speed": 0,
                  "radius": .42, "damage": 24, "score": 1600},
@@ -104,6 +107,8 @@ ENEMIES = {
                   "radius": .42, "damage": 24, "score": 1500},
     "amplifier": {"name": "AMPLIFICADOR", "hp": 80, "speed": .57,
                   "radius": .23, "damage": 9, "score": 250},
+    "scrapper": {"name": "SUCATEIRO", "hp": 122, "speed": .78,
+                 "radius": .27, "damage": 14, "score": 275},
     "shield": {"name": "ESCUDEIRO", "hp": 115, "speed": .69,
                "radius": .29, "damage": 15, "score": 250},
     "brute": {"name": "BRUTAMONTE", "hp": 190, "speed": 0.48,

@@ -263,7 +263,7 @@ class YardLevel(RailLevel):
         outward = RailTrip(((17, 16), (29, 16), (29, 20)), self.workshop_doors, self.workshop_doors)
         inward = RailTrip(((29, 20), (20, 20), (20, 9)), original.gates, original.bypass)
         self.set_track((self.trips[0], outward, inward, *self.trips[2:]))
-        guards = (Enemy("spitter", 32.5, 15.5), Enemy("runner", 31.5, 20.5))
+        guards = (Enemy("spitter", 32.5, 15.5), Enemy("scrapper", 31.5, 20.5))
         self.enemies.extend(guards)
         self.guards_by_stop = (*self.guards_by_stop[:2], guards, *self.guards_by_stop[2:])
         self.total_enemies += len(guards)

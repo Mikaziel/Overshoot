@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import math
 from typing import Optional, Tuple
 
-from .config import ENEMIES, MAX_DISTANCE
+from .config import ENEMIES, MAX_DISTANCE, SCRAP_LIFT_SECONDS
 
 
 @dataclass
@@ -33,6 +33,7 @@ class Enemy:
     charge_dy: float = 0
     web_cell: Optional[Tuple[int, int]] = None
     shield_angle: float = 0
+    plate_time: float = 0
     link: Optional["Enemy"] = field(default=None, repr=False, compare=False)
     burrow_target: Optional[Tuple[float, float]] = None
     burrow_time: float = 0
@@ -41,8 +42,12 @@ class Enemy:
     drain_recovery: float = 0
     max_hp: float = field(init=False)
 
+    @property
+    def lifting_plate(self):
+        return self.kind == "scrapper" and self.plate_time < SCRAP_LIFT_SECONDS
+
     def shield_blocks(self, x, y):
-        if self.kind != "shield":
+        if self.kind not in ("shield", "scrapper") or self.lifting_plate:
             return False
         dx, dy = x - self.x, y - self.y
         return dx * math.cos(self.shield_angle) + dy * math.sin(self.shield_angle) > .55 * math.hypot(dx, dy)
