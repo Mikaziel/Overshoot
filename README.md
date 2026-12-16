@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.11** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.12** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -42,6 +42,8 @@ com novas ondas e **B** abre a ficha de combate. A partir da onda 11,
 as escoltas pedem que você acompanhe a célula e limpe seu caminho. Use
 **R** no painel de contratos da Incursão para renovar a lista após
 concluir os seis ativos. No mesmo painel, clique em um contrato ou use **1–6** para fixar ou soltar. A pausa mostra seu progresso e a tela de extração avisa quando você já pode concluir o contrato.
+
+No **Pátio de Manobras**, a alavanca a nordeste da segunda parada desvia o vagão para a oficina. Limpe a doca, examine o armário com **E** e retome o trilho principal.
 
 Na **Volta ao Setor 07**, o registro do reator abre a oficina do
 Lançador Magnético. Na **Central de Refrigeração**, drene os corredores e

@@ -1565,6 +1565,13 @@ class Game:
 
     def cargo_interaction(self, hit):
         level = self.level
+        if isinstance(level, YardLevel):
+            if level.can_divert and self.is_near(level.workshop_switch, 1.2):
+                return "yard_workshop", "[E] DESVIAR PARA A OFICINA"
+            if level.workshop_selected and self.is_near(level.workshop_locker, 1.2):
+                if level.stop < 2 or any(enemy.hp > 0 for enemy in level.guards_by_stop[2]):
+                    return None, "AGUARDE O VAGÃO E LIMPE A OFICINA"
+                return "workshop_locker", "[E] LER REGISTRO" if level.workshop_looted else "[E] ABRIR ARMÁRIO"
         if isinstance(level, SortingLevel) and level.branch is not None:
             if self.is_near(level.data_terminal, 1.15):
                 if level.carrying_data or level.data_status == "interrupted":
@@ -1688,6 +1695,13 @@ class Game:
             self.level.start_data_transfer()
             self.audio.play("ready")
             self.notify("TRANSFERÊNCIA INICIADA. Detenha o Sabotador!", 4)
+        elif action == "yard_workshop":
+            self.level.divert_to_workshop()
+            self.audio.play("key")
+            self.notify("RAMAL DA OFICINA. Despache o vagão para a doca leste.", 4)
+        elif action == "workshop_locker":
+            self.level.open_workshop_locker()
+            self.notify("REGISTRO 07: A última carga saiu vazia. A tripulação ficou.", 6)
         elif action == "cart":
             if self.level.dispatch():
                 self.flow_timer = 0
@@ -2577,6 +2591,10 @@ class Game:
                 message = "CARGA ENTREGUE. Alcance a plataforma ao norte."
             elif level.delivered:
                 message = "CARGA ENTREGUE. Limpe a plataforma."
+            elif isinstance(level, YardLevel) and level.can_divert:
+                message = "PARADA 2. Alavanca a nordeste: desvio opcional para a oficina."
+            elif isinstance(level, YardLevel) and level.workshop_selected and level.stop == 2:
+                message = "OFICINA. Limpe a doca e examine o armário junto ao vagão."
             else:
                 message = f"PARADA {level.stop + 1}. Use a passagem lateral aberta."
             self.notify(message, 4)
@@ -3077,6 +3095,11 @@ class Game:
         if self.level.exit is not None and (self.stage != 1 or self.escape_time is not None):
             ex, ey = self.level.exit
             sprites.append((ex, ey - .32, self.art.exit_sign, .38, .43, False))
+        if isinstance(self.level, YardLevel):
+            if self.level.can_divert:
+                sprites.append((*self.level.workshop_switch, self.art.rail_switch, .65, 0, False))
+            if self.level.workshop_selected:
+                sprites.append((*self.level.workshop_locker, self.art.return_clue, .66, 0, False))
         if isinstance(self.level, SortingLevel):
             if self.level.branch is None:
                 sprites.append((*self.level.switch, self.art.rail_switch, .63, 0, False))
@@ -3655,6 +3678,11 @@ class Game:
             elif (int(enemy.x), int(enemy.y)) in self.discovered or remaining <= 3:
                 pygame.draw.circle(target, RED, center, 2)
         markers = [(self.level.exit, CYAN)]
+        if isinstance(self.level, YardLevel):
+            if self.level.can_divert:
+                markers.append((self.level.workshop_switch, PULSE))
+            if self.level.workshop_selected and not self.level.workshop_looted:
+                markers.append((self.level.workshop_locker, VIOLET))
         if isinstance(self.level, CommandLevel):
             markers.append((self.level.objective_terminal, VIOLET))
         if isinstance(self.level, CoolingLevel):

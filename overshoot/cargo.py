@@ -36,12 +36,7 @@ class RailLevel(GridLevel):
         self.populate(placement for sector in self.guard_placements for placement in sector)
         spawned = iter(self.enemies)
         self.guards_by_stop = tuple(tuple(next(spawned) for _ in sector) for sector in self.guard_placements)
-        self.stops = (self.trips[0].route[0], *(trip.route[-1] for trip in self.trips))
-        self.rail_steps = tuple(tuple(trip.steps()) for trip in self.trips)
-        self.track_cells = {self.stops[0], *(cell for steps in self.rail_steps for cell in steps)}
-        route = (self.stops[0], *(point for trip in self.trips for point in trip.route[1:]))
-        self.rails = self.build_rails(route)
-        self.gate_cells = {cell for trip in self.trips for cell in trip.gates}
+        self.set_track(self.trips)
         for x, y in self.gate_cells:
             self.grid[y][x] = "X"
         self.stop = 0
@@ -52,6 +47,15 @@ class RailLevel(GridLevel):
         self.cart_blocked = False
         self.pending_seals = set()
         self.ambush_open = False
+
+    def set_track(self, trips):
+        self.trips = trips
+        self.stops = (self.trips[0].route[0], *(trip.route[-1] for trip in self.trips))
+        self.rail_steps = tuple(tuple(trip.steps()) for trip in self.trips)
+        self.track_cells = {self.stops[0], *(cell for steps in self.rail_steps for cell in steps)}
+        route = (self.stops[0], *(point for trip in self.trips for point in trip.route[1:]))
+        self.rails = self.build_rails(route)
+        self.gate_cells = {cell for trip in self.trips for cell in trip.gates}
 
     @staticmethod
     def build_rails(route):
@@ -190,6 +194,10 @@ class CargoLevel(RailLevel):
 
 
 class YardLevel(RailLevel):
+    width = 35
+    workshop_switch = (18.5, 14.5)
+    workshop_locker = (32.5, 19.5)
+    workshop_doors = ((26, 16), (26, 20))
     split_route = "yard"
     name = "PATIO DE MANOBRAS"
     spawn = (4.5, 21.0, -math.pi / 2)
@@ -215,6 +223,12 @@ class YardLevel(RailLevel):
     )
 
     def build_layout(self):
+        self.workshop_selected = False
+        self.workshop_looted = False
+        self.carve(27, 14, 34, 22)
+        for x, y in self.workshop_doors:
+            self.grid[y][x] = "X"
+        self.grid[18][30] = self.grid[17][32] = "2"
         self.carve(2, 2, 26, 22)
         self.carve(1, 15, 2, 18)
         self.grid[16][2] = "X"
@@ -236,6 +250,36 @@ class YardLevel(RailLevel):
             Pickup("shells", 10.5, 10.5),
             Pickup("health", 3.5, 6.5),
         ]
+
+
+    @property
+    def can_divert(self):
+        return self.stop == 1 and self.cart_target is None and not self.workshop_selected
+
+    def divert_to_workshop(self):
+        if not self.can_divert:
+            return
+        original = self.trips[1]
+        outward = RailTrip(((17, 16), (29, 16), (29, 20)), self.workshop_doors, self.workshop_doors)
+        inward = RailTrip(((29, 20), (20, 20), (20, 9)), original.gates, original.bypass)
+        self.set_track((self.trips[0], outward, inward, *self.trips[2:]))
+        guards = (Enemy("spitter", 32.5, 15.5), Enemy("runner", 31.5, 20.5))
+        self.enemies.extend(guards)
+        self.guards_by_stop = (*self.guards_by_stop[:2], guards, *self.guards_by_stop[2:])
+        self.total_enemies += len(guards)
+        self.workshop_selected = True
+        self.split_route = "yard-workshop"
+
+    def open_workshop_locker(self):
+        if self.workshop_looted or not self.workshop_selected or self.stop < 2:
+            return
+        if any(enemy.hp > 0 for enemy in self.guards_by_stop[2]):
+            return
+        self.workshop_looted = True
+        self.pickups.extend((Pickup("health", 32.5, 20.5), Pickup("shells", 31.5, 19.5)))
+
+    def protected_cells(self):
+        return super().protected_cells() | set(self.workshop_doors) | {(18, 14), (32, 19)}
 
 
 class SortingLevel(RailLevel):

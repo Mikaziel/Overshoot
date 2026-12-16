@@ -232,6 +232,52 @@ class CargoTests(unittest.TestCase):
             self.assertTrue(set(trip.bypass).issubset(reachable))
             self.assertEqual(exit_cell in reachable, level.delivered)
 
+    def test_optional_workshop_rejoins_yard_and_locker_opens_only_once(self):
+        game = self.new_game()
+        game.start("stage", 3)
+        level = game.level
+        def clear_stop():
+            for enemy in level.blocking_enemies:
+                enemy.hp = 0
+            game.finish_shot(False)
+
+        locker = tuple(map(int, level.workshop_locker))
+        clear_stop()
+        self.assertTrue(level.dispatch())
+        level.advance(20, [])
+        self.assertNotIn(locker, level.flow_field(*level.spawn[:2]))
+        game.px, game.py = level.workshop_switch
+        game.interact()
+        self.assertTrue(level.workshop_selected)
+        self.assertFalse(level.dispatch())
+        clear_stop()
+        self.assertTrue(level.dispatch())
+        for cell in level.rail_steps[1]:
+            self.assertEqual(level.tile(*cell), "0")
+            level.advance(level.step_seconds, [])
+        self.assertEqual(level.cart_cell, (29, 20))
+        self.assertIn(locker, level.flow_field(*level.spawn[:2]))
+        game.px, game.py = level.workshop_locker
+        game.interact()
+        self.assertFalse(level.workshop_looted)
+        self.assertFalse(level.dispatch())
+        clear_stop()
+        before = len(level.pickups)
+        game.interact()
+        game.interact()
+        self.assertTrue(level.workshop_looted)
+        self.assertEqual(len(level.pickups), before + 2)
+        game.render()
+        while not level.delivered:
+            clear_stop()
+            self.assertTrue(level.dispatch())
+            for cell in level.rail_steps[level.stop]:
+                self.assertEqual(level.tile(*cell), "0")
+                level.advance(level.step_seconds, [])
+        clear_stop()
+        self.assertTrue(level.can_extract)
+        self.assertIn(tuple(map(int, level.exit)), level.flow_field(*level.workshop_locker))
+
     def test_ambush_opens_once_in_motion_and_shield_can_be_flanked(self):
         game = self.new_game()
         game.start("stage", 3)
