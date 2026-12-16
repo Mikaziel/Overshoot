@@ -823,7 +823,7 @@ class WarehouseTests(unittest.TestCase):
         with patch.object(game.rng, "sample", return_value=["fourth_pulse", "shockwave"]) as draw:
             game.apply_arena_reward("armament")
         eligible, count = draw.call_args.args
-        self.assertEqual(set(eligible), {"ricochet", "quick_cycle", "fourth_pulse", "shockwave", "concentrated", "rhythm_break", "return"})
+        self.assertEqual(set(eligible), {"ricochet", "quick_cycle", "fourth_pulse", "shockwave", "concentrated", "rhythm_break", "pulse_marker", "return"})
         self.assertEqual(count, 2)
         game.render()
         self.press(pygame.K_2)

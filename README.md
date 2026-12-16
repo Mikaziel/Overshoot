@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.14** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.15** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -43,7 +43,9 @@ as escoltas pedem que você acompanhe a célula e limpe seu caminho. Use
 **R** no painel de contratos da Incursão para renovar a lista após
 concluir os seis ativos. No mesmo painel, clique em um contrato ou use **1–6** para fixar ou soltar. A pausa mostra seu progresso e a tela de extração avisa quando você já pode concluir o contrato.
 
-No **Pátio de Manobras**, a alavanca a nordeste da segunda parada desvia o vagão para a oficina. O **Sucateiro** protege a frente com uma chapa. Flanqueie-o ou ataque enquanto ele a levanta. Você também pode enfrentá-lo no **Treino**. Limpe a doca, examine o armário com **E** e retome o trilho principal.
+No **Pátio de Manobras**, a alavanca a nordeste da segunda parada desvia o vagão para a oficina. O **Sucateiro** protege a frente com uma chapa. Flanqueie-o ou ataque enquanto ele a levanta. Você também pode enfrentá-lo no **Treino**. Limpe a doca, abra o armário com **E** para liberar o mod **Pulso Marcador** da Carabina e retome o trilho principal.
+
+Acerte os três pulsos da rajada no mesmo monstro. Um losango roxo marca o alvo por quatro segundos. O primeiro acerto com a arma do outro slot consome a marca e ganha **+25 de dano** antes da proteção do alvo. Na Incursão, o mod entra no sorteio quando você obtém a Carabina. No Treino, equipe a Carabina e use **V** para experimentá-lo.
 
 Na **Volta ao Setor 07**, o registro do reator abre a oficina do
 Lançador Magnético. Na **Central de Refrigeração**, drene os corredores e

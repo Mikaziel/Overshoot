@@ -40,6 +40,7 @@ class Enemy:
     burrow_recovery: float = 0
     drain_timer: float = 0
     drain_recovery: float = 0
+    marked_until: float = 0
     max_hp: float = field(init=False)
 
     @property

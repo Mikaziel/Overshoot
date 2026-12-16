@@ -140,6 +140,49 @@ class SentinelRewardTests(unittest.TestCase):
         game.update_burst(.2)
         self.assertEqual(game.shots_fired, 4)
 
+    def test_full_burst_marks_and_only_one_shotgun_pellet_spends_it(self):
+        game = self.start_with_weapon(PULSE_RIFLE)
+        game.pulse_marker_unlocked = True
+        enemy = Enemy("brute", 7.5, 20.5, hp=500)
+        game.level.enemies = [enemy]
+        game.shoot()
+        self.assertEqual(enemy.marked_until, 0)
+        game.update_burst(.2)
+        self.assertEqual(enemy.marked_until, game.elapsed + 4)
+        game.render()
+        self.assertEqual(game.damage_enemy(enemy, 10, PULSE, 0, source="overload"), 10)
+        self.assertEqual(game.damage_enemy(enemy, 10, PULSE, 0, source=PULSE_RIFLE), 10)
+        game.switch_weapon(1)
+        with patch.object(game.rng, "uniform", return_value=0):
+            before = enemy.hp
+            game.cooldown = 0
+            game.shoot()
+            after = enemy.hp
+            enemy.x, enemy.y = 7.5, 20.5  # Mesmo alcance após o recuo da escopeta.
+            self.assertEqual(enemy.marked_until, 0)
+            game.cooldown = 0
+            game.shoot()
+        self.assertAlmostEqual(before - after, after - enemy.hp + 25)
+
+    def test_marker_requires_one_target_and_expires_in_game_time(self):
+        game = self.start_with_weapon(PULSE_RIFLE)
+        game.pulse_marker_unlocked = True
+        first = Enemy("brute", 7.5, 20.5)
+        other = Enemy("brute", 9.5, 20.5)
+        game.level.enemies = [first, other]
+        for middle in (((2, other), None), (None, None)):
+            game.cooldown = 0
+            with patch.object(game, "trace_shot", side_effect=[((2, first), None), middle, ((2, first), None)]):
+                game.shoot()
+                game.update_burst(.2)
+            self.assertEqual((first.marked_until, other.marked_until), (0, 0))
+        game.cooldown = 0
+        game.shoot()
+        game.update_burst(.2)
+        self.assertGreater(first.marked_until, game.elapsed)
+        game.elapsed += 4
+        self.assertEqual(game.damage_enemy(first, 10, PULSE, 0, source=SHOTGUN), 10)
+
     def test_gauntlet_stops_at_first_contact_and_at_walls(self):
         game = self.start_with_weapon(RAM_GAUNTLET)
         near, far = Enemy("runner", 7.25, 20.5), Enemy("brute", 8.35, 20.5)

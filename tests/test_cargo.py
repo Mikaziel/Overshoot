@@ -260,6 +260,7 @@ class CargoTests(unittest.TestCase):
         game.px, game.py = level.workshop_locker
         game.interact()
         self.assertFalse(level.workshop_looted)
+        self.assertIsNone(game.weapon_mod(PULSE_RIFLE))
         self.assertFalse(level.dispatch())
         clear_stop()
         before = len(level.pickups)
@@ -267,6 +268,13 @@ class CargoTests(unittest.TestCase):
         game.interact()
         self.assertTrue(level.workshop_looted)
         self.assertEqual(len(level.pickups), before + 2)
+        self.assertEqual(game.weapon_mod(PULSE_RIFLE), "pulse_marker")
+        restored = Game(headless=True, mute=True, score_path=game.score_path)
+        self.addCleanup(restored.close)
+        restored.start("stage", 3)
+        self.assertEqual(restored.weapon_mod(PULSE_RIFLE), "pulse_marker")
+        restored.start("arena")
+        self.assertIsNone(restored.weapon_mod(PULSE_RIFLE))
         game.render()
         while not level.delivered:
             clear_stop()

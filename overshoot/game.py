@@ -17,7 +17,7 @@ from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ES
                      FAST_DASH_RECHARGE, FOV, FPS, GUARD_CONE, GUARD_RANGE, GUARD_SECONDS, HEIGHT, INK, MAGNETIC, MAGNETIC_MODS, MAX_DISTANCE,
                      MODS, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS, UPGRADED_OVERLOAD_PER_HIT,
-                     PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_RIFLE,
+                     PISTOL, PLAYER_SPEED, PROJECTION, PULSE, PULSE_MARK_BONUS, PULSE_MARK_SECONDS, PULSE_RIFLE,
                      RAM_GAUNTLET, RED, RETURN_RECHARGE, SCRAP_PLATE_CYCLE, SENTINEL_CRATE_WAVES, SENTINEL_KINDS, SENTINEL_REWARDS, SHOTGUN,
                      STARTER_WEAPONS, VIOLET, WEAPONS, WIDTH)
 from .command import COMMAND_ENDINGS, COMMAND_ENDING_TITLES, COMMAND_OPTIONS, CommandLevel
@@ -205,6 +205,8 @@ class Game:
         self.confirm_suspend_replace = False
         self.rail_splits_path = self.score_path.with_name("rail-splits.json") if self.score_path else None
         self.rail_records = load_rail_splits(self.rail_splits_path) if self.rail_splits_path else {}
+        self.pulse_marker_path = self.score_path.with_name("pulse-marker.json") if self.score_path else None
+        self.pulse_marker_unlocked = load_unlock(self.pulse_marker_path) if self.pulse_marker_path else False
         self.cooling_reward_path = self.score_path.with_name("cooling-reward.json") if self.score_path else None
         self.cooling_reward = load_unlock(self.cooling_reward_path) if self.cooling_reward_path else False
         self.selected_arena = 0
@@ -403,6 +405,8 @@ class Game:
             return self.bench_mods.get(weapon)
         if self.arena_run is not None:
             return self.arena_run.mods.get(weapon)
+        if weapon == PULSE_RIFLE and self.pulse_marker_unlocked:
+            return "pulse_marker"
         if weapon == MAGNETIC and self.cooling_reward:
             return self.magnetic_mod
         return self.mod if self.mod is not None and MODS[self.mod].weapon == weapon else None
@@ -1705,7 +1709,14 @@ class Game:
             self.notify("RAMAL DA OFICINA. Despache o vagão para a doca leste.", 4)
         elif action == "workshop_locker":
             self.level.open_workshop_locker()
-            self.notify("REGISTRO 07: A última carga saiu vazia. A tripulação ficou.", 6)
+            if self.pulse_marker_unlocked:
+                self.notify("REGISTRO 07: A última carga saiu vazia. A tripulação ficou.", 6)
+            elif self.pulse_marker_path is None or write_json(self.pulse_marker_path, True):
+                self.pulse_marker_unlocked = True
+                self.audio.play("key")
+                self.notify("PULSO MARCADOR liberado para a Carabina. [E] Ler registro.", 6)
+            else:
+                self.notify("Falha ao salvar o mod. Pressione [E] para tentar de novo.", 5)
         elif action == "cart":
             if self.level.dispatch():
                 self.flow_timer = 0
@@ -1791,6 +1802,11 @@ class Game:
         if enemy.kind in ("machinist", "guardian") and not enemy.exposed:
             self.spark(enemy.x, enemy.y, ORANGE, 2)
             return 0
+        if (enemy.marked_until > self.elapsed and source in self.weapon_slots and source != PULSE_RIFLE
+                and PULSE_RIFLE in self.weapon_slots and amount > 0 and enemy.hp > 0):
+            enemy.marked_until = 0
+            amount += PULSE_MARK_BONUS
+            self.spark(enemy.x, enemy.y, VIOLET, 7)
         sentinel = enemy.kind in SENTINEL_KINDS
         shielded = sentinel and not enemy.exposed
         if shielded:
@@ -1972,14 +1988,19 @@ class Game:
             hit = self.fire_round(PULSE_RIFLE, charge=not self.burst_charged)
             self.burst_charged |= hit
 
-    def break_attack_rhythm(self, enemy):
+    def register_burst_hit(self, enemy, mod):
         if enemy is None:
             self.burst_target, self.burst_hits = None, 0
             return
         if enemy is not self.burst_target:
             self.burst_target, self.burst_hits = enemy, 0
         self.burst_hits += 1
-        if self.burst_hits == 3 and enemy.hp > 0 and enemy.attack > 0:
+        if self.burst_hits != 3 or enemy.hp <= 0:
+            return
+        if mod == "pulse_marker":
+            enemy.marked_until = self.elapsed + PULSE_MARK_SECONDS
+            self.spark(enemy.x, enemy.y, VIOLET, 5)
+        elif enemy.attack > 0:
             enemy.attack, enemy.web_cell = 0, None
             enemy.cooldown = max(1.25, enemy.cooldown)
             self.spark(enemy.x, enemy.y, VIOLET, 7)
@@ -2026,9 +2047,9 @@ class Game:
                 self.record_damage(enemy, damage)
                 if enemy.hp > 0:
                     self.shotgun_impact(enemy)
-        if mod == "rhythm_break":
+        if mod in ("rhythm_break", "pulse_marker"):
             target = next((enemy for enemy, damage in impacted.values() if damage > 0), None)
-            self.break_attack_rhythm(target)
+            self.register_burst_hit(target, mod)
         self.damage_barriers(barriers)
         self.finish_shot(bool(impacted), charge=charge)
         if self.arena_run is not None:
@@ -3215,9 +3236,14 @@ class Game:
             shade = max(65, min(255, int(255 / (1 + depth * attenuation))))
             scaled.fill((shade, shade, shade), special_flags=pygame.BLEND_RGB_MULT)
         self.blit_world_sprite(scaled, left, top, depth)
-        if (enemy is not None and enemy.hp > 0 and self.state == "play" and self.settings.enemy_health
+        if (enemy is not None and enemy.hp > 0 and self.state == "play"
                 and self.sprite_center_visible(int(center), depth)):
-            self.draw_enemy_health(enemy, int(center), top, width, depth)
+            if self.settings.enemy_health:
+                self.draw_enemy_health(enemy, int(center), top, width, depth)
+            if enemy.marked_until > self.elapsed:
+                cx, cy = int(center), max(77, top - 13)
+                diamond = ((cx, cy - 3), (cx + 3, cy), (cx, cy + 3), (cx - 3, cy))
+                pygame.draw.polygon(self.screen, VIOLET, diamond, 1)
 
     def blit_world_sprite(self, image, left, top, depth):
         width, height = image.get_size()

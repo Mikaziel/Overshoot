@@ -25,6 +25,8 @@ OVERLOAD_MAX = 100
 OVERLOAD_PER_HIT = 17
 UPGRADED_OVERLOAD_PER_HIT = 25
 OVERLOAD_COOLDOWN = 1.15
+PULSE_MARK_SECONDS = 4
+PULSE_MARK_BONUS = 25
 GUARD_SECONDS = .9
 GUARD_RANGE = 2.6
 GUARD_CONE = math.cos(math.radians(55))
@@ -54,6 +56,7 @@ MODS = {
     "concentrated": WeaponMod(SHOTGUN, "DISPARO CONCENTRADO", "Troca os sete fragmentos por um tiro preciso."),
     "rhythm_break": WeaponMod(PULSE_RIFLE, "QUEBRA DE RITMO", "Três pulsos no mesmo alvo interrompem o preparo."),
     "fourth_pulse": WeaponMod(PULSE_RIFLE, "QUARTO PULSO", "Carabina com quatro pulsos por rajada."),
+    "pulse_marker": WeaponMod(PULSE_RIFLE, "PULSO MARCADOR", "Três pulsos marcam por 4 s. Outra arma causa +25."),
     "return": WeaponMod(RAM_GAUNTLET, "RETORNO", "Acertar a investida reduz em 0,65 s a recarga do dash."),
     "double_charge": WeaponMod(MAGNETIC, "CARGA DUPLA", "Fixe duas cargas menores e detone juntas."),
     "reinforced_magnet": WeaponMod(MAGNETIC, "ÍMÃ REFORÇADO", "A carga tem um raio de explosão maior."),
