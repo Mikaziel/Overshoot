@@ -56,6 +56,44 @@ class WarehouseTests(unittest.TestCase):
             game.cell_escort.progress = len(game.cell_escort.route) - 1
         game.update(0)
 
+    def test_report_compares_entry_health_at_last_shared_wave_after_resume(self):
+        game = self.game
+        game.start("arena", arena=1)
+        self.clear_wave()
+        game.health = 61
+        game.apply_arena_reward("shells")
+        game.score = 413
+        game.hurt(1000)
+        self.press(pygame.K_v)
+        self.clear_wave()
+        game.health = 87
+        game.apply_arena_reward("shells")
+        self.reach_extraction(5)
+        self.press(pygame.K_s)
+        game.close()
+        self.game = game = Game(headless=True, mute=True, score_path=self.scores)
+        self.press(pygame.K_i)
+        self.press(pygame.K_r)
+        self.press(pygame.K_1)
+        self.press(pygame.K_b)
+        self.assertEqual(game.arena_report_tab, 2)
+        with patch.object(game.art, "text", wraps=game.art.text) as draw:
+            game.render()
+        cells = {call.args[2]: call.args[1] for call in draw.call_args_list}
+        self.assertEqual((cells[(43, 175)], cells[(303, 175)], cells[(430, 175)]),
+                         ("Vida ao entrar na onda 2", "61", "87"))
+        self.assertEqual((cells[(303, 121)], cells[(430, 121)], cells[(303, 148)]), ("1", "5", "413"))
+        self.press(pygame.K_2)
+        self.assertEqual(game.arena_report_tab, 1)
+        self.press(pygame.K_3)
+        self.assertEqual(game.arena_report_tab, 2)
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_v)
+        self.assertEqual(game.arena_run.previous_attempt.cleared, 5)
+        game.hurt(1000)
+        self.press(pygame.K_RETURN)
+        self.assertIsNone(game.arena_run.previous_attempt)
+
     def test_selector_can_open_and_restart_either_arena(self):
         game = self.game
         self.press(pygame.K_i)

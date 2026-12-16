@@ -32,7 +32,7 @@ from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, BET_POI
                         INCURSION_CONTRACTS, LIGHT_DASH_FACTOR, RELAY_SHELLS, RISK_CACHE_HEALTH,
                         RISK_CACHE_LABEL, RISK_CACHE_POINTS, RISK_CACHE_SHELLS, RISK_HEALTH_MULTIPLIER,
                         TERMINAL_HIT_DAMAGE,
-                        TERMINAL_INTEGRITY, ArenaBet, ArenaRun, CellEscort, IncursionBoard, TerminalDefense)
+                        TERMINAL_INTEGRITY, ArenaAttempt, ArenaBet, ArenaRun, CellEscort, IncursionBoard, TerminalDefense)
 from .records import (format_duration, load_contract_progress, load_incursion_board, load_incursion_pin, load_rail_splits,
                       load_record, load_stage_times, load_unlock, record_path, save_contracts,
                       save_incursion_board, save_record, save_stage_time, write_json)
@@ -98,6 +98,7 @@ REWARD_REROLL_BUTTON = pygame.Rect(115, 12, 250, 23)
 ARENA_REMATCH_BUTTON = pygame.Rect(23, 204, 214, 26)
 ARENA_REPORT_BUTTON = pygame.Rect(243, 204, 214, 26)
 REPORT_TABS = (pygame.Rect(38, 62, 194, 24), pygame.Rect(248, 62, 194, 24))
+REMATCH_REPORT_TABS = tuple(pygame.Rect(38 + index * 136, 62, 132, 24) for index in range(3))
 REPORT_BACK = pygame.Rect(38, 231, 154, 25)
 REPORT_PREVIOUS = pygame.Rect(334, 231, 46, 25)
 REPORT_NEXT = pygame.Rect(396, 231, 46, 25)
@@ -600,7 +601,9 @@ class Game:
                 self.start()
 
     def rematch_arena(self):
+        previous = ArenaAttempt(self.wave, self.waves_cleared, self.score, self.arena_run.entry_health.copy())
         self.start("arena", arena=self.selected_arena, arena_seed=self.arena_seed)
+        self.arena_run.previous_attempt = previous
 
     def retry(self):
         if self.mode == "bench":
@@ -745,6 +748,7 @@ class Game:
 
     def start_wave(self):
         self.wave += 1
+        self.arena_run.entry_health[self.wave] = self.health
         self.arena_run.start_wave(self.elapsed)
         if self.has_tradeoff("shell_relay"):
             self.shells = min(60, self.shells + RELAY_SHELLS)
@@ -1244,9 +1248,9 @@ class Game:
                     elif pygame.K_1 <= event.key <= pygame.K_6:
                         self.toggle_incursion_pin(event.key - pygame.K_1)
                 elif self.state == "arena_report":
-                    if event.key in CHOICE_KEYS[:2]:
+                    if event.key in CHOICE_KEYS[:len(self.report_tabs)]:
                         self.arena_report_tab = CHOICE_KEYS.index(event.key)
-                    elif self.arena_report_tab and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                    elif self.arena_report_tab == 1 and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                         self.move_arena_report_page(1 if event.key == pygame.K_RIGHT else -1)
                 elif self.mode == "arena" and self.state in ("win", "dead") and event.key in (pygame.K_b, pygame.K_v):
                     if event.key == pygame.K_v:
@@ -4164,9 +4168,14 @@ class Game:
         self.menu_button("[S] SAIR", EXIT_CONFIRM_BUTTON, ORANGE)
         text(self.screen, "ENTER TAMBÉM CANCELA", (WIDTH // 2, 194), 9, MUTED, "center")
 
+    @property
+    def report_tabs(self):
+        return REMATCH_REPORT_TABS if self.arena_run.previous_attempt else REPORT_TABS
+
     def open_arena_report(self):
         self.arena_result_state = self.state
-        self.arena_report_tab = self.arena_report_page = 0
+        self.arena_report_tab = 2 if self.arena_run.previous_attempt else 0
+        self.arena_report_page = 0
         self.open_submenu("arena_report")
 
     def move_arena_report_page(self, step):
@@ -4177,11 +4186,11 @@ class Game:
         if REPORT_BACK.collidepoint(cursor):
             self.state = self.arena_result_state
             return
-        for index, tab in enumerate(REPORT_TABS):
+        for index, tab in enumerate(self.report_tabs):
             if tab.collidepoint(cursor):
                 self.arena_report_tab = index
                 return
-        if self.arena_report_tab:
+        if self.arena_report_tab == 1:
             if REPORT_PREVIOUS.collidepoint(cursor):
                 self.move_arena_report_page(-1)
             elif REPORT_NEXT.collidepoint(cursor):
@@ -4193,7 +4202,7 @@ class Game:
         text(self.screen, "FICHA DA INCURSÃO", (WIDTH // 2, 17), 20, PAPER, "center")
         text(self.screen, f"{self.level.name}  |  {self.waves_cleared} ONDAS  |  {self.score} PTS",
              (WIDTH // 2, 43), 9, MUTED, "center")
-        for index, (name, rect) in enumerate(zip(("[1] COMBATE", "[2] HISTÓRICO"), REPORT_TABS)):
+        for index, (name, rect) in enumerate(zip(("[1] COMBATE", "[2] HISTÓRICO", "[3] REVANCHE"), self.report_tabs)):
             self.menu_button(name, rect, CYAN if self.arena_report_tab == index else (113, 137, 140))
         run = self.arena_run
         if self.arena_report_tab == 0:
@@ -4214,6 +4223,22 @@ class Game:
                 text(self.screen, str(run.activations[key]), (437, y), 9, PAPER, "right")
             text(self.screen, f"APOSTAS  {run.bets_won} CUMPRIDAS  |  {run.bets_failed} FALHAS"
                  f"  |  ROTAS DE RISCO: {run.risk_blocks}", (WIDTH // 2, 213), 9, MUTED, "center")
+        elif self.arena_report_tab == 2:
+            previous = run.previous_attempt
+            shared = min(self.wave, previous.wave)
+            text(self.screen, "ANTERIOR", (303, 95), 10, MUTED, "right")
+            text(self.screen, "REVANCHE", (430, 95), 10, CYAN, "right")
+            rows = (("Ondas concluídas", previous.cleared, self.waves_cleared),
+                    ("Pontuação", previous.score, self.score),
+                    (f"Vida ao entrar na onda {shared}", previous.entry_health.get(shared),
+                     run.entry_health.get(shared)))
+            for index, (label, old, current) in enumerate(rows):
+                y = 121 + index * 27
+                text(self.screen, label, (43, y), 10, PAPER)
+                for x, value in ((303, old), (430, current)):
+                    text(self.screen, str(value) if value is not None else "SEM DADO", (x, y), 10, PAPER, "right")
+            text(self.screen, "Vida medida no início da última onda alcançada pelas duas tentativas.",
+                 (WIDTH // 2, 212), 9, MUTED, "center")
         else:
             history = run.history[::-1]
             first = self.arena_report_page * REPORT_PAGE_SIZE

@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.13** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.14** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -38,7 +38,7 @@ a vida dos inimigos no bloco seguinte. Complete as cinco ondas para receber
 Após extrair ou perder, **V** inicia a **Revanche** na onda 1 da mesma arena,
 com os mesmos grupos de monstros, eventos e objetivos. Você começa com o equipamento
 inicial e um novo uso do sorteio de recompensas. **Enter** inicia uma Incursão
-com novas ondas e **B** abre a ficha de combate. A partir da onda 11,
+com novas ondas e **B** abre a ficha. Após uma revanche, a aba **3** compara pontos, ondas concluídas e vida ao entrar na última onda comum. A partir da onda 11,
 as escoltas pedem que você acompanhe a célula e limpe seu caminho. Use
 **R** no painel de contratos da Incursão para renovar a lista após
 concluir os seis ativos. No mesmo painel, clique em um contrato ou use **1–6** para fixar ou soltar. A pausa mostra seu progresso e a tela de extração avisa quando você já pode concluir o contrato.

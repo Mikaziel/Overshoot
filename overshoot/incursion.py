@@ -118,6 +118,13 @@ class ArenaBet:
         return not self.failed and (self.kind != "speed" or elapsed - self.started_at <= BET_TIME_LIMIT)
 
 
+class ArenaAttempt(NamedTuple):
+    wave: int
+    cleared: int
+    score: int
+    entry_health: dict[int, int]
+
+
 @dataclass
 class ArenaRun:
     damage: Counter = field(default_factory=Counter)
@@ -125,6 +132,8 @@ class ArenaRun:
     tradeoffs: set = field(default_factory=set)
     activations: Counter = field(default_factory=Counter)
     history: list = field(default_factory=list)
+    entry_health: dict[int, int] = field(default_factory=dict)
+    previous_attempt: Optional[ArenaAttempt] = None
     mods: dict[int, str] = field(default_factory=dict)
     defense: Optional[TerminalDefense] = None
     escort: Optional[CellEscort] = None

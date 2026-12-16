@@ -7,7 +7,7 @@ from random import Random
 
 from .checkpoints import OVERLOAD_VARIANTS, choice, coordinates, integer, number, sequence
 from .config import EXTRACTION_INTERVAL, MODS, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
-from .incursion import ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, ArenaRun
+from .incursion import ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, ArenaAttempt, ArenaRun
 from .records import write_json
 from .world import GridLevel
 
@@ -55,12 +55,18 @@ class IncursionSuspension:
 
     def to_json(self):
         run = self.run
+        previous = run.previous_attempt
         fields = {key: value for key, value in vars(self).items() if key != "run"}
         return {
             "version": 1, **fields,
             "run": {
                 "damage": [run.damage[key] for key in DAMAGE_KEYS],
                 "history": run.history,
+                "entry_health": list(run.entry_health.items()),
+                "previous_attempt": {
+                    "wave": previous.wave, "cleared": previous.cleared, "score": previous.score,
+                    "entry_health": list(previous.entry_health.items()),
+                } if previous else None,
                 "upgrades": sorted(run.upgrades),
                 "tradeoffs": sorted(run.tradeoffs),
                 "mods": list(run.mods.values()),
@@ -115,6 +121,13 @@ class IncursionSuspension:
         )
 
 
+def restore_entry_health(rows, wave):
+    result = {}
+    for reached, hp in sequence(rows, wave):
+        result[integer(reached, 1, wave)] = integer(hp, 1, 100)
+    return result
+
+
 def restore_run(data, owned, wave):
     mods = {}
     for key in sequence(data["mods"], len(owned)):
@@ -133,7 +146,15 @@ def restore_run(data, owned, wave):
         if not isinstance(label, str) or not 1 <= len(label) <= 100:
             raise ValueError("Item do histórico inválido")
         history.append((integer(acquired, 1, wave), label))
+    previous = data.get("previous_attempt")
+    if previous is not None:
+        reached = integer(previous["wave"], 1, COUNTER_MAX)
+        previous = ArenaAttempt(reached, integer(previous["cleared"], 0, reached),
+                                integer(previous["score"], 0, COUNTER_MAX),
+                                restore_entry_health(previous["entry_health"], reached))
     return ArenaRun(
+        previous_attempt=previous,
+        entry_health=restore_entry_health(data.get("entry_health", []), wave),
         mods=mods,
         history=history,
         reroll_used=reroll_used,
