@@ -1,6 +1,8 @@
 """Exercita a lista de fases e o isolamento das partidas avulsas."""
 
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,10 +17,10 @@ import pygame
 from overshoot.cargo import CargoLevel, SortingLevel, YardLevel
 from overshoot.checkpoints import load_checkpoint
 from overshoot.command import COMMAND_ENDING_TITLES, CommandLevel
-from overshoot.config import CYAN, MAGNETIC, PISTOL
+from overshoot.config import CYAN, MAGNETIC, PISTOL, VIOLET
 from overshoot.cooling import CoolingLevel
 from overshoot.game import Game, MENU_STAGES, PAUSE_BACK_BUTTON, STAGE_ROWS
-from overshoot.records import load_stage_times
+from overshoot.records import load_stage_times, load_stage_trail
 from overshoot.stages import ReactorLevel
 from overshoot.world import Enemy, Level, ReturnLevel
 
@@ -228,6 +230,49 @@ class StageSelectTests(unittest.TestCase):
         self.assertEqual(game.stage_time_notice, "MELHOR TEMPO 00:58,25")
         self.assertEqual(game.stage_time_delta, 175)
         self.assertEqual(load_stage_times(game.stage_times_path), dict(bests, sector=5825))
+
+    def test_record_trail_counts_return_trips_and_shows_only_on_full_map(self):
+        game = self.game
+        game.play_selected_stage(0)
+        game.angle = 0
+        for key in (pygame.K_w, pygame.K_s, pygame.K_w, pygame.K_s):
+            game.keys = {key}
+            for _ in range(6):
+                game.update(.05)
+        edge = ((5, 20), (6, 20))
+        self.assertEqual(game.current_trail, {edge: 3})
+        game.finish("win")
+        game.play_selected_stage(0)
+        self.assertEqual(game.current_trail, {})
+        self.assertEqual(game.stage_trails["sector"], {edge: 3})
+        self.press(pygame.K_TAB)
+        with patch.object(pygame.draw, "line", wraps=pygame.draw.line) as line:
+            game.render()
+        line.assert_any_call(game.screen, VIOLET, (176, 189), (183, 189), 3)
+        with patch.object(pygame.draw, "line", wraps=pygame.draw.line) as line:
+            game.draw_minimap()
+        self.assertFalse(any(call.args[1] == VIOLET for call in line.call_args_list))
+        game.play_selected_stage(3)
+        self.assertFalse(game.stage_trails["yard"])
+
+    def test_legacy_record_gets_a_trail_only_when_beaten_and_pair_survives_restart(self):
+        game = self.game
+        with closing(sqlite3.connect(game.stage_times_path)) as db, db:
+            db.execute("CREATE TABLE stage_times (stage TEXT PRIMARY KEY, best INTEGER NOT NULL)")
+            db.execute("INSERT INTO stage_times VALUES ('sector', 2000)")
+        game.open_submenu("stage_menu")
+        a, b = ((5, 20), (6, 20)), ((6, 20), (7, 20))
+        for seconds, trail, expected in ((22, {b: 1}, {}), (20, {b: 2}, {}), (16, {a: 3}, {a: 3}),
+                                         (16, {b: 1}, {a: 3}), (18, {b: 1}, {a: 3}), (15, {b: 2}, {b: 2})):
+            game.play_selected_stage(0)
+            game.elapsed, game.current_trail = seconds, trail
+            game.finish("win")
+            self.assertEqual(load_stage_trail(game.stage_times_path, "sector", 32, 24), expected)
+        restored = Game(headless=True, mute=True, score_path=game.score_path)
+        self.addCleanup(restored.close)
+        restored.open_submenu("stage_menu")
+        restored.play_selected_stage(0)
+        self.assertEqual((restored.stage_times["sector"], restored.stage_trails["sector"]), (1500, {b: 2}))
 
     def test_death_other_modes_and_save_failure_do_not_set_a_stage_record(self):
         game = self.game

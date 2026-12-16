@@ -34,7 +34,7 @@ from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, BET_POI
                         TERMINAL_HIT_DAMAGE,
                         TERMINAL_INTEGRITY, ArenaAttempt, ArenaBet, ArenaRun, CellEscort, IncursionBoard, TerminalDefense)
 from .records import (format_duration, load_contract_progress, load_incursion_board, load_incursion_pin, load_rail_splits,
-                      load_record, load_stage_times, load_unlock, record_path, save_contracts,
+                      load_record, load_stage_times, load_stage_trail, load_unlock, record_path, save_contracts,
                       save_incursion_board, save_record, save_stage_time, write_json)
 from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
@@ -218,6 +218,7 @@ class Game:
             self.score_path.with_name("campaign.json") if persist_campaign and self.score_path else None)
         self.stage_times_path = self.campaign_path.with_name("stage-times.sqlite3") if self.campaign_path else None
         self.stage_times = {}
+        self.stage_trails = {}
         self.ending_paths = {route: self.campaign_path.with_name(f"ending-{route}.json")
                              for route in CommandLevel.routes} if self.campaign_path else {}
         self.command_endings = {route for route, path in self.ending_paths.items() if load_unlock(path)}
@@ -251,6 +252,10 @@ class Game:
         else:
             self.level = CAMPAIGN_LEVELS[stage]()
         self.px, self.py, self.angle = self.level.spawn
+        self.current_trail = {}
+        if mode == "stage" and self.stage_times_path:
+            key = STAGE_RECORD_KEYS[stage]
+            self.stage_trails[key] = load_stage_trail(self.stage_times_path, key, self.level.width, self.level.height)
         self.health = 100
         self.shells = 12
         self.weapon = 0
@@ -2362,7 +2367,7 @@ class Game:
         key = STAGE_RECORD_KEYS[self.stage]
         elapsed = max(1, round(self.elapsed * 100))
         if self.stage_times_path:
-            result = save_stage_time(self.stage_times_path, key, elapsed)
+            result = save_stage_time(self.stage_times_path, key, elapsed, self.current_trail)
             if result is None:
                 self.stage_time_notice = "FALHA AO SALVAR O TEMPO"
                 return
@@ -2370,6 +2375,8 @@ class Game:
         else:
             previous = self.stage_times.get(key)
             best = elapsed if previous is None else min(previous, elapsed)
+        if previous is None or elapsed < previous:
+            self.stage_trails[key] = self.current_trail.copy()
         if previous is not None:
             self.stage_time_delta = elapsed - previous
         self.stage_times[key] = best
@@ -2536,6 +2543,11 @@ class Game:
                     nx, ny = cx, cy
                 else:
                     nx, ny = self.px, self.py
+        if self.mode == "stage":
+            old_cell, new_cell = (int(self.px), int(self.py)), (int(nx), int(ny))
+            if max(abs(old_cell[0] - new_cell[0]), abs(old_cell[1] - new_cell[1])) == 1:
+                edge = tuple(sorted((old_cell, new_cell)))
+                self.current_trail[edge] = min(3, self.current_trail.get(edge, 0) + 1)
         self.px, self.py = nx, ny
         if isinstance(self.level, SwitchingArena) and self.level.pending_gates:
             if self.level.close_gates(self.actors()):
@@ -3634,6 +3646,16 @@ class Game:
         size, ox, oy = 7, 138, 46
         bounds = pygame.Rect(0, 0, self.level.width, self.level.height)
         self.draw_map_area(self.screen, bounds, (ox, oy), size)
+        if self.mode == "stage" and self.stage_trails.get(STAGE_RECORD_KEYS[self.stage]):
+            self.art.text(self.screen, "RASTRO DO RECORDE", (24, 44), 9, VIOLET)
+            for index, label in enumerate(("1x", "2x", "3x+"), start=1):
+                x = 24 + (index - 1) * 32
+                pygame.draw.line(self.screen, VIOLET, (x, 65), (x + 8, 65), index)
+                self.art.text(self.screen, label, (x + 11, 60), 8, PAPER)
+        elif self.mode == "stage":
+            hint = "Supere seu tempo" if STAGE_RECORD_KEYS[self.stage] in self.stage_times else "Conclua a fase"
+            self.art.text(self.screen, hint, (24, 44), 9, MUTED)
+            self.art.text(self.screen, "para gravar o rastro.", (24, 59), 9, MUTED)
         self.art.text(self.screen, "N", (ox + self.level.width * size + 15, oy), 10, CYAN)
         self.art.text(self.screen, "VOCE", (24, 91), 9, PAPER)
         self.art.text(self.screen, "CRIATURAS", (24, 110), 9, RED)
@@ -3710,6 +3732,12 @@ class Game:
                 if self.escape_time is not None and (x, y) in self.level.pending_doors:
                     color = CYAN
                 pygame.draw.rect(target, color, (ox + x * size, oy + y * size, size - 1, size - 1))
+        if self.mode == "stage" and not explored_only:
+            trail = self.stage_trails.get(STAGE_RECORD_KEYS[self.stage], {})
+            for ((ax, ay), (bx, by)), count in trail.items():
+                start = (ox + ax * size + size // 2, oy + ay * size + size // 2)
+                end = (ox + bx * size + size // 2, oy + by * size + size // 2)
+                pygame.draw.line(target, VIOLET, start, end, count)
         for item in self.level.pickups:
             if not item.taken and (int(item.x), int(item.y)) in self.discovered:
                 color = ORANGE if item.kind == "key" else CYAN

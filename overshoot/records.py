@@ -75,7 +75,26 @@ def load_stage_times(path):
     return {}
 
 
-def save_stage_time(path, stage, centiseconds):
+def load_stage_trail(path, stage, width, height):
+    if not path.is_file():
+        return {}
+    try:
+        with closing(sqlite3.connect(path)) as db:
+            rows = db.execute(
+                "SELECT ax, ay, bx, by, crossings FROM stage_trails "
+                "JOIN stage_times USING (stage, best) WHERE stage = ?", (stage,))
+            trail = {}
+            for ax, ay, bx, by, crossings in rows:
+                if (all(type(v) is int for v in (ax, ay, bx, by, crossings))
+                        and 0 <= ax < width and 0 <= bx < width and 0 <= ay < height and 0 <= by < height
+                        and max(abs(bx - ax), abs(by - ay)) == 1 and 1 <= crossings <= 3):
+                    trail[((ax, ay), (bx, by))] = crossings
+            return trail
+    except (OSError, sqlite3.Error):
+        return {}
+
+
+def save_stage_time(path, stage, centiseconds, trail=None):
     """Devolve o recorde atualizado e o anterior na mesma transação."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,6 +106,13 @@ def save_stage_time(path, stage, centiseconds):
             previous = row[0] if row else None
             if previous is None or centiseconds < previous:
                 db.execute("INSERT OR REPLACE INTO stage_times (stage, best) VALUES (?, ?)", (stage, centiseconds))
+                db.execute("CREATE TABLE IF NOT EXISTS stage_trails "
+                           "(stage TEXT, best INTEGER, ax INTEGER, ay INTEGER, bx INTEGER, by INTEGER, "
+                           "crossings INTEGER, PRIMARY KEY (stage, ax, ay, bx, by))")
+                db.execute("DELETE FROM stage_trails WHERE stage = ?", (stage,))
+                if trail:
+                    db.executemany("INSERT INTO stage_trails VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                   ((stage, centiseconds, *a, *b, count) for (a, b), count in trail.items()))
                 return centiseconds, previous
             return previous, previous
     except (OSError, sqlite3.Error):
