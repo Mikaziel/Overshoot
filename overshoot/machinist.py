@@ -27,7 +27,7 @@ class Machinist(Enemy):
             if distance > .01:
                 game.projectiles.append(Projectile(self.x, self.y, dx / distance * 5.1,
                                                    dy / distance * 5.1, ENEMIES[self.kind]["damage"],
-                                                   appearance="machinist"))
+                                                   appearance="machinist", owner=self))
                 game.sound_at("pulse", .45, self.x, self.y)
             self.pattern, self.timer = "patrol", 2.35
         elif self.exposed:

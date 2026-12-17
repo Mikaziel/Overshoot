@@ -124,7 +124,7 @@ class CoolingGuardian(Enemy):
         elif self.pattern == "pressure":
             if in_chamber and not self.pressure_hit and abs(game.px - self.lane) < self.pressure_width:
                 self.pressure_hit = True
-                game.hurt(24)
+                game.hurt(24, "PRESSÃO", (self.lane, self.y))
             if self.timer == 0:
                 self.pattern, self.timer = "patrol", 1.15
         elif self.exposed and self.timer == 0:

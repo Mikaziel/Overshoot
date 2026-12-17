@@ -1,5 +1,6 @@
 """Jogo, renderização por raycasting e interface do piloto Overshoot."""
 
+from collections import deque
 from dataclasses import dataclass, replace
 import math
 import random
@@ -96,6 +97,8 @@ INC_CONTRACT_ROWS = tuple(pygame.Rect(42, 49 + index * 27, 396, 24) for index in
 INC_CONTRACTS_BUTTON = pygame.Rect(143, 224, 194, 24)
 INC_SUSPEND_BUTTON = pygame.Rect(120, 12, 240, 23)
 REWARD_REROLL_BUTTON = pygame.Rect(115, 12, 250, 23)
+DEATH_STRIP = pygame.Rect(18, 0, WIDTH - 36, 32)
+DEATH_BACK = pygame.Rect(151, 236, 178, 24)
 ARENA_REMATCH_BUTTON = pygame.Rect(23, 204, 214, 26)
 ARENA_REPORT_BUTTON = pygame.Rect(243, 204, 214, 26)
 REPORT_TABS = (pygame.Rect(38, 62, 194, 24), pygame.Rect(248, 62, 194, 24))
@@ -313,6 +316,8 @@ class Game:
         self.muzzle = 0.0
         self.hitmarker = 0.0
         self.damage_flash = 0.0
+        self.recent_events = deque()
+        self.death_page = 0
         self.pickup_flash = 0.0
         self.dash_cooldown = 0.0
         self.dash_recharge = DASH_RECHARGE
@@ -1286,6 +1291,8 @@ class Game:
                             self.resume_play()
                     elif self.state == "incursion_contracts":
                         self.open_choice("arena_map")
+                    elif self.state == "death_report":
+                        self.state = "dead"
                     elif self.state == "arena_report":
                         self.state = self.arena_result_state
                     elif self.state in ("win", "dead"):
@@ -1294,6 +1301,13 @@ class Game:
                         self.back_to_menu()
                 elif event.key in (pygame.K_BACKSPACE, pygame.K_DELETE) and self.state == "pause":
                     self.request_exit()
+                elif self.state == "dead" and event.key == pygame.K_h:
+                    self.open_death_report()
+                elif self.state == "death_report":
+                    if event.key in (pygame.K_h, pygame.K_RETURN):
+                        self.state = "dead"
+                    elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                        self.move_death_page(1 if event.key == pygame.K_RIGHT else -1)
                 elif self.state == "stage_menu":
                     self.stage_menu_key(event.key)
                 elif self.state == "training_menu":
@@ -1413,6 +1427,16 @@ class Game:
                             self.resolve_exit(False)
                         elif EXIT_CONFIRM_BUTTON.collidepoint(cursor):
                             self.resolve_exit(True)
+                    elif self.state == "dead" and DEATH_STRIP.collidepoint(self.virtual_mouse()):
+                        self.open_death_report()
+                    elif self.state == "death_report":
+                        cursor = self.virtual_mouse()
+                        if DEATH_BACK.collidepoint(cursor):
+                            self.state = "dead"
+                        elif REPORT_PREVIOUS.collidepoint(cursor):
+                            self.move_death_page(-1)
+                        elif REPORT_NEXT.collidepoint(cursor):
+                            self.move_death_page(1)
                     elif self.state == "stage_menu":
                         self.stage_menu_click(self.virtual_mouse())
                     elif self.state == "training_menu":
@@ -1517,6 +1541,7 @@ class Game:
         if self.dash_direction == (0.0, 0.0):
             self.dash_direction = (math.cos(self.angle), math.sin(self.angle))
         self.dash_time, self.dash_cooldown = .15, self.dash_recharge
+        self.log_combat_event("DASH", 0, *self.dash_direction)
         run = self.arena_run
         if run is not None:
             if "dash" in run.upgrades:
@@ -2367,11 +2392,23 @@ class Game:
                                    "vz": self.rng.uniform(.1, 1.2),
                                    "life": self.rng.uniform(.18, .4), "color": color})
 
-    def hurt(self, amount):
+    def log_combat_event(self, label, damage, dx, dy):
+        while self.recent_events and self.recent_events[0][0] < self.elapsed - 5:
+            self.recent_events.popleft()
+        direction = "NO LOCAL"
+        if abs(dx) + abs(dy) > .001:
+            angle = math.atan2(dy, dx) - self.angle
+            direction = ("FRENTE", "DIREITA", "TRÁS", "ESQUERDA")[int(math.floor(angle / (math.pi / 2) + .5)) % 4]
+        self.recent_events.append((self.elapsed, label, damage, direction))
+
+    def hurt(self, amount, source="IMPACTO", origin=None):
         if self.state != "play":
             return
         if amount > 0:
             self.break_arena_bet("no_damage")
+            x, y = origin or (self.px, self.py)
+            label = ENEMIES[source]["name"] if source in ENEMIES else source
+            self.log_combat_event(label, min(self.health, amount), x - self.px, y - self.py)
         self.health = max(0, self.health - amount)
         self.damage_flash = .30
         self.audio.play("hurt", .38)
@@ -2789,7 +2826,7 @@ class Game:
                     enemy.x, enemy.y = x, y
                     if (math.hypot(self.px - x, self.py - y) < .8
                             and self.level.line_of_sight(x, y, self.px, self.py)):
-                        self.hurt(ENEMIES["digger"]["damage"])
+                        self.hurt(ENEMIES["digger"]["damage"], enemy.kind, (x, y))
                 self.spark(enemy.x, enemy.y, ORANGE, 9)
                 self.audio.play("door", .45)
             return True
@@ -2946,7 +2983,7 @@ class Game:
                     flank = self.flank_position(enemy)
                 elif .7 < distance < 6.8 and enemy.cooldown <= 0:
                     self.projectiles.append(Projectile(enemy.x, enemy.y, dx / distance * 4.1,
-                                                       dy / distance * 4.1, spec["damage"], appearance="plasma", owner=enemy if self.lab_active else None))
+                                                       dy / distance * 4.1, spec["damage"], appearance="plasma", owner=enemy))
                     enemy.cooldown, enemy.flash = 1.65, .12
                     self.sound_at("sentinel_volley", .23, enemy.x, enemy.y)
             if enemy.kind == "weaver" and self.update_weaver(enemy, dt, dx / distance, dy / distance, distance, los):
@@ -2958,7 +2995,7 @@ class Game:
                 if math.hypot(tx - enemy.x, ty - enemy.y) < .65:
                     if self.level.line_of_sight(enemy.x, enemy.y, tx, ty):
                         if rival is None:
-                            self.hurt(spec["damage"])
+                            self.hurt(spec["damage"], enemy.kind, (enemy.x, enemy.y))
                         else:
                             self.monster_hit(enemy, rival, spec["damage"])
                         enemy.charge, enemy.cooldown = 0, 2
@@ -2985,7 +3022,7 @@ class Game:
                 elif rival is not None:
                     self.monster_hit(enemy, rival, spec["damage"])
                 else:
-                    self.hurt(spec["damage"])
+                    self.hurt(spec["damage"], enemy.kind, (enemy.x, enemy.y))
                 enemy.cooldown = 1.0 if enemy.kind == "runner" else 1.7
             elif enemy.kind == "spitter" and los and distance < 8 and enemy.cooldown <= 0:
                 self.projectiles.append(Projectile(enemy.x, enemy.y,
@@ -3091,7 +3128,7 @@ class Game:
                 if p.appearance == "machinist" and self.level.machinist.receive_pulse(self, p.x, p.y):
                     keep = False
                     break
-                if p.owner is not None:
+                if p.owner is not None and (p.owner.kind == "spitter" or self.lab_active):
                     candidates = (p.owner.rival,) if self.lab_active else (e for e in self.level.enemies if e.kind == "brute")
                     target = next((e for e in candidates if e is not None and e.hp > 0
                                    and math.hypot(e.x - p.x, e.y - p.y) <= ENEMIES[e.kind]["radius"] + .08), None)
@@ -3109,7 +3146,8 @@ class Game:
                     keep = False
                     break
                 if not self.lab_observing and math.hypot(p.x - self.px, p.y - self.py) < PLAYER_RADIUS + .10:
-                    self.hurt(p.damage)
+                    source = p.owner.kind if p.owner is not None else "PROJÉTIL"
+                    self.hurt(p.damage, source, (self.px - p.vx, self.py - p.vy))
                     keep = False
                     break
             if keep:
@@ -4260,6 +4298,53 @@ class Game:
         self.menu_button("[ESC] VOLTAR", CONTRACT_BACK, (140, 185, 181))
         self.menu_button("[R] ATUALIZAR", CONTRACT_REFRESH, CYAN if self.can_refresh_contracts else (101, 114, 119))
 
+    def open_death_report(self):
+        self.state = "death_report"
+        self.death_page = 0
+
+    def death_events(self):
+        return [event for event in reversed(self.recent_events) if self.elapsed - event[0] <= 5]
+
+    def move_death_page(self, step):
+        last = max(0, (len(self.death_events()) - 1) // 6)
+        self.death_page = max(0, min(last, self.death_page + step))
+
+    def draw_death_timeline(self):
+        text = self.art.text
+        events = self.death_events()
+        self.screen.fill(INK, DEATH_STRIP)
+        text(self.screen, "[H] ÚLTIMOS 5 s", (22, 4), 10, PAPER)
+        text(self.screen, "DANO", (22, 18), 8, ORANGE)
+        text(self.screen, "DASH", (59, 18), 8, CYAN)
+        left, right = 142, WIDTH - 30
+        pygame.draw.line(self.screen, MUTED, (left, 16), (right, 16))
+        for t, _, damage, _ in events:
+            x = right - round((self.elapsed - t) * (right - left) / 5)
+            y = 12 if damage else 20
+            pygame.draw.circle(self.screen, ORANGE if damage else CYAN, (x, y), 2)
+        text(self.screen, "−5 s", (left, 20), 8, MUTED)
+        text(self.screen, "0 s", (right, 20), 8, MUTED, "right")
+
+    def draw_death_report(self):
+        self.screen.fill(INK)
+        text = self.art.text
+        self.draw_death_timeline()
+        events = self.death_events()
+        text(self.screen, "RESUMO DA DERROTA", (34, 45), 17, PAPER)
+        if not events:
+            text(self.screen, "Nenhum golpe ou dash nos últimos cinco segundos.", (34, 100), 10, MUTED)
+        for i, (t, label, damage, direction) in enumerate(events[self.death_page * 6:self.death_page * 6 + 6]):
+            y = 80 + i * 20
+            text(self.screen, f"{self.elapsed - t:.1f} s antes", (34, y), 10, MUTED)
+            text(self.screen, label, (119, y), 10, ORANGE if damage else CYAN)
+            text(self.screen, direction, (329, y), 10, PAPER)
+            if damage:
+                text(self.screen, f"−{damage} PV", (449, y), 10, ORANGE, "right")
+        if len(events) > 6:
+            self.menu_button("<", REPORT_PREVIOUS, CYAN)
+            self.menu_button(">", REPORT_NEXT, CYAN)
+        self.menu_button("[ESC] VOLTAR", DEATH_BACK, CYAN)
+
     def draw_overlay(self):
         layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         layer.fill((7, 12, 20, 220))
@@ -4331,6 +4416,8 @@ class Game:
         text(self.screen, status_line, (WIDTH // 2, 125), 10, PAPER, "center")
         if self.state == "pause" and self.mode == "arena":
             self.draw_pinned_contract(140)
+        if self.state == "dead":
+            self.draw_death_timeline()
         self.menu_button(button)
         if self.state == "pause":
             label = {"stage": "VOLTAR AS FASES", "arena": "VOLTAR AS ARENAS"}.get(self.mode, "VOLTAR AO MENU")
@@ -4480,6 +4567,9 @@ class Game:
         self.menu_button("[ESC] VOLTAR", REPORT_BACK, (140, 185, 181))
 
     def render(self):
+        if self.state == "death_report":
+            self.draw_death_report()
+            return
         if self.state == "arena_report":
             self.draw_arena_report()
             return

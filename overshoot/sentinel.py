@@ -92,7 +92,7 @@ class Sentinel(Enemy):
         for offset in (-.20, 0, .20):
             direction = angle + offset
             game.projectiles.append(Projectile(self.x, self.y, math.cos(direction) * 4.5,
-                                                math.sin(direction) * 4.5, self.volley_damage, appearance="plasma"))
+                                                math.sin(direction) * 4.5, self.volley_damage, appearance="plasma", owner=self))
         game.sound_at("sentinel_volley", .43, self.x, self.y)
         self.bursts_left -= 1
         if self.bursts_left:
@@ -123,7 +123,7 @@ class Sentinel(Enemy):
             self.x, self.y = x, y
             if not self.charge_hit and math.hypot(game.px - x, game.py - y) < .69:
                 self.charge_hit = True
-                game.hurt(self.stats["damage"])
+                game.hurt(self.stats["damage"], self.kind, (self.x, self.y))
                 if game.state != "play":
                     return
         if self.timer == 0:

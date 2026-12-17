@@ -118,6 +118,24 @@ class WarehouseTests(unittest.TestCase):
         self.click(game.choice_rect(0).center)
         self.assertIs(type(game.level), ArenaLevel)
 
+    def test_death_report_keeps_five_seconds_of_damage_and_dash_then_allows_rematch(self):
+        game = self.game
+        game.start("arena")
+        game.angle = 0
+        game.hurt(1, "runner", (game.px, game.py - 1))
+        game.elapsed = 6
+        game.dash()
+        game.elapsed = 7
+        game.hurt(200, "brute", (game.px - 1, game.py))
+        self.assertEqual(game.state, "dead")
+        self.press(pygame.K_h)
+        self.assertEqual(game.state, "death_report")
+        self.assertEqual(game.death_events(), [(7, "BRUTAMONTE", 99, "TRÁS"), (6, "DASH", 0, "FRENTE")])
+        game.render()
+        self.press(pygame.K_ESCAPE)
+        self.press(pygame.K_v)
+        self.assertEqual((game.state, game.wave, game.death_events()), ("play", 1, []))
+
     def test_rematch_after_defeat_repeats_the_waves_with_fresh_equipment(self):
         game = self.game
         for arena in range(3):
