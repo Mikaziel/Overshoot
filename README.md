@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.20** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.21** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -66,6 +66,8 @@ O armário da oficina também libera o **Disco de Retorno** para o inventário d
 O mod **Salto de Recuo** impulsiona você para trás ao acertar a Escopeta a até 2,5 blocos. Experimente com **V** no Treino ou escolha o mod no sorteio da Incursão.
 
 Com o **Freio de Impacto** na Manopla, clique de novo durante a investida para parar e atingir os inimigos próximos com uma onda. O mod aparece no Treino e nas ofertas da Incursão para quem possui a Manopla.
+
+No **Treino**, pressione **L** para abrir o **Laboratório de Duplas**. Na cabine, **1/2** troca cada criatura, **G** alterna entre aliadas e rivais, **R** reinicia o encontro e **E** coloca você na arena.
 
 ## Controles
 

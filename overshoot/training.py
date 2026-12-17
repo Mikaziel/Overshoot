@@ -14,6 +14,7 @@ from .world import Enemy
 
 TRAINING_TARGETS = (None, *(kind for kind in ENEMIES if kind not in BOSS_KINDS), *BOSS_KINDS)
 TRAINING_SPECIAL = (*BOSS_KINDS, "saboteur")
+LAB_TARGETS = ("brute", "spitter", "runner", "shield", "scrapper", "flanker")
 TRAINING_GROUP_LIMIT = 4
 TRAINING_GROUP_HINT = "Use cobertura, separe o grupo e priorize as ameaças."
 TRAINING_HINTS = {

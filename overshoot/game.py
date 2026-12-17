@@ -41,7 +41,7 @@ from .settings import Settings, load_settings, save_settings
 from .settings_menu import SettingsMenu
 from .stages import ArenaLevel, ReactorLevel, SwitchingArena, WAVE_SIZES, WarehouseArena
 from .suspension import IncursionSuspension, load_suspension, save_suspension
-from .training import (TRAINING_GROUP_HINT, TRAINING_GROUP_LIMIT, TRAINING_HINTS,
+from .training import (LAB_TARGETS, TRAINING_GROUP_HINT, TRAINING_GROUP_LIMIT, TRAINING_HINTS,
                        TRAINING_SPECIAL, TRAINING_TARGETS, TrainingAttempt, create_training_level)
 from .world import Barrier, Enemy, Level, Pickup, Projectile, ReturnLevel, ray_circle
 
@@ -139,8 +139,9 @@ TRAINING_ROWS = tuple(pygame.Rect(42 + index % 2 * 201, 50 + index // 2 * 20, 19
                       for index in range(len(TRAINING_TARGETS)))
 TRAINING_RANDOM = pygame.Rect(147, 16, 133, 24)
 TRAINING_GROUP = pygame.Rect(286, 16, 152, 24)
-TRAINING_BACK = pygame.Rect(42, 234, 166, 25)
-TRAINING_START = pygame.Rect(272, 234, 166, 25)
+TRAINING_LAB = pygame.Rect(199, 234, 82, 25)
+TRAINING_BACK = pygame.Rect(42, 234, 150, 25)
+TRAINING_START = pygame.Rect(288, 234, 150, 25)
 TRAINING_GAME_STATES = ("play", "win", "dead")
 INVENTORY_ROWS = tuple(pygame.Rect(44, 52 + row * 34, 392, 31) for row in range(MAGNETIC))
 BENCH_INVENTORY_ROWS = tuple(pygame.Rect(44, 47 + row * 24, 392, 23) for row in range(len(WEAPONS)))
@@ -230,6 +231,8 @@ class Game:
         self.training_selection = 0
         self.training_group = None
         self.training_history = {}
+        self.lab_pair = ["brute", "spitter"]
+        self.lab_rivals = True
         self.loadout = "fenda"
         self.reset()
         self.menu_time = 0.0
@@ -238,6 +241,7 @@ class Game:
         self.mode = mode
         self.stage = stage
         self.bench_target = bench_target
+        self.lab_active = self.lab_observing = False
         self.training_comparison = None
         self.stage_time_notice = ""
         self.stage_time_delta = None
@@ -537,10 +541,49 @@ class Game:
             self.bench_origin = self.training_parent
             self.start("bench", bench_target=target)
 
+    def start_lab(self):
+        if self.state == "training_menu" and self.training_parent not in TRAINING_GAME_STATES:
+            self.bench_origin = self.training_parent
+        if self.mode == "bench":
+            self.change_bench_trial(tuple(self.lab_pair))
+        else:
+            self.start("bench", bench_target=tuple(self.lab_pair))
+        self.level.populate(((self.lab_pair[0], 12.5, 14.2), (self.lab_pair[1], 16.3, 14.2)))
+        self.lab_active = self.lab_observing = True
+        self.set_lab_sides()
+        self.message_time = 0
+
+    def set_lab_sides(self):
+        self.projectiles.clear()
+        for enemy in self.level.enemies:
+            other = next((e for e in self.level.enemies if e is not enemy and e.hp > 0), None)
+            enemy.rival = other if self.lab_rivals else None
+            enemy.rival_until = math.inf
+            enemy.attack = enemy.charge = 0
+            enemy.alert = True
+
+    def lab_key(self, key):
+        if key in (pygame.K_1, pygame.K_2):
+            slot = key - pygame.K_1
+            self.lab_pair[slot] = LAB_TARGETS[(LAB_TARGETS.index(self.lab_pair[slot]) + 1) % len(LAB_TARGETS)]
+            self.start_lab()
+        elif key == pygame.K_g:
+            self.lab_rivals = not self.lab_rivals
+            self.set_lab_sides()
+        elif key == pygame.K_r:
+            self.start_lab()
+        elif key == pygame.K_e:
+            self.clear_play_input()
+            self.lab_observing = False
+            self.py -= .75
+            self.notify("Você entrou no laboratório.", 2)
+
     def training_menu_key(self, key):
         steps = {pygame.K_LEFT: -1, pygame.K_RIGHT: 1, pygame.K_UP: -2, pygame.K_DOWN: 2}
         if key in steps:
             self.training_selection = (self.training_selection + steps[key]) % len(TRAINING_TARGETS)
+        elif key == pygame.K_l:
+            self.start_lab()
         elif key == pygame.K_g:
             self.toggle_training_group()
         elif key == pygame.K_r:
@@ -553,6 +596,8 @@ class Game:
     def training_menu_click(self, cursor):
         if TRAINING_BACK.collidepoint(cursor):
             self.close_training_menu()
+        elif TRAINING_LAB.collidepoint(cursor):
+            self.start_lab()
         elif TRAINING_START.collidepoint(cursor):
             self.start_training_selection()
         elif TRAINING_RANDOM.collidepoint(cursor):
@@ -599,7 +644,7 @@ class Game:
             self.retry()
         elif self.state == "win":
             if self.mode == "bench":
-                self.change_bench_trial(self.bench_target)
+                self.repeat_bench_trial()
             elif self.mode == "stage":
                 self.open_submenu("stage_menu")
             elif self.mode == "campaign" and self.stage < len(NEXT_CHECKPOINT) and self.checkpoint:
@@ -621,7 +666,7 @@ class Game:
 
     def retry(self):
         if self.mode == "bench":
-            self.change_bench_trial(self.bench_target)
+            self.repeat_bench_trial()
         elif self.mode == "campaign" and self.stage > 0 and self.checkpoint:
             self.resume_checkpoint()
         else:
@@ -1307,12 +1352,14 @@ class Game:
                     else:
                         self.start(self.mode, self.stage, arena=self.selected_arena)
                 elif self.state == "play":
-                    if event.key in (pygame.K_1, pygame.K_2):
+                    if self.lab_observing:
+                        self.lab_key(event.key)
+                    elif event.key in (pygame.K_1, pygame.K_2):
                         self.switch_weapon(event.key - pygame.K_1)
                     elif event.key == pygame.K_e:
                         self.interact()
                     elif event.key == pygame.K_r and self.mode == "bench":
-                        self.change_bench_trial(self.bench_target)
+                        self.repeat_bench_trial()
                     elif event.key == pygame.K_v and self.mode == "bench":
                         self.cycle_bench_mod()
                     elif event.key == pygame.K_v and self.active_weapon == MAGNETIC and self.cooling_reward:
@@ -1994,6 +2041,12 @@ class Game:
         self.recoil = 1.4
         self.notify("CARGAS DETONADAS" if len(charges) > 1 else "CARGA DETONADA", 1.5)
 
+    def repeat_bench_trial(self):
+        if self.lab_active:
+            self.start_lab()
+        else:
+            self.change_bench_trial(self.bench_target)
+
     def change_bench_trial(self, target):
         weapons, slot, mods = self.weapon_slots[:], self.weapon, self.bench_mods.copy()
         self.start("bench", bench_target=target)
@@ -2438,6 +2491,8 @@ class Game:
                 return
             target = self.bench_target
             key = tuple(sorted(target)) if isinstance(target, tuple) else (target,)
+            if self.lab_active:
+                key = ("lab", self.lab_rivals, *key)
             current = TrainingAttempt(state, round(self.elapsed * 100), self.accuracy)
             self.training_comparison = current, self.training_history.get(key)
             self.training_history[key] = current
@@ -2538,10 +2593,20 @@ class Game:
             self.menu_time += dt
             return
         self.elapsed += dt
-        self.update_terminal_defense()
         if self.damage_numbers:
             self.damage_numbers[:] = [number for number in self.damage_numbers
                                       if self.elapsed - number.hit_at < DAMAGE_POPUP_TIME]
+        if self.lab_observing:
+            self.update_enemies(dt)
+            self.update_projectiles(dt)
+            self.update_particles(dt)
+            enemies = self.level.enemies
+            if enemies:
+                dx = sum(enemy.x - self.px for enemy in enemies)
+                dy = sum(enemy.y - self.py for enemy in enemies)
+                self.angle = math.atan2(dy, dx)
+            return
+        self.update_terminal_defense()
         if self.escape_time is not None:
             self.update_escape(dt)
             if self.state != "play":
@@ -2632,13 +2697,7 @@ class Game:
         if self.state != "play":
             return
         self.collect_pickups()
-        for p in self.particles:
-            p["life"] -= dt
-            p["x"] += p["vx"] * dt
-            p["y"] += p["vy"] * dt
-            p["z"] += p["vz"] * dt
-            p["vz"] -= 3 * dt
-        self.particles[:] = [p for p in self.particles if p["life"] > 0]
+        self.update_particles(dt)
         if self.is_near(self.level.exit, .65):
             if isinstance(self.level, RailLevel) and self.level.can_extract:
                 self.finish("win")
@@ -2646,6 +2705,15 @@ class Game:
                 self.finish("win")
             elif self.stage in (0, RETURN_STAGE) and self.level.gate_open and self.kills == self.level.total_enemies:
                 self.finish("win")
+
+    def update_particles(self, dt):
+        for p in self.particles:
+            p["life"] -= dt
+            p["x"] += p["vx"] * dt
+            p["y"] += p["vy"] * dt
+            p["z"] += p["vz"] * dt
+            p["vz"] -= 3 * dt
+        self.particles[:] = [p for p in self.particles if p["life"] > 0]
 
     def update_cargo(self, dt):
         level = self.level
@@ -2845,6 +2913,8 @@ class Game:
             rival = enemy.rival
             if rival is not None and (rival.hp <= 0 or self.elapsed >= enemy.rival_until):
                 enemy.rival = rival = None
+            if rival is None and self.lab_observing:
+                continue
             if rival is not None:
                 tx, ty = rival.x, rival.y
             dx, dy = tx - enemy.x, ty - enemy.y
@@ -2872,7 +2942,7 @@ class Game:
                     flank = self.flank_position(enemy)
                 elif .7 < distance < 6.8 and enemy.cooldown <= 0:
                     self.projectiles.append(Projectile(enemy.x, enemy.y, dx / distance * 4.1,
-                                                       dy / distance * 4.1, spec["damage"], appearance="plasma"))
+                                                       dy / distance * 4.1, spec["damage"], appearance="plasma", owner=enemy if self.lab_active else None))
                     enemy.cooldown, enemy.flash = 1.65, .12
                     self.sound_at("sentinel_volley", .23, enemy.x, enemy.y)
             if enemy.kind == "weaver" and self.update_weaver(enemy, dt, dx / distance, dy / distance, distance, los):
@@ -3018,11 +3088,12 @@ class Game:
                     keep = False
                     break
                 if p.owner is not None:
-                    target = next((e for e in self.level.enemies if e.hp > 0 and e.kind == "brute"
+                    candidates = (p.owner.rival,) if self.lab_active else (e for e in self.level.enemies if e.kind == "brute")
+                    target = next((e for e in candidates if e is not None and e.hp > 0
                                    and math.hypot(e.x - p.x, e.y - p.y) <= ENEMIES[e.kind]["radius"] + .08), None)
                     if target is not None:
                         self.monster_hit(p.owner, target, p.damage)
-                        if target.hp > 0 and p.owner.hp > 0:
+                        if target.hp > 0 and p.owner.hp > 0 and not self.lab_active:
                             if target.rival is not p.owner:
                                 self.notify("BRIGA! O Bruto se virou contra o Cuspidor.", 2)
                             target.rival, target.rival_until = p.owner, self.elapsed + 5
@@ -3033,7 +3104,7 @@ class Game:
                     self.audio.play("ricochet", .38)
                     keep = False
                     break
-                if math.hypot(p.x - self.px, p.y - self.py) < PLAYER_RADIUS + .10:
+                if not self.lab_observing and math.hypot(p.x - self.px, p.y - self.py) < PLAYER_RADIUS + .10:
                     self.hurt(p.damage)
                     keep = False
                     break
@@ -3291,7 +3362,8 @@ class Game:
                 pygame.draw.rect(self.screen, p["color"], (sx, sy, size, size))
         if self.state == "play" and self.damage_numbers:
             self.draw_damage_numbers(horizon)
-        self.draw_weapon()
+        if not self.lab_observing:
+            self.draw_weapon()
 
     def draw_amplifier_link(self, source, horizon):
         endpoints = []
@@ -3426,6 +3498,15 @@ class Game:
 
     def draw_hud(self):
         d, text = pygame.draw, self.art.text
+        if self.lab_observing:
+            self.screen.fill(INK, (0, 0, WIDTH, 32))
+            side = "RIVAIS" if self.lab_rivals else "ALIADAS"
+            text(self.screen, f"LABORATÓRIO  |  [G] {side}", (12, 5), 12, CYAN)
+            first, second = (ENEMIES[k]["name"] for k in self.lab_pair)
+            text(self.screen, f"[1] {first}     [2] {second}", (12, 19), 9, PAPER)
+            self.screen.fill(INK, (0, HEIGHT - 26, WIDTH, 26))
+            text(self.screen, "[E] ENTRAR NA ARENA    [R] REPETIR    [F] ENCONTROS", (WIDTH // 2, HEIGHT - 19), 10, PAPER, "center")
+            return
         # A moldura mantém as informações legíveis em qualquer fundo.
         d.rect(self.screen, INK, (0, HEIGHT - 35, WIDTH, 35))
         d.line(self.screen, (75, 91, 91), (0, HEIGHT - 35), (WIDTH, HEIGHT - 35))
@@ -3933,6 +4014,7 @@ class Game:
         if group is not None:
             hint = "Clique ou Espaço: marque 2–4 criaturas. Máx. 1 chefe ou Sabotador."
         text(self.screen, hint, (WIDTH // 2, 215), 9, PAPER, "center")
+        self.menu_button("[L] LAB", TRAINING_LAB, ORANGE)
         self.menu_button("[ESC] VOLTAR", TRAINING_BACK, CYAN)
         self.menu_button("[ENTER] INICIAR", TRAINING_START, VIOLET if group is None or len(group) >= 2 else MUTED)
 
@@ -4425,7 +4507,7 @@ class Game:
             if self.state == "play":
                 if self.map_held:
                     self.draw_map()
-                elif self.settings.minimap:
+                elif self.settings.minimap and not self.lab_observing:
                     self.draw_minimap()
                 if self.settings.show_fps:
                     fps = round(self.clock.get_fps())

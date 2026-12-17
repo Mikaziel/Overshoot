@@ -33,6 +33,29 @@ class TrainingTests(unittest.TestCase):
             pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
             self.game.events()
 
+    def test_duo_lab_observes_both_sides_then_deploys_and_restarts(self):
+        game = self.game
+        self.press(pygame.K_t)
+        self.press(pygame.K_l)
+        self.assertTrue(game.lab_observing)
+        brute, spitter = game.level.enemies
+        self.assertIs(brute.rival, spitter)
+        for _ in range(130):
+            game.update(.04)
+        self.assertLess(brute.hp + spitter.hp, brute.max_hp + spitter.max_hp)
+        self.assertEqual((game.health, game.shots_fired), (100, 0))
+        self.press(pygame.K_g)
+        self.assertTrue(all(e.rival is None for e in game.level.enemies))
+        self.press(pygame.K_1)
+        self.assertEqual(game.lab_pair, ["spitter", "spitter"])
+        game.render()
+        self.press(pygame.K_e)
+        self.assertFalse(game.lab_observing)
+        self.press(pygame.K_r)
+        self.assertTrue(game.lab_observing)
+        self.press(pygame.K_f)
+        self.assertEqual(game.state, "training_menu")
+
     def test_main_menu_can_select_and_run_every_creature(self):
         game = self.game
         self.assertEqual(set(TRAINING_TARGETS[1:]), set(ENEMIES))
