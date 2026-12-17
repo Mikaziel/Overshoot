@@ -54,6 +54,7 @@ MODS = {
     "impact": WeaponMod(SHOTGUN, "IMPACTO", "A escopeta empurra criaturas próximas."),
     "quick_cycle": WeaponMod(SHOTGUN, "CICLO RAPIDO", "Escopeta com intervalo entre tiros de 0,65 s."),
     "concentrated": WeaponMod(SHOTGUN, "DISPARO CONCENTRADO", "Troca os sete fragmentos por um tiro preciso."),
+    "recoil_jump": WeaponMod(SHOTGUN, "SALTO DE RECUO", "Acertar de perto impulsiona você para trás."),
     "rhythm_break": WeaponMod(PULSE_RIFLE, "QUEBRA DE RITMO", "Três pulsos no mesmo alvo interrompem o preparo."),
     "fourth_pulse": WeaponMod(PULSE_RIFLE, "QUARTO PULSO", "Carabina com quatro pulsos por rajada."),
     "pulse_marker": WeaponMod(PULSE_RIFLE, "PULSO MARCADOR", "Três pulsos marcam por 4 s. Outra arma causa +25."),

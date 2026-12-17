@@ -2043,6 +2043,7 @@ class Game:
             if math.hypot(enemy.x - self.px, enemy.y - self.py) < 7.5:
                 enemy.alert = True
         impacted, barriers = {}, set()
+        close_impact = False
         multiplier = self.arena_run.weapon_multiplier(weapon, self.elapsed) if self.arena_run else 1
         can_bounce = mod == "ricochet"
         for _ in range(spec["pellets"]):
@@ -2055,6 +2056,8 @@ class Game:
                 damage = spec["damage"] * (max(.45, 1 - distance / 22) if shotgun else 1)
                 applied = self.damage_enemy(enemy, damage * multiplier, hit_color, 3,
                                             display=not shotgun, source=weapon)
+                if mod == "recoil_jump" and applied > 0 and distance <= 2.5:
+                    close_impact = True
                 target = id(enemy)
                 _, previous_damage = impacted.get(target, (enemy, 0))
                 impacted[target] = enemy, previous_damage + applied
@@ -2064,6 +2067,17 @@ class Game:
                 self.record_damage(enemy, damage)
                 if enemy.hp > 0:
                     self.shotgun_impact(enemy)
+        if close_impact:
+            dx, dy = -.08 * math.cos(self.angle), -.08 * math.sin(self.angle)
+            for _ in range(12):
+                x, y = self.px + dx, self.py + dy
+                if not self.level.can_stand(x, y, PLAYER_RADIUS) or any(
+                    e.hp > 0 and e.burrow_target is None and math.hypot(x - e.x, y - e.y) < PLAYER_RADIUS + ENEMIES[e.kind]["radius"]
+                    for e in self.level.enemies
+                ):
+                    break
+                self.px, self.py = x, y
+            self.audio.play("dash", .25)
         if mod in ("rhythm_break", "pulse_marker"):
             target = next((enemy for enemy, damage in impacted.values() if damage > 0), None)
             self.register_burst_hit(target, mod)

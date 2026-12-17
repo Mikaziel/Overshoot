@@ -120,6 +120,26 @@ class SentinelRewardTests(unittest.TestCase):
         game.level.carve(4, 18, 11, 22)
         return game
 
+    def test_recoil_jump_moves_once_and_stops_before_a_wall(self):
+        game = self.start_with_weapon(PULSE_RIFLE)
+        game.switch_weapon(1)
+        game.mod = "recoil_jump"
+        game.level.enemies = [Enemy("brute", 6.8, 20.5, hp=450)]
+        game.cooldown = 0
+        game.shoot()
+        self.assertAlmostEqual(game.px, 5.5 - .96)
+        self.assertEqual(game.dash_cooldown, 0)
+        game.px = 5.5
+        game.level.grid[20][4] = "1"
+        game.cooldown = 0
+        game.shoot()
+        self.assertGreaterEqual(game.px, 5.2)
+        before = game.px
+        game.level.enemies.clear()
+        game.cooldown = 0
+        game.shoot()
+        self.assertEqual(game.px, before)
+
     def test_disc_hits_twice_returns_to_moving_player_and_counts_one_throw(self):
         game = self.start_with_weapon(PULSE_RIFLE)
         game.pulse_marker_unlocked = True
