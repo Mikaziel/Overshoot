@@ -1337,7 +1337,11 @@ class Game:
                 if event.button == 1:
                     if self.state == "play":
                         self.fire_held = True
-                        self.fire_pressed = True
+                        if (self.active_weapon == RAM_GAUNTLET and self.lunge_time > 0
+                                and self.weapon_mod(RAM_GAUNTLET) == "impact_brake"):
+                            self.brake_lunge()
+                        else:
+                            self.fire_pressed = True
                     elif self.state == "menu":
                         cursor = self.virtual_mouse()
                         if MENU_CAMPAIGN.collidepoint(cursor):
@@ -2119,7 +2123,7 @@ class Game:
                                                source=RAM_GAUNTLET)
                     mod = self.weapon_mod(RAM_GAUNTLET)
                     if mod == "shockwave":
-                        damage += self.gauntlet_shockwave(enemy, multiplier)
+                        damage += self.gauntlet_shockwave(enemy.x, enemy.y, multiplier, exclude=enemy)
                     elif mod == "return" and damage > 0 and self.dash_cooldown > 0:
                         self.dash_cooldown = max(0, self.dash_cooldown - RETURN_RECHARGE)
                         self.notify("RETORNO | DASH RECARREGADO EM PARTE", 1.5)
@@ -2129,13 +2133,26 @@ class Game:
             x, y = nx, ny
         return x, y
 
-    def gauntlet_shockwave(self, impact, multiplier=1):
+    def brake_lunge(self):
+        self.lunge_time = 0
+        self.fire_pressed = False
+        self.recoil = 2
+        self.audio.play("sentinel_crash", .45)
+        multiplier = self.arena_run.weapon_multiplier(RAM_GAUNTLET, self.elapsed) if self.arena_run else 1
+        damage = self.gauntlet_shockwave(self.px, self.py, multiplier)
+        for i in range(12):
+            angle = i * math.tau / 12
+            self.spark(self.px + math.cos(angle), self.py + math.sin(angle), VIOLET, 2)
+        self.finish_shot(damage > 0, charge=True)
+        self.arena_weapon_landed(RAM_GAUNTLET, damage, multiplier)
+
+    def gauntlet_shockwave(self, x, y, multiplier, *, exclude=None):
         damage = 0
         for enemy in self.level.enemies:
-            if enemy is impact or enemy.hp <= 0:
+            if enemy is exclude or enemy.hp <= 0:
                 continue
-            if (math.hypot(enemy.x - impact.x, enemy.y - impact.y) <= 1.4
-                    and self.level.line_of_sight(impact.x, impact.y, enemy.x, enemy.y)):
+            if (math.hypot(enemy.x - x, enemy.y - y) <= 1.4
+                    and self.level.line_of_sight(x, y, enemy.x, enemy.y)):
                 damage += self.damage_enemy(enemy, 30 * multiplier, VIOLET, 6, source=RAM_GAUNTLET)
         return damage
 

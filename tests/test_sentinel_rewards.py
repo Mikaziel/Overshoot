@@ -120,6 +120,24 @@ class SentinelRewardTests(unittest.TestCase):
         game.level.carve(4, 18, 11, 22)
         return game
 
+    def test_second_click_brakes_lunge_but_holding_fire_does_not(self):
+        game = self.start_with_weapon(RAM_GAUNTLET)
+        game.mod = "impact_brake"
+        target = Enemy("brute", 5.8, 21.65)
+        game.level.enemies = [target]
+        game.fire_held = True
+        game.shoot()
+        game.update(.025)
+        self.assertGreater(game.lunge_time, 0)
+        x = game.px
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
+        game.events()
+        game.update(.025)
+        self.assertEqual(game.lunge_time, 0)
+        self.assertEqual(game.px, x)
+        self.assertEqual(target.hp, 160)
+        self.assertEqual((game.shots_hit, game.shots_fired), (1, 1))
+
     def test_recoil_jump_moves_once_and_stops_before_a_wall(self):
         game = self.start_with_weapon(PULSE_RIFLE)
         game.switch_weapon(1)

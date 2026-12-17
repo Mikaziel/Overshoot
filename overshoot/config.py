@@ -61,6 +61,7 @@ MODS = {
     "return": WeaponMod(RAM_GAUNTLET, "RETORNO", "Acertar a investida reduz em 0,65 s a recarga do dash."),
     "double_charge": WeaponMod(MAGNETIC, "CARGA DUPLA", "Fixe duas cargas menores e detone juntas."),
     "reinforced_magnet": WeaponMod(MAGNETIC, "ÍMÃ REFORÇADO", "A carga tem um raio de explosão maior."),
+    "impact_brake": WeaponMod(RAM_GAUNTLET, "FREIO DE IMPACTO", "Clique de novo na investida para frear e emitir uma onda."),
     "shockwave": WeaponMod(RAM_GAUNTLET, "ABALO", "A Manopla atinge criaturas próximas do impacto."),
 }
 CAMPAIGN_MODS = ("ricochet", "impact")

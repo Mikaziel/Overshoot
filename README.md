@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.19** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.20** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -64,6 +64,8 @@ Se um Cuspidor acertar um Bruto, o Bruto persegue o agressor por cinco segundos.
 O armário da oficina também libera o **Disco de Retorno** para o inventário da campanha, das fases e da Incursão. No Treino ele já está disponível. Lance o disco e mude de posição enquanto ele volta para atingir criaturas na ida e na volta.
 
 O mod **Salto de Recuo** impulsiona você para trás ao acertar a Escopeta a até 2,5 blocos. Experimente com **V** no Treino ou escolha o mod no sorteio da Incursão.
+
+Com o **Freio de Impacto** na Manopla, clique de novo durante a investida para parar e atingir os inimigos próximos com uma onda. O mod aparece no Treino e nas ofertas da Incursão para quem possui a Manopla.
 
 ## Controles
 
