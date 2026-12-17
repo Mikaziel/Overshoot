@@ -4,7 +4,7 @@ import random
 
 import pygame
 
-from .config import CYAN, HEIGHT, INK, MAGNETIC, ORANGE, PAPER, PISTOL, PULSE, PULSE_RIFLE, SHOTGUN, VIOLET, WEAPONS, WIDTH
+from .config import CYAN, DISC, HEIGHT, INK, MAGNETIC, ORANGE, PAPER, PISTOL, PULSE, PULSE_RIFLE, SHOTGUN, VIOLET, WEAPONS, WIDTH
 
 
 def surface(size):
@@ -69,6 +69,10 @@ class Art:
         pygame.draw.lines(self.web_warning, VIOLET, True, ((16, 0), (31, 9), (16, 18), (0, 9)), 2)
         pygame.draw.line(self.web_warning, PAPER, (16, 4), (16, 10), 2)
         pygame.draw.rect(self.web_warning, PAPER, (16, 13, 2, 2))
+        self.disc = surface((28, 15))
+        pygame.draw.ellipse(self.disc, INK, (0, 0, 28, 15))
+        pygame.draw.ellipse(self.disc, ORANGE, (1, 1, 26, 13), 3)
+        pygame.draw.ellipse(self.disc, PULSE, (9, 5, 10, 5))
         self.weapons = [self.weapon(index) for index in range(len(WEAPONS))]
         self.reward_chest = self.chest()
         self.magnetic_case = self.chest(ORANGE)
@@ -546,7 +550,12 @@ class Art:
         d.polygon(image, (129, 101, 75), ((81, 69), (91, 70), (101, 91), (84, 86)))
         d.polygon(image, (33, 48, 51), ((88, 89), (113, 86), (136, 110), (86, 110)))
         d.line(image, (90, 117, 111), (90, 91), (113, 89), 2)
-        if index == MAGNETIC:
+        if index == DISC:
+            d.ellipse(image, INK, (29, 33, 89, 40))
+            d.ellipse(image, ORANGE, (31, 34, 85, 35), 7)
+            d.ellipse(image, CYAN, (48, 41, 53, 18), 3)
+            d.line(image, PAPER, (51, 40), (70, 37), 2)
+        elif index == MAGNETIC:
             d.polygon(image, (14, 22, 30), ((48, 31), (58, 12), (81, 10), (112, 75), (98, 98), (64, 76)))
             d.polygon(image, (85, 101, 112), ((55, 32), (63, 18), (78, 16), (104, 74), (94, 89), (68, 73)))
             d.ellipse(image, (34, 24, 54), (52, 13, 34, 30))

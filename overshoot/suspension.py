@@ -6,14 +6,14 @@ import json
 from random import Random
 
 from .checkpoints import OVERLOAD_VARIANTS, choice, coordinates, integer, number, sequence
-from .config import EXTRACTION_INTERVAL, MODS, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
+from .config import DISC, EXTRACTION_INTERVAL, MODS, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
 from .incursion import ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, ArenaAttempt, ArenaRun
 from .records import write_json
 from .world import GridLevel
 
 
 COUNTER_MAX = 1_000_000_000
-DAMAGE_KEYS = (*range(len(WEAPONS)), "overload")
+DAMAGE_KEYS = (*range(DISC), "overload", DISC)  # Preserva a ordem dos registros antigos.
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,7 @@ class IncursionSuspension:
         if wave % EXTRACTION_INTERVAL:
             raise ValueError("Onda fora do ponto de extração")
         rewards = tuple(choice(key, SENTINEL_REWARDS) for key in sequence(data["rewards"], len(SENTINEL_REWARDS)))
-        owned = (*STARTER_WEAPONS, *rewards)
+        owned = (*STARTER_WEAPONS, *rewards, DISC)
         slots = tuple(integer(key, 0, len(WEAPONS) - 1) for key in sequence(data["slots"], 2))
         if len(set(slots)) != 2 or len(set(rewards)) != len(rewards) or any(key not in owned for key in slots):
             raise ValueError("Equipamento da suspensão inválido")

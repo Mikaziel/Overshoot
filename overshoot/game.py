@@ -13,7 +13,7 @@ from .audio import Audio
 from .cargo import CargoLevel, RailLevel, SortingLevel, YardLevel
 from .checkpoints import (CHECKPOINT_LABELS, OVERLOAD_VARIANTS, Checkpoint,
                           load_checkpoint, write_checkpoint)
-from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
+from .config import (BOSS_KINDS, CAMPAIGN_MODS, CYAN, DASH_RECHARGE, DISC, ENEMIES, ESCAPE_SECONDS, EXTRACTION_INTERVAL,
                      FAST_DASH_RECHARGE, FOV, FPS, GUARD_CONE, GUARD_RANGE, GUARD_SECONDS, HEIGHT, INK, MAGNETIC, MAGNETIC_MODS, MAX_DISTANCE,
                      MODS, MOUSE_SENSITIVITY, MUTED, ORANGE, OVERLOAD_COOLDOWN,
                      OVERLOAD_MAX, OVERLOAD_PER_HIT, PAPER, PLAYER_RADIUS, UPGRADED_OVERLOAD_PER_HIT,
@@ -26,6 +26,7 @@ from .contracts import (CARGO_TARGET_SECONDS, CONTRACTS, ESCAPE_CONTRACT_TIME,
                         ESCAPE_TARGET_HEALTH, ESCAPE_TARGET_KILLS, PRECISION_MIN_SHOTS,
                         PRECISION_PERCENT, SECTOR_TARGET_HEALTH, SECTOR_TARGET_SECONDS,
                         YARD_TARGET_SECONDS, ContractProgress)
+from .disc import ReturningDisc
 from .incursion import (ARENA_BETS, ARENA_IMPROVEMENTS, ARENA_TRADEOFFS, BET_POINTS, BET_TIME_LIMIT, CONTRACT_BY_KEY,
                         DASH_PULSE_CHARGE, DASH_PULSE_SECONDS, DEFENSE_SECONDS, ESCORT_BLOCK_RANGE,
                         ESCORT_PLAYER_RANGE, ESCORT_SPEED, HEAVY_FIRE_DAMAGE, HEAVY_FIRE_INTERVAL,
@@ -142,7 +143,7 @@ TRAINING_BACK = pygame.Rect(42, 234, 166, 25)
 TRAINING_START = pygame.Rect(272, 234, 166, 25)
 TRAINING_GAME_STATES = ("play", "win", "dead")
 INVENTORY_ROWS = tuple(pygame.Rect(44, 52 + row * 34, 392, 31) for row in range(MAGNETIC))
-BENCH_INVENTORY_ROWS = tuple(pygame.Rect(44, 52 + row * 27, 392, 25) for row in range(len(WEAPONS)))
+BENCH_INVENTORY_ROWS = tuple(pygame.Rect(44, 47 + row * 24, 392, 23) for row in range(len(WEAPONS)))
 INVENTORY_SLOTS = (pygame.Rect(44, 193, 190, 32), pygame.Rect(246, 193, 190, 32))
 INVENTORY_BACK = pygame.Rect(156, 233, 168, 24)
 INVENTORY_NEXT_WAVE = pygame.Rect(112, 233, 256, 24)
@@ -263,6 +264,7 @@ class Game:
         self.bench_mods = {}
         self.bench_damage = 0.0
         self.magnetic_charges = []
+        self.disc = None
         self.magnetic_mod = MAGNETIC_MODS[0]
         self.magnetic_claimed = False
         self.inventory_selection = PISTOL
@@ -424,10 +426,13 @@ class Game:
     def owned_weapons(self):
         if self.mode == "bench":
             return tuple(range(len(WEAPONS)))
+        extra = (DISC,) if self.pulse_marker_unlocked or DISC in self.weapon_slots else ()
         if self.mode == "arena":
-            return (*STARTER_WEAPONS, *self.arena_sentinel_weapons)
+            return (*STARTER_WEAPONS, *self.arena_sentinel_weapons, *extra)
         owned = (*STARTER_WEAPONS, self.sentinel_reward) if self.reward_claimed else STARTER_WEAPONS
-        return (*owned, MAGNETIC) if self.magnetic_claimed else owned
+        if self.magnetic_claimed:
+            owned = (*owned, MAGNETIC)
+        return (*owned, *extra)
 
     def open_inventory(self, selected=None, *, after_wave=False):
         self.inventory_selection = self.active_weapon if selected is None else selected
@@ -468,7 +473,7 @@ class Game:
 
     @property
     def inventory_rows(self):
-        return BENCH_INVENTORY_ROWS if self.mode == "bench" else INVENTORY_ROWS
+        return BENCH_INVENTORY_ROWS if self.mode == "bench" or len(self.owned_weapons) > 4 else INVENTORY_ROWS
 
     def inventory_click(self, cursor):
         for weapon, rect in zip(self.owned_weapons, self.inventory_rows):
@@ -756,6 +761,7 @@ class Game:
         self.state = "menu"
 
     def start_wave(self):
+        self.disc = None
         self.wave += 1
         self.arena_run.entry_health[self.wave] = self.health
         self.arena_run.start_wave(self.elapsed)
@@ -1719,7 +1725,7 @@ class Game:
             elif self.pulse_marker_path is None or write_json(self.pulse_marker_path, True):
                 self.pulse_marker_unlocked = True
                 self.audio.play("key")
-                self.notify("PULSO MARCADOR liberado para a Carabina. [E] Ler registro.", 6)
+                self.notify("Disco e Pulso Marcador liberados. [I] Inventário.", 6)
             else:
                 self.notify("Falha ao salvar o mod. Pressione [E] para tentar de novo.", 5)
         elif action == "cart":
@@ -1789,14 +1795,14 @@ class Game:
         self.spark(x + dx * (wall.distance - .025), y + dy * (wall.distance - .025), ORANGE, 2)
         return None, wall.cell if wall.tile == "B" else None
 
-    def damage_enemy(self, enemy, amount, color, sparks, *, display=True, source=None):
+    def damage_enemy(self, enemy, amount, color, sparks, *, display=True, source=None, origin=None):
         if enemy.burrow_target is not None:
             return 0
         if enemy.lifting_plate or enemy.burrow_recovery > 0 or enemy.drain_recovery > 0:
             amount *= 1.25
         if isinstance(source, int) and self.has_tradeoff("heavy_fire"):
             amount *= HEAVY_FIRE_DAMAGE
-        if enemy.shield_blocks(self.px, self.py):
+        if enemy.shield_blocks(*(origin or (self.px, self.py))):
             enemy.alert = True
             if enemy.flash <= 0:
                 self.spark(enemy.x, enemy.y, CYAN, 5)
@@ -1911,6 +1917,8 @@ class Game:
         if self.cooldown > 0 or self.overheat > 0 or self.lunge_time > 0 or self.state != "play":
             return
         weapon = self.active_weapon
+        if weapon == DISC and self.disc is not None:
+            return
         if weapon == SHOTGUN and self.shells <= 0:
             self.cooldown = .35
             self.audio.play("empty", .25)
@@ -1921,7 +1929,11 @@ class Game:
         self.cooldown = .65 if mod == "quick_cycle" else spec["interval"]
         if self.has_tradeoff("heavy_fire"):
             self.cooldown *= HEAVY_FIRE_INTERVAL
-        if weapon == MAGNETIC:
+        if weapon == DISC:
+            self.disc = ReturningDisc(self.px, self.py, math.cos(self.angle), math.sin(self.angle))
+            self.shots_fired += 1
+            self.audio.play("ricochet", .34)
+        elif weapon == MAGNETIC:
             self.use_magnetic_launcher(detonate=detonate)
         elif weapon == PULSE_RIFLE:
             self.burst_remaining = spec["burst"] + (mod == "fourth_pulse")
@@ -2570,6 +2582,8 @@ class Game:
                 self.terminal_defense.flow = self.level.flow_field(*self.level.defense_terminal)
             self.flow_timer = .28
             self.discover()
+        if self.disc is not None and not self.disc.advance(self, dt):
+            self.disc = None
         self.update_burst(dt)
         if self.fire_pressed or (self.fire_held and self.active_weapon != MAGNETIC):
             self.fire_pressed = False
@@ -3147,6 +3161,8 @@ class Game:
                     image = self.art.monsters[enemy.kind][frame]
             sprites.append((enemy.x, enemy.y, image, tall, 0,
                             enemy.flash > 0 or enemy.attack > 0 or enemy.burrow_recovery > 0, enemy))
+        if self.disc is not None:
+            sprites.append((self.disc.x, self.disc.y, self.art.disc, .28, .40, False))
         for charge in self.magnetic_charges:
             sprites.append((*charge, self.art.magnetic_charge, .24, .40, False))
         if self.terminal_defense is not None:
@@ -3931,7 +3947,7 @@ class Game:
             text(self.screen, spec["name"], (rect.x + 12, rect.y + 5), 11, PAPER)
             mod = self.weapon_mod(weapon)
             detail = f"MOD · {MODS[mod].name}" if mod else spec["detail"]
-            detail_y = 15 if self.mode == "bench" else 19
+            detail_y = 13 if rect.height < 30 else 19
             text(self.screen, detail, (rect.x + 12, rect.y + detail_y), 8, VIOLET if mod else MUTED)
             status = f"SLOT {self.weapon_slots.index(weapon) + 1}" if weapon in self.weapon_slots else "GUARDADA"
             text(self.screen, status, (rect.right - 10, rect.y + 7), 8, CYAN, "right")
@@ -4298,7 +4314,7 @@ class Game:
         if self.arena_report_tab == 0:
             text(self.screen, "DANO EFETIVO", (43, 99), 10, CYAN)
             text(self.screen, "ATIVAÇÕES DE MELHORIAS", (252, 99), 10, CYAN)
-            weapons = (*STARTER_WEAPONS, *SENTINEL_REWARDS)
+            weapons = (*STARTER_WEAPONS, *SENTINEL_REWARDS, DISC)
             sources = (*((key, WEAPONS[key]["name"]) for key in weapons), ("overload", "SOBRECARGA"))
             for row, (key, name) in enumerate(sources):
                 y = 119 + row * 17

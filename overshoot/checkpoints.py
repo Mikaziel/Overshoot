@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 import json
 from typing import Optional, Tuple
 
-from .config import CAMPAIGN_MODS, ENEMIES, MAGNETIC, MAGNETIC_MODS, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
+from .config import CAMPAIGN_MODS, DISC, ENEMIES, MAGNETIC, MAGNETIC_MODS, OVERLOAD_MAX, SENTINEL_REWARDS, STARTER_WEAPONS, WEAPONS
 from .contracts import CONTRACTS
 from .records import write_json
 from .world import GridLevel
@@ -108,7 +108,7 @@ class Checkpoint:
             raise ValueError("Estado do Lançador Magnético inválido")
         if magnetic_claimed:
             owned = (*owned, MAGNETIC)
-        if len(slots) != 2 or len(set(slots)) != 2 or any(weapon not in owned for weapon in slots):
+        if len(slots) != 2 or len(set(slots)) != 2 or any(weapon not in (*owned, DISC) for weapon in slots):
             raise ValueError("Equipamento do checkpoint inválido")
         return cls(
             point=point,

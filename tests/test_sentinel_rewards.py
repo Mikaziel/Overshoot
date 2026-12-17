@@ -14,7 +14,7 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 import pygame
 
 from overshoot.checkpoints import load_checkpoint
-from overshoot.config import (OVERLOAD_PER_HIT, PISTOL, PULSE, PULSE_RIFLE, RAM_GAUNTLET,
+from overshoot.config import (DISC, OVERLOAD_PER_HIT, PISTOL, PULSE, PULSE_RIFLE, RAM_GAUNTLET,
                               SENTINEL_REWARDS, SHOTGUN, STARTER_WEAPONS, WEAPONS)
 from overshoot.game import Game
 from overshoot.world import Enemy, Projectile
@@ -119,6 +119,31 @@ class SentinelRewardTests(unittest.TestCase):
         game.px, game.py, game.angle = 5.5, 20.5, 0
         game.level.carve(4, 18, 11, 22)
         return game
+
+    def test_disc_hits_twice_returns_to_moving_player_and_counts_one_throw(self):
+        game = self.start_with_weapon(PULSE_RIFLE)
+        game.pulse_marker_unlocked = True
+        game.open_inventory(DISC)
+        game.equip_inventory_weapon(0)
+        game.close_inventory()
+        game.cooldown = 0
+        target = Enemy("brute", 7, 20.5)
+        game.level.enemies = [target]
+        game.shoot()
+        disc = game.disc
+        for _ in range(24):
+            disc.advance(game, .05)
+            if disc.returning:
+                break
+        self.assertTrue(disc.returning)
+        self.assertEqual(target.hp, 190 - WEAPONS[DISC]["damage"])
+        game.px += .2
+        for _ in range(120):
+            if not disc.advance(game, .05):
+                break
+        self.assertLess(abs(disc.x - game.px), .22)
+        self.assertEqual(target.hp, 190 - 2 * WEAPONS[DISC]["damage"])
+        self.assertEqual((game.shots_fired, game.shots_hit), (1, 1))
 
     def test_spitter_can_provoke_a_brute_and_take_its_retaliation(self):
         game = self.start_with_weapon(PULSE_RIFLE)

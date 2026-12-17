@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.17** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.18** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -60,6 +60,8 @@ pela manutenção sob luz de emergência. Cada extração revela um final no
 seletor de fases. Você pode completar as duas rotas na campanha ou na fase avulsa.
 
 Se um Cuspidor acertar um Bruto, o Bruto persegue o agressor por cinco segundos. Use o dash para sair da linha de tiro.
+
+O armário da oficina também libera o **Disco de Retorno** para o inventário da campanha, das fases e da Incursão. No Treino ele já está disponível. Lance o disco e mude de posição enquanto ele volta para atingir criaturas na ida e na volta.
 
 ## Controles
 
