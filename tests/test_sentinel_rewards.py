@@ -161,6 +161,7 @@ class SentinelRewardTests(unittest.TestCase):
     def test_disc_hits_twice_returns_to_moving_player_and_counts_one_throw(self):
         game = self.start_with_weapon(PULSE_RIFLE)
         game.pulse_marker_unlocked = True
+        game.contract_progress = game.contract_progress._replace(active=("disc_loop", "scatter_pair", "brute_feud"))
         game.open_inventory(DISC)
         game.equip_inventory_weapon(0)
         game.close_inventory()
@@ -181,10 +182,26 @@ class SentinelRewardTests(unittest.TestCase):
                 break
         self.assertLess(abs(disc.x - game.px), .22)
         self.assertEqual(target.hp, 190 - 2 * WEAPONS[DISC]["damage"])
+        self.assertIn("disc_loop", game.contract_badges)
         self.assertEqual((game.shots_fired, game.shots_hit), (1, 1))
+
+    def test_two_targets_on_one_shell_complete_the_active_contract_once(self):
+        game = self.start_with_weapon(PULSE_RIFLE)
+        game.contract_progress = game.contract_progress._replace(active=("scatter_pair", "brute_feud", "disc_loop"))
+        game.switch_weapon(1)
+        first, second = Enemy("brute", 7, 20, hp=500), Enemy("brute", 7, 21, hp=500)
+        game.level.enemies = [first, second]
+        for _ in range(2):
+            game.cooldown = 0
+            pellets = [((2, first), None)] * 4 + [((2, second), None)] * 3
+            with patch.object(game, "trace_shot", side_effect=pellets):
+                game.shoot()
+        self.assertEqual(game.score, 350)
+        self.assertIn("scatter_pair", game.contract_badges)
 
     def test_spitter_can_provoke_a_brute_and_take_its_retaliation(self):
         game = self.start_with_weapon(PULSE_RIFLE)
+        game.contract_progress = game.contract_progress._replace(active=("disc_loop", "scatter_pair", "brute_feud"))
         brute, spitter = Enemy("brute", 6.5, 20.5), Enemy("spitter", 7.1, 20.5)
         game.level.enemies = [brute, spitter]
         game.projectiles = [Projectile(7, 20.5, -2.8, 0, 12, owner=spitter)]
@@ -194,6 +211,7 @@ class SentinelRewardTests(unittest.TestCase):
         hp = spitter.hp
         game.update_enemies(.02)
         self.assertLess(spitter.hp, hp)
+        self.assertIn("brute_feud", game.contract_badges)
         self.assertEqual(game.health, 100)
         game.elapsed += 5
         game.update_enemies(.01)

@@ -56,6 +56,8 @@ class ReturningDisc:
                                            origin=(nx - self.dx * .2, ny - self.dy * .2))
                 if damage > 0:
                     first = not self.outbound_hits and not self.inbound_hits
+                    if self.returning and key in self.outbound_hits:
+                        game.award_contract("disc_loop")
                     hits.add(key)
                     game.finish_shot(first, charge=first)
                     game.arena_weapon_landed(DISC, damage, multiplier)

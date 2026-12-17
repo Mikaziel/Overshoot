@@ -34,6 +34,9 @@ class ContractProgress(NamedTuple):
 
 
 CONTRACTS = {
+    "brute_feud": Contract("FOGO CRUZADO", "Faça um Bruto revidar e acertar um Cuspidor.", 450),
+    "disc_loop": Contract("IDA E VOLTA", "Acerte a mesma criatura nas duas passagens de um disco.", 400),
+    "scatter_pair": Contract("DOIS COM UM", "Acerte duas criaturas com o mesmo cartucho.", 350),
     "triple": Contract("DISPARO TRIPLO", "Acerte 3 criaturas com uma unica Sobrecarga.", 300),
     "no_medkits": Contract("SEM SOCORRO", "Termine o Setor 07 sem usar kit medico.", 400),
     "escape": Contract("FORA A TEMPO", "Escape do Subnivel 03 com 18 s de sobra.", 500),

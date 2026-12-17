@@ -2119,6 +2119,8 @@ class Game:
                 _, previous_damage = impacted.get(target, (enemy, 0))
                 impacted[target] = enemy, previous_damage + applied
         if shotgun and impacted:
+            if sum(damage > 0 for _, damage in impacted.values()) >= 2:
+                self.award_contract("scatter_pair")
             self.audio.play("hit", .28)
             for enemy, damage in impacted.values():
                 self.record_damage(enemy, damage)
@@ -2878,6 +2880,8 @@ class Game:
     def monster_hit(self, attacker, target, damage):
         if target.hp <= 0 or target.shield_blocks(attacker.x, attacker.y):
             return
+        if attacker.kind == "brute" and target.kind == "spitter":
+            self.award_contract("brute_feud")
         target.hp -= damage
         target.flash, target.alert = .16, True
         self.record_damage(target, damage)
