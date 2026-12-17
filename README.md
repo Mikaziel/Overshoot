@@ -1,6 +1,6 @@
 # Overshoot
 
-**Versão 1.0.16** · FPS retrô pixelado feito em Python com Pygame.
+**Versão 1.0.17** · FPS retrô pixelado feito em Python com Pygame.
 
 ## Como jogar
 
@@ -58,6 +58,8 @@ O **Centro de Comando** encerra a campanha. No terminal, escolha entre
 recuperar os registros e extrair pela doca ou cortar a energia e escapar
 pela manutenção sob luz de emergência. Cada extração revela um final no
 seletor de fases. Você pode completar as duas rotas na campanha ou na fase avulsa.
+
+Se um Cuspidor acertar um Bruto, o Bruto persegue o agressor por cinco segundos. Use o dash para sair da linha de tiro.
 
 ## Controles
 

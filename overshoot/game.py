@@ -2762,6 +2762,16 @@ class Game:
                 amplified.add(id(source.link))
         return amplified
 
+    def monster_hit(self, attacker, target, damage):
+        if target.hp <= 0 or target.shield_blocks(attacker.x, attacker.y):
+            return
+        target.hp -= damage
+        target.flash, target.alert = .16, True
+        self.record_damage(target, damage)
+        self.spark(target.x, target.y, ORANGE, 4)
+        if target.hp <= 0:
+            self.kill(target)
+
     def update_enemies(self, dt):
         if self.mode == "bench" and self.bench_target is None:
             for enemy in self.level.enemies:
@@ -2775,6 +2785,8 @@ class Game:
         for enemy in self.level.enemies:
             if self.state != "play":
                 break
+            if enemy.hp <= 0:
+                continue
             enemy.cooldown -= dt * (1.6 if id(enemy) in amplified else 1)
             enemy.flash = max(0, enemy.flash - dt)
             if enemy.kind in BOSS_KINDS:
@@ -2785,6 +2797,11 @@ class Game:
                 continue
             targets_terminal = defense is not None and not defense.secured and enemy.kind == "runner"
             tx, ty = self.level.defense_terminal if targets_terminal else (self.px, self.py)
+            rival = enemy.rival
+            if rival is not None and (rival.hp <= 0 or self.elapsed >= enemy.rival_until):
+                enemy.rival = rival = None
+            if rival is not None:
+                tx, ty = rival.x, rival.y
             dx, dy = tx - enemy.x, ty - enemy.y
             distance = max(.001, math.hypot(dx, dy))
             los = self.level.line_of_sight(enemy.x, enemy.y, tx, ty)
@@ -2819,9 +2836,12 @@ class Game:
                 enemy.charge -= dt
                 enemy.x, enemy.y = self.level.move(enemy.x, enemy.y,
                     enemy.charge_dx * 4.5 * dt, enemy.charge_dy * 4.5 * dt, spec["radius"])
-                if math.hypot(self.px - enemy.x, self.py - enemy.y) < .65:
-                    if self.level.line_of_sight(enemy.x, enemy.y, self.px, self.py):
-                        self.hurt(spec["damage"])
+                if math.hypot(tx - enemy.x, ty - enemy.y) < .65:
+                    if self.level.line_of_sight(enemy.x, enemy.y, tx, ty):
+                        if rival is None:
+                            self.hurt(spec["damage"])
+                        else:
+                            self.monster_hit(enemy, rival, spec["damage"])
                         enemy.charge, enemy.cooldown = 0, 2
                 continue
             if enemy.attack > 0:
@@ -2843,18 +2863,22 @@ class Game:
                     self.audio.play("hurt", .28)
                     if defense.integrity == 0:
                         self.finish("dead")
+                elif rival is not None:
+                    self.monster_hit(enemy, rival, spec["damage"])
                 else:
                     self.hurt(spec["damage"])
                 enemy.cooldown = 1.0 if enemy.kind == "runner" else 1.7
             elif enemy.kind == "spitter" and los and distance < 8 and enemy.cooldown <= 0:
                 self.projectiles.append(Projectile(enemy.x, enemy.y,
-                    dx / distance * 2.8, dy / distance * 2.8, spec["damage"]))
+                    dx / distance * 2.8, dy / distance * 2.8, spec["damage"], owner=enemy))
                 enemy.cooldown = 2.3 + self.rng.random() * .5
                 self.sound_at("spit", .16, enemy.x, enemy.y)
             if distance < (.70 if targets_terminal else .55) or (
                     enemy.kind in ("spitter", "weaver") and los and distance < 4):
                 continue
             flow = defense.flow if targets_terminal else self.flow
+            if rival is not None and not los:
+                flow = self.level.flow_field(tx, ty)
             tx, ty = flank if flank is not None else self.level.waypoint(enemy, flow, tx, ty)
             mx, my = tx - enemy.x, ty - enemy.y
             length = math.hypot(mx, my)
@@ -2948,6 +2972,17 @@ class Game:
                 if p.appearance == "machinist" and self.level.machinist.receive_pulse(self, p.x, p.y):
                     keep = False
                     break
+                if p.owner is not None:
+                    target = next((e for e in self.level.enemies if e.hp > 0 and e.kind == "brute"
+                                   and math.hypot(e.x - p.x, e.y - p.y) <= ENEMIES[e.kind]["radius"] + .08), None)
+                    if target is not None:
+                        self.monster_hit(p.owner, target, p.damage)
+                        if target.hp > 0 and p.owner.hp > 0:
+                            if target.rival is not p.owner:
+                                self.notify("BRIGA! O Bruto se virou contra o Cuspidor.", 2)
+                            target.rival, target.rival_until = p.owner, self.elapsed + 5
+                        keep = False
+                        break
                 if self.guard_active and self.guard_intercepts(p):
                     self.spark(p.x, p.y, CYAN, 8)
                     self.audio.play("ricochet", .38)
@@ -2960,6 +2995,7 @@ class Game:
             if keep:
                 alive.append(p)
         self.projectiles = alive
+        self.level.enemies[:] = [enemy for enemy in self.level.enemies if enemy.hp > 0]
 
     def heal(self, amount):
         if self.has_tradeoff("shell_relay"):

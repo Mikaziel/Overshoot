@@ -17,7 +17,7 @@ from overshoot.checkpoints import load_checkpoint
 from overshoot.config import (OVERLOAD_PER_HIT, PISTOL, PULSE, PULSE_RIFLE, RAM_GAUNTLET,
                               SENTINEL_REWARDS, SHOTGUN, STARTER_WEAPONS, WEAPONS)
 from overshoot.game import Game
-from overshoot.world import Enemy
+from overshoot.world import Enemy, Projectile
 
 
 class SentinelRewardTests(unittest.TestCase):
@@ -119,6 +119,22 @@ class SentinelRewardTests(unittest.TestCase):
         game.px, game.py, game.angle = 5.5, 20.5, 0
         game.level.carve(4, 18, 11, 22)
         return game
+
+    def test_spitter_can_provoke_a_brute_and_take_its_retaliation(self):
+        game = self.start_with_weapon(PULSE_RIFLE)
+        brute, spitter = Enemy("brute", 6.5, 20.5), Enemy("spitter", 7.1, 20.5)
+        game.level.enemies = [brute, spitter]
+        game.projectiles = [Projectile(7, 20.5, -2.8, 0, 12, owner=spitter)]
+        game.update_projectiles(.25)
+        self.assertIs(brute.rival, spitter)
+        brute.cooldown = 0
+        hp = spitter.hp
+        game.update_enemies(.02)
+        self.assertLess(spitter.hp, hp)
+        self.assertEqual(game.health, 100)
+        game.elapsed += 5
+        game.update_enemies(.01)
+        self.assertIsNone(brute.rival)
 
     def test_rifle_fires_three_timed_pulses_and_charges_once(self):
         game = self.start_with_weapon(PULSE_RIFLE)

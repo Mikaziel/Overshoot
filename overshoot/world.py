@@ -40,6 +40,8 @@ class Enemy:
     burrow_recovery: float = 0
     drain_timer: float = 0
     drain_recovery: float = 0
+    rival: Optional["Enemy"] = field(default=None, repr=False, compare=False)
+    rival_until: float = 0
     marked_until: float = 0
     max_hp: float = field(init=False)
 
@@ -88,6 +90,7 @@ class Projectile:
     damage: int
     age: float = 0
     appearance: str = "acid"
+    owner: Optional[Enemy] = field(default=None, repr=False, compare=False)
 
 
 class GridLevel:
